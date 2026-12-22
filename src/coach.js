@@ -21,7 +21,7 @@ export function makeCoach(canvas) {
   let previous = -1,
     begin = 0,
     last = -1
-  return (time, lesson, track) => {
+  return (time, lesson, track, id) => {
     if (time - last < 0.04 && previous === lesson) return
     if (previous !== lesson) {
       previous = lesson
@@ -29,6 +29,7 @@ export function makeCoach(canvas) {
     }
     last = time
     const row = lessons[lesson]
+    const banana = row.tags?.[0] === '反手拧拉'
     const service = row.serve != null
     const walk = lesson === 0
     const hand = row.hand ?? 1
@@ -85,8 +86,10 @@ export function makeCoach(canvas) {
       !walk && !service && age < 0 ? { ...hit, age } : null,
       null,
       track,
+      id,
     )
-    cam.position.set(walk ? 0 : service ? 1.8 : -1.55, 1.4, -1.6)
+    if (banana) cam.position.set(2.7, 2.1, 3.75)
+    else cam.position.set(walk ? 0 : service ? 1.8 : -1.55, 1.4, -1.6)
     cam.lookAt(0, 0.86, 1.86)
     renderer.render(scene, cam)
     return walk
@@ -100,9 +103,9 @@ export function makeCoach(canvas) {
           : age < -0.085
             ? service
               ? '等球下落'
-              : '引拍'
+              : banana ? '架肘收腕' : '引拍'
             : age < -0.024
-              ? '蹬转'
+              ? banana ? '拧转' : '蹬转'
               : age <= 0.035
                 ? '触球'
                 : age < 0.204
@@ -203,7 +206,7 @@ export function createLessons(select) {
         road[j].classList.toggle('passed', saved.has(j))
         button.querySelector('small').textContent = saved.has(j) ? '✓  已掌握' : j === i ? '训练中' : '开始'
       }
-      set('lessonCount', '训练营　' + String(i + 1).padStart(2, '0') + ' / ' + lessons.length)
+      set('lessonCount', '新手教程　' + String(i + 1).padStart(2, '0') + ' / ' + lessons.length)
       set('lessonTitle', row.name)
       set('lessonCue', row.cue)
       const keys =
@@ -230,7 +233,7 @@ export function createLessons(select) {
     if (panel.classList.contains('busy') !== busy) panel.classList.toggle('busy', busy)
     if (!busy) {
       demo ??= makeCoach(get('coachDemo'))
-      const tag = demo(performance.now() / 1000, i, track)
+      const tag = demo(performance.now() / 1000, i, track, game.athleteId)
       if (tag) set('coachBeat', '▶ ' + tag)
     }
     const pending = game.receiver === 1 && game.phase === 'play'

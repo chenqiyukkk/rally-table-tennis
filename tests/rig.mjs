@@ -29,6 +29,16 @@ try {
   assert.ok(report.footError < 0.0001)
   assert.ok(report.maxArmLength < 0.59)
   assert.ok(report.readyError < 0.01)
+  const flicks = await page.evaluate(() => window.verifyFlick())
+  assert.equal(flicks.length, 8)
+  for (const f of flicks) {
+    assert.ok(f.lift > 0.09 && f.lead > 0.19, JSON.stringify(f))
+    assert.ok(f.inward > 0.8 && f.tuck > 0.12, JSON.stringify(f))
+    assert.ok(f.face > 0.9 && f.brush > 0 && f.outward > 0.28, JSON.stringify(f))
+    assert.ok(f.impact < 0.0001 && f.wristError < 0.0001, JSON.stringify(f))
+    assert.ok(f.jump < 0.09 && f.turn < 0.29, JSON.stringify(f))
+  }
+  console.log('Backhand flicks checked:', flicks.length)
   const draws = await page.evaluate(() => window.verifyDraw())
   assert.equal(draws.length, 36)
   for (const d of draws) {
@@ -45,6 +55,18 @@ try {
     }
   }
   console.log('Charge, release and rubber orientation checked:', draws.length)
+  const {runs, dives} = await page.evaluate(() => window.verifyFootwork())
+  console.log('Moving serves and dive recovery:', runs.length, dives)
+  for (const r of runs) {
+    assert.ok([...r.planted, ...r.lifted].every(n => n >= 2), JSON.stringify(r))
+    assert.ok(r.minSpan > 0.34 && r.jump < 0.16 && r.settled < 0.001, JSON.stringify(r))
+  }
+  for (const d of dives) {
+    assert.ok(d.landingAngle > 0.22 && d.exitAngle > d.landingAngle + 0.2 && d.palmSlip < 0.001, JSON.stringify(d))
+    assert.ok(Math.abs(d.turn - 2 * Math.PI) < 0.001 && d.slip < 0.001 && d.low < 0.4, JSON.stringify(d))
+    assert.ok(d.brace > 13 && d.height > 0.69 && d.minGap > 0.44, JSON.stringify(d))
+    assert.ok(d.contact < 0.0001 && d.maxJump < 0.095 && d.armReach < 0.61, JSON.stringify(d))
+  }
   if (process.env.CAPTURE) await page.screenshot({ path: 'assets/stroke-preview.jpg', quality: 94 })
   const serves = await page.evaluate(() => window.verifyServes())
   console.log('Serve combinations checked:', serves.length)

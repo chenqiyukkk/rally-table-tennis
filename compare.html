@@ -149,7 +149,8 @@
       }
       output {
         font-variant-numeric: tabular-nums;
-        width: 128px;
+        width: 156px;
+        white-space: nowrap;
         text-align: right;
       }
       p,
@@ -174,7 +175,7 @@
           font-size: 16px;
         }
         output {
-          width: 100px;
+          width: 120px;
           font-size: 12px;
         }
         .scrub {
@@ -204,6 +205,8 @@
         <div id="strokes">
           <button data-mode="fore" aria-pressed="true">正手弧圈</button>
           <button data-mode="back" aria-pressed="false">反手快拨</button>
+          <button data-mode="banana" aria-pressed="false">反手拧拉</button>
+          <button data-mode="dive" aria-pressed="false">倒地爆冲</button>
           <button data-mode="serve" aria-pressed="false">侧身发球</button>
           <button data-mode="hook" aria-pressed="false">勾手发球</button>
           <button data-mode="backserve" aria-pressed="false">反手发球</button>
@@ -211,6 +214,7 @@
         </div>
         <select id="angle" aria-label="观察角度">
           <option value="155">斜前方</option>
+          <option value="48">斜后方</option>
           <option value="0">背后</option>
           <option value="90">侧面</option>
           <option value="180">正面</option>
@@ -223,7 +227,7 @@
       </div>
       <div class="beats" aria-label="定位动作阶段">
         <button data-step="0">引拍</button><button data-step="1">发力</button>
-        <button data-step="2">触球</button><button data-step="3">随挥</button><button data-step="4">还原</button>
+        <button data-step="2">触球</button><button data-step="3">随挥</button><button data-step="turn" hidden>转身</button><button data-step="4">还原</button>
         <button id="markers" aria-pressed="false" title="显示髋部投影与支撑脚之间的位置">髋部投影</button>
       </div>
       <div class="scrub">
@@ -256,6 +260,6 @@
       </footer>
       <p id="focus"></p>
     </main>
-    <script src="rally.js?v=motion13"></script>
+    <script src="rally.js?v=momentum1"></script>
   </body>
 </html>

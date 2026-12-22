@@ -10,6 +10,10 @@
     "test": "node --test tests/*.test.js",
     "test:rig": "node tests/rig.mjs",
     "test:browser": "node tests/browser.mjs",
+    "test:characters": "node tests/characters.mjs",
+    "test:waixie": "node tests/waixie.mjs",
+    "test:camp": "node tests/camp.mjs",
+    "test:series": "node tests/series.mjs",
     "format": "prettier --write --single-quote --no-semi --print-width 110 src tests index.html style.css"
   },
   "dependencies": {

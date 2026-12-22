@@ -1,6 +1,7 @@
 import { WebSocketServer } from 'ws'
 import { randomInt } from 'node:crypto'
 import { Match } from './match.js'
+import { athlete } from '../src/characters.js'
 import { RankedGame } from './ranked.js'
 import { boardStore, cleanName } from './scores.js'
 import { join } from 'node:path'
@@ -76,7 +77,7 @@ server.on('connection', (ws) => {
         const nick=cleanName(name)
         if(![1,2].includes(level)||!nick)return fail(ws,'昵称只用文字、数字、空格或 . _ -，最多 16 字')
         if(activeRanks.size>=8)return fail(ws,'排位球台已满，请稍后再试')
-        activeRanks.set(ws,{game:new RankedGame(level,nick,board),since:now})
+        activeRanks.set(ws,{game:new RankedGame(level,nick,board,athlete(msg.athleteId).id),since:now})
         return send(ws,{ranked:level})
       }
       if (msg.op === 'create') {
@@ -92,10 +93,11 @@ server.on('connection', (ws) => {
         if (target.players.length !== 1) return fail(ws, '房间已满，换个房间试试')
         room = target
       } else return ws.close()
+      ws.athleteId = athlete(msg.athleteId).id
       seat = room.players.push(ws) - 1
       send(ws, { room: room.code })
       if (seat === 1) {
-        room.game = new Match()
+        room.game = new Match(room.players.map(client => client.athleteId))
         room.last = now
         for (const client of room.players) send(client, { start: true })
       }
@@ -115,7 +117,7 @@ setInterval(() => {
     const game = room.game
     if (!game) continue
     game.update((now - last) / 1000)
-    if (!game.events.length && frame % (game.current.phase === 'ready' || game.paused.some(Boolean) ? 6 : 3))
+    if (!game.events.length && frame % (game.current.phase === 'ready' || game.timeout ? 6 : 3))
       continue
     room.players.forEach((ws, i) => send(ws, { state: game.state(i) }))
     game.events.length = 0

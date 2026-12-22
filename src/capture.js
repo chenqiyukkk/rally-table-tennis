@@ -1,5 +1,6 @@
 import { applyCycle } from './cycles.js'
-import { rallyPath, shortAndDefensivePath } from './strokes.js'
+import { bananaFlickPath, rallyPath, shortAndDefensivePath } from './strokes.js'
+import { diveTiming, swingAge } from './motion.js'
 import { technique } from './game.js'
 import * as T from 'three'
 import clips from '../assets/strokes.json' with { type: 'json' }
@@ -16,6 +17,7 @@ export function prepareStroke(game) {
   const s = game.receiver
   const cpu = s === -1
   const player = cpu ? game.ai : game.human
+  if (player.swing?.label === '倒地爆冲' && game.time - player.swing.time < diveTiming.ready) return null
   // Online snapshots expose the opponent's selected grip and loading,
   // but do not contain the solo AI plan. Use only that visible windup.
   const remote = cpu && game.online
@@ -35,20 +37,29 @@ export function prepareStroke(game) {
   // Read the line of the ball while waiting. Without a button press the
   // hand stays back, never advancing the stroke to its contact frame.
   const hand = input?.hand ?? (lateral > 0.1 ? 1 : -1)
-  if (!input && player.swing && game.time - player.swing.time < 0.31) return null
+  if (!input && player.swing && swingAge(player.swing, game.time) < 0.31) return null
   const motion = cpu ? game.plan?.motion : game.motion
   const power = cpu && !remote ? .55 : clamp((input?.power ?? game.power ?? 0) + (motion?.speed ?? 0)*.38,0,1)
+  // A held short backhand needs time to raise the elbow before the charge
+  // threshold. Project only the preview. A released input has fixed power.
+  const over = contact.z * s < 1.24
+  const previewPower =
+    !cpu && game.held && hand < 0 && over && age < 0
+      ? clamp(power - age / (0.59 * (game.pace ?? 1)), 0, 1)
+      : power
   let label = technique(
     player.z * s,
-    contact.z * s < 1.24,
+    over,
     hand,
-    power,
+    previewPower,
     contact.y > 1.39,
     contact.top,
     motion?.up,
   )
   if (hand===1 && /弧圈|拉下旋/.test(label) && motion?.speed>.22)
     label = motion.up>.62 && motion.up>Math.abs(motion.across) ? '高调弧圈' : '前冲弧圈'
+  if (!cpu && label === '反手拧拉' && game.chain?.z === -1 && game.chain.until >= game.time - age)
+    label = '上步拧拉'
   return {
     ...contact,
     label,
@@ -137,7 +148,7 @@ export function practiceFrame(side, stroke, age) {
 
 function applyPractice(pose, side, hit, age) {
   const fore = hit.hand > 0
-  const sample = practiceFrame(side, fore ? 'fore' : hit.label?.includes('拧') ? 'quick' : 'back', age)
+  const sample = practiceFrame(side, fore ? 'fore' : 'back', age)
   const amount = 1 - smooth(age, fore ? 0.185 : 0.122, fore ? 0.34 : 0.27)
   const power = hit.power ?? 0.45
   const drive = amount * (0.64 + power * 0.36)
@@ -192,7 +203,7 @@ function applyPractice(pose, side, hit, age) {
 export function strokePose(p, side, time, incoming, track = side) {
   const hit = incoming ?? p.swing
   if (!hit || hit.kind != null) return null
-  const age = incoming ? incoming.age : time - hit.time
+  const age = incoming ? incoming.age : swingAge(hit, time)
   // Follow-through travels with the moving player once the ball has left.
   const depth = ((hit.originZ ?? p.z) - hit.z) * side
   const pose = sampleStroke(hit.hand, age, hit.power ?? 0.45, depth)
@@ -201,9 +212,10 @@ export function strokePose(p, side, time, incoming, track = side) {
   // recorded weight shift but leave those specialist racket paths authored.
   const special = /拧拉|摆短|削球|劈长|搓球|扣杀|挑打|放高球|挡球/.test(hit.label ?? '')
   const dx = (hit.x - (hit.originX ?? p.x)) * side
-  if (special) {
+  if (hit.hand < 0 && hit.label?.includes('拧拉')) {
+    bananaFlickPath(pose, hit, age, dx, depth, track)
+  } else if (special) {
     shortAndDefensivePath(pose,hit,age,dx,depth,track)
-    if (hit.label.includes('拧')) applyPractice(pose,track,hit,age)
   } else {
     pose.armWeight = pose.weight
     rallyPath(pose,hit,age,dx,depth)

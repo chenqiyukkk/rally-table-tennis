@@ -1,5 +1,13 @@
 import { clamp, mix } from './physics.js'
 
+// Keep the contact frames at real speed. Only the follow-through and
+// recovery use the shorter clock, including on the other player's screen.
+export function swingAge(swing, now) {
+  const age = now - swing.time
+  const impact = 0.04
+  return !swing.recoveryScale || age <= impact ? age : impact + (age - impact) / swing.recoveryScale
+}
+
 // Stop at the absolute aim when returning slowly from a fast stroke.
 function panToward(current, aim, step) {
   return current + clamp(aim - current, Math.min(step, 0), Math.max(step, 0))
@@ -98,6 +106,56 @@ export class ViewMotion {
       across: x * scale,
       up: this.brush(now),
     }
+  }
+}
+
+export function viewYaw(camera) {
+  const forward = camera.getWorldDirection(camera.position.clone())
+  return Math.atan2(-forward.x, -forward.z)
+}
+
+// Align just the base camera with nearby court axes. Preserve even small
+// intentional turns, independently of camera shake or the receive cutaway.
+export function movementYaw(camera, base = viewYaw(camera)) {
+  const axis = Math.round(base / (Math.PI / 2)) * Math.PI / 2
+  const u = clamp((Math.abs(base - axis) - 0.16) / 0.18, 0, 1)
+  const yaw = viewYaw(camera) + (axis - base) * (1 - u * u * (3 - 2 * u))
+  return Math.atan2(Math.sin(yaw), Math.cos(yaw))
+}
+
+export const diveTiming = { plant: 0.3, turn: 0.47, rise: 1.15, push: 1.22, ready: 1.42 }
+
+// Integrate two overlapping angular velocities. The follow-through starts
+// the turn on the way down. Pushing off the palm accelerates the same arc.
+function diveAngle(age) {
+  const ramp = (a, b) => {
+    const t = clamp((age - a) / (b - a), 0, 1)
+    return (b - a) * t * t * 0.5 + Math.max(0, age - b)
+  }
+  const arc = (a, b, c, d) => (ramp(a, b) - ramp(c, d)) / ((c + d - a - b) / 2)
+  const carry = arc(0.036, 0.226, 0.414, 0.684)
+  const sweep = arc(0.384, 0.672, 0.902, diveTiming.rise)
+  // About 46 degrees from the forehand, the rest from the leg sweep.
+  return age >= diveTiming.rise ? Math.PI * 2 : 0.8 * carry + (Math.PI * 2 - 0.8) * sweep
+}
+
+export function divePose(age) {
+  const ease = (from, to) => {
+    const u = clamp((age - from) / (to - from), 0, 1)
+    return u * u * (3 - 2 * u)
+  }
+  const { plant, rise, ready } = diveTiming
+  const spin = diveAngle(age)
+  return {
+    spin,
+    palmTurn: diveAngle(plant + 0.048) - spin,
+    drop: ease(0.015, plant + 0.052) * (1 - ease(rise - 0.04, ready)),
+    brace: ease(0.06, plant) * (1 - ease(plant + 0.108, 0.615)),
+    split: ease(0.012, plant + 0.006) * (1 - ease(rise, ready - 0.018)),
+    tuck: ease(plant + 0.032, 0.673),
+    gather: ease(plant + 0.042, 0.56),
+    sweep: Math.sin(spin / 2),
+    trailLift: Math.sin(Math.PI * ease(rise - 0.171, rise + 0.089)),
   }
 }
 

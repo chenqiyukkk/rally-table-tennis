@@ -4,11 +4,11 @@ import { readFile } from 'node:fs/promises'
 import { extname,resolve } from 'node:path'
 import { chromium } from 'playwright-core'
 const live=process.env.RALLY_TEST_URL
-const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8'}
+const types={'.webp':'image/webp','.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8'}
 const web=live?null:createServer(async(req,res)=>{
  const p=new URL(req.url,'http://localhost').pathname
  const rel=p==='/'?'index.html':p.slice(1)
- if(!['index.html','rally.js','style.css'].includes(rel)){res.writeHead(404).end();return}
+ if(!['index.html','rally.js','style.css','assets/ma.webp','assets/fan.webp','assets/captain.webp','assets/captain-shot.webp','assets/waixie.webp','assets/ma-shot.webp','assets/fan-shot.webp'].includes(rel)){res.writeHead(404).end();return}
  res.setHeader('Content-Type',types[extname(rel)])
  try{res.end(await readFile(resolve(rel)))}catch{res.writeHead(404).end()}
 })
@@ -56,7 +56,7 @@ try{
  const [mine,cpu]=await getScore()
  const reason=page.locator('#reason')
  assert.equal(messages.filter(x=>x.op==='rank-join').length,0)
- await page.waitForFunction(()=>document.querySelector('#rankRetry').hidden===false||document.querySelector('#toast').hidden===false)
+ await page.waitForFunction(()=>document.querySelector('#matchResult').open)
  await page.evaluate(()=>window.rallyTestStep(2))
  assert.match(await reason.innerText(),/上传失败/)
  await page.locator('#rankRetry').click()
@@ -67,6 +67,16 @@ try{
  assert.equal(submits.length,2)
  assert.deepEqual(submits[0].v,{name:'本机排位测试', level:1, mine,cpu})
  assert.deepEqual(submits[1].v,submits[0].v)
+ assert.equal(await page.evaluate(()=>!!document.pointerLockElement),false)
+ assert.equal(await page.locator('#resultMine').innerText(),String(mine))
+ assert.equal(await page.locator('#resultTheirs').innerText(),String(cpu))
+ assert.equal(await page.locator('#resultHome').isVisible(),true)
+ await page.locator('#rematch').click()
+ await page.evaluate(()=>window.rallyTestStep(2))
+ assert.deepEqual(await getScore(),[0,0])
+ assert.equal(await page.locator('#matchResult').isVisible(),false)
+ assert.equal(await page.locator('#servePanel').isVisible(),true)
+ assert.equal(messages.filter(m=>m.op==='rank-submit').length,2)
  assert.deepEqual(errors,[])
  console.log('Browser completed a real 11-point rules match on local engine without WebSocket gameplay; checked finish payload and retry; no production ranks modified.')
 }finally{await browser.close();if(web)await new Promise(ok=>web.close(ok))}

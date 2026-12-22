@@ -2,7 +2,7 @@ import * as T from 'three'
 import { makeAthlete } from './athlete.js'
 import { trainingBall } from './feedback.js'
 import { clamp } from './physics.js'
-import { styles } from './motion.js'
+import { diveTiming, styles } from './motion.js'
 import { demoFlight, demoServe } from './service-motion.js'
 
 const $ = (id) => document.getElementById(id)
@@ -71,13 +71,16 @@ stages.forEach(
     (button.onclick = () => {
       const stops = serveMode()
         ? [-demoFlight * 1000 - 4, -demoFlight * 500, 0, 108, 390]
-        : [-180, -58, 0, 128, 385]
-      seek(stops[i])
+        : mode === 'dive' ? [-180, -58, 0, 365, 779, 1290]
+        : mode === 'banana' ? [-150, -55, 0, 125, 385] : [-180, -58, 0, 128, 385]
+      seek(stops[mode === 'dive' ? i : Number(button.dataset.step)])
     }),
 )
 const focus = {
+  dive: '反手位双击 A 侧身，蓄力后用正手向上刷球。爆冲后左手撑地，低身转一圈再起身，快回球可能赶不上。',
   fore: '两边触球点和力度一致。对比小蓝的转肩引拍和小橙随挥时的重心转移。',
   back: '观察小橙胸前收拍的幅度和肘部位置，再看小蓝击球后向前送拍的距离。',
+  banana: '从斜后方看引拍。右肘先向前架起，手腕内收，拍头朝向自己。触球时前臂绕肘展开，向前上方摩擦，再向右随挥。',
   serve: '看右手收至肩侧，红面朝外，落拍时翻腕，用黑面摩擦球。',
   hook: '左肩朝向对手，抛球时向后提肘，俯身用正手黑面勾扫。左侧无遮挡，右侧头部遮挡。',
   backserve: '反手发球：参考训练开球关节轨迹，再按反手发球触点调整。',
@@ -86,7 +89,7 @@ const focus = {
 const serveKinds = { serve: 0, backserve: 1, hook: 2, axe: 3 }
 const serveMode = () => Object.hasOwn(serveKinds, mode)
 const startMs = () => (serveMode() ? -1450 : -300)
-const endMs = () => (serveMode() ? 750 : 500)
+const endMs = () => (serveMode() ? 750 : mode === 'dive' ? 1600 : 500)
 function resize() {
   const w = canvas.clientWidth,
     h = canvas.clientHeight
@@ -105,29 +108,31 @@ function draw() {
   const age = ms / 1000,
     serve = serveMode(),
     kind = serve ? serveKinds[mode] : 0,
-    hand = mode === 'back' || kind === 1 ? -1 : 1
+    banana = mode === 'banana',
+    hand = mode === 'back' || banana || kind === 1 ? -1 : 1
   const angleRad = (angle * Math.PI) / 180
   const w = canvas.clientWidth / 2,
     h = canvas.clientHeight
   for (const { side, scene, update, ball, trace } of players) {
     const hit = {
       x: side * (serve ? styles[kind].offset : hand === 1 ? 0.43 : -0.17),
-      y: serve ? 1.135 : 1.04,
-      z: side * (serve ? 1.54 : 1.55),
+      y: serve ? 1.135 : banana ? 0.94 : 1.04,
+      z: side * (serve ? 1.54 : banana ? 1.02 : 1.55),
+      short: banana,
       hand,
       kind: serve ? kind : null,
       hidden: mode === 'hook' && side < 0,
       headGap: 0.25,
       top: serve ? -95 : 72,
       side: serve ? -41 : 0,
-      label: serve ? styles[kind].name : hand === 1 ? '正手弧圈' : '反手快拨',
+      label: serve ? styles[kind].name : banana ? '反手拧拉' : mode === 'dive' ? '倒地爆冲' : hand === 1 ? '正手弧圈' : '反手快拨',
       power: 0.78,
       time: 1,
       impact: 0.85,
     }
     const p = {
       x: 0,
-      z: 2 * side,
+      z: (banana ? 1.7 : 2) * side,
       vx: 0,
       vz: 0,
       phase: 0,
@@ -170,12 +175,14 @@ function draw() {
     const x = side === 1 ? 0 : w
     renderer.setViewport(x, 0, w, h)
     renderer.setScissor(x, 0, w, h)
-    camera.position.set(side * 3 * Math.sin(angleRad), 1.4, side * (2 + 3 * Math.cos(angleRad)))
-    camera.lookAt(0, 0.85, 2 * side)
+    const focusZ = banana ? p.z - 0.29 * side : p.z
+    camera.position.set(side * 3 * Math.sin(angleRad), banana ? 1.96 : 1.4, focusZ + side * 3 * Math.cos(angleRad))
+    camera.lookAt(0, 0.85, focusZ)
     trace(guides)
     renderer.render(scene, camera)
   }
-  const active = ms < (serve ? -demoFlight * 1000 : -112) ? 0 : ms < -7 ? 1 : ms <= 7 ? 2 : ms < 215 ? 3 : 4
+  const active = ms < (serve ? -demoFlight * 1000 : -112) ? 0 : ms < -7 ? 1 : ms <= 7 ? 2 : ms < (mode === 'dive' ? diveTiming.turn * 1000 : 215) ? 3
+    : mode === 'dive' && ms < diveTiming.rise * 1000 ? 4 : 5
   stages.forEach((btn, i) => {
     if (btn.getAttribute('aria-pressed') !== String(i === active))
       btn.setAttribute('aria-pressed', String(i === active))
@@ -215,13 +222,20 @@ $('angle').onchange = (e) => {
 for (const button of $('strokes').children)
   button.onclick = () => {
     mode = button.dataset.mode
+    if (mode === 'banana' && angle === 155) {
+      angle = 48
+      $('angle').value = String(angle)
+    }
     const labels = document.querySelectorAll('.labels b')
     labels[0].textContent = mode === 'hook' ? '小蓝 · 勾手无遮挡' : '小蓝 · 蓝方'
     labels[1].textContent = mode === 'hook' ? '小橙 · 勾手遮挡' : '小橙 · 橙方'
     $('time').min = startMs()
     $('time').max = endMs()
-    stages[0].textContent = serveMode() ? '蓄力引拍' : '引拍'
-    stages[1].textContent = serveMode() ? '抛球' : '发力'
+    stages[3].textContent = mode === 'dive' ? '撑地' : '随挥'
+    stages[4].hidden = mode !== 'dive'
+    stages[5].textContent = mode === 'dive' ? '起身' : '还原'
+    stages[0].textContent = serveMode() ? '蓄力引拍' : mode === 'banana' ? '架肘引拍' : '引拍'
+    stages[1].textContent = serveMode() ? '抛球' : mode === 'banana' ? '拧转' : '发力'
     $('time').parentElement.style.setProperty('--impact', (-100 * startMs()) / (endMs() - startMs()) + '%')
     ms = startMs()
     for (const other of $('strokes').children) other.setAttribute('aria-pressed', String(other === button))

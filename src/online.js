@@ -3,7 +3,7 @@ import { predict, advance, dt } from './physics.js'
 
 const $ = (id) => document.getElementById(id)
 const lobby = $('lobby')
-export function multiplayer({ event, freeze, switchGame, look, rankStatus }) {
+export function multiplayer({ event, freeze, switchGame, look, rankStatus, selectedAthlete, showPlayers }) {
   let socket,
     match,
     code,
@@ -11,7 +11,7 @@ export function multiplayer({ event, freeze, switchGame, look, rankStatus }) {
     lastMotion = 0,
     motionKey = ''
   function send(op, v, m) {
-    if (socket?.readyState === 1) socket.send(JSON.stringify({ op, v, m }))
+    if (socket?.readyState === 1) socket.send(JSON.stringify({ op, v, m, yaw: match?.moveYaw }))
   }
   function input(op, v) {
     if (!match) return
@@ -19,9 +19,9 @@ export function multiplayer({ event, freeze, switchGame, look, rankStatus }) {
   }
   function frame(now, elapsed) {
     const g = match
-    if (!g || g.waiting) return
+    if (!g || g.waiting || g.timeout) return
     if (now - lastMotion > 32) {
-      const key = JSON.stringify(g.motion)
+      const key = JSON.stringify(g.motion) + ':' + g.moveYaw.toFixed(3)
       if (key !== motionKey) {
         send('motion', null, g.motion)
         motionKey = key
@@ -29,10 +29,11 @@ export function multiplayer({ event, freeze, switchGame, look, rankStatus }) {
       lastMotion = now
     }
     // Extrapolate only until the next snapshot. Only the server can award a point.
-    if (now - lastUpdate > 100 || !['play', 'toss'].includes(g.phase)) return
+    if (now - lastUpdate > 100 || !['play', 'toss', 'point'].includes(g.phase)) return
     let t = elapsed * g.rate
     g.clock += t
     g.time += t
+    if (g.phase === 'point') return
     if (g.phase === 'play') {
       g.elapsed += t
       while (t > 0) {
@@ -50,7 +51,10 @@ export function multiplayer({ event, freeze, switchGame, look, rankStatus }) {
     if (s.phase === 'play' && (g.phase !== 'play' || g.rally !== s.rally)) {
       g.samples = predict(s.ball, s.receiver, s.remaining).samples.map((p) => ({ ...p, t: p.t + s.elapsed }))
     }
+    const changed = (s.athleteId && s.athleteId !== g.athleteId) || s.rivalId !== g.rivalId
+    if (s.timeout && !g.timeout) g.stopInput()
     Object.assign(g, s)
+    if (changed) showPlayers(g)
     lastUpdate = performance.now()
     $('waiting').hidden = !s.waiting
     for (const [name, value] of s.events) event(name, value)
@@ -67,6 +71,7 @@ export function multiplayer({ event, freeze, switchGame, look, rankStatus }) {
     $('roomName').textContent = '好友对战'
     $('invite').hidden = true
     $('roomOptions').hidden = false
+    $('roomCharacters').disabled = false
   }
   function leave() {
     close()
@@ -83,11 +88,18 @@ export function multiplayer({ event, freeze, switchGame, look, rankStatus }) {
     const ranked = op === 'rank-join'
     if (!ranked) {
       $('roomOptions').hidden = true
+      $('roomCharacters').disabled = true
       $('roomStatus').textContent = '正在连接球台…'
     }
     const ws = (socket = new WebSocket(endpoint()))
     const fail = (message) => {
       if (ws !== socket) return
+      if (match?.phase === 'over' && !ranked) {
+        socket = null
+        ws.close()
+        match.disconnected = true
+        return
+      }
       close()
       if (ranked) {
         freeze(true)
@@ -96,7 +108,7 @@ export function multiplayer({ event, freeze, switchGame, look, rankStatus }) {
     }
     ws.onclose = () => fail(ranked ? '排位连接中断，请重试。' : '连接中断，请重新创建或加入房间。')
     ws.onopen = () => {
-      if (socket === ws) send(op, v)
+      if (socket === ws) ws.send(JSON.stringify({ op, v, athleteId: selectedAthlete() }))
     }
     ws.onmessage = (e) => {
       if (socket !== ws) return

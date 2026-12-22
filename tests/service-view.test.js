@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as T from 'three'
 import { serviceBeat, serveCamera, tossPhase } from '../src/service-motion.js'
-import { styles, tossHeight } from '../src/motion.js'
+import { styles, tossHeight, movementYaw, turnView, viewYaw } from '../src/motion.js'
 import { Game } from '../src/game.js'
 import { Match } from '../server/match.js'
 
@@ -103,4 +103,53 @@ test('both seats see the same serve charge before and after release', () => {
   match.input(0, { op: 'toss' })
   assert.equal(match.state(0).launch.charge, load)
   assert.equal(match.state(1).launch.charge, load)
+})
+
+test('side-on movement follows the real camera, including a turn while a key stays held', () => {
+  for (const kind of [0, 2]) {
+    for (const key of ['KeyW', 'KeyA']) {
+      const g = new Game()
+      g.kind = kind
+      g.ready()
+      const camera = new T.PerspectiveCamera(67, 16 / 9, 0.03, 42)
+      serveCamera(camera, g.human, g.ball, kind, 0, 0, true)
+      g.moveYaw = movementYaw(camera)
+      assert.equal(g.moveYaw, -Math.PI / 2)
+      g.keyDown(key, 10)
+      for (let i = 0; i < 25; i++) g.tick(1 / 240)
+      const p = g.human
+      if (key === 'KeyW') {
+        assert.ok(p.x > g.startX + 0.08 && Math.abs(p.z - 2.04) < 1e-6)
+        const base = viewYaw(camera)
+        turnView(camera, { x: -0.04, y: 0 }, 0.25)
+        assert.ok(movementYaw(camera, base) > -Math.PI / 2)
+        turnView(camera, { x: -0.6, y: 0.2 })
+        g.moveYaw = movementYaw(camera)
+        assert.ok(g.moveYaw < -0.36 && g.moveYaw > -1.25)
+        g.tick(1 / 240)
+        assert.ok(p.vz < 0 && p.vx > 0)
+        camera.rotation.set(-0.6, 0, 0, 'YXZ')
+        g.moveYaw = movementYaw(camera)
+        for (let i = 0; i < 65; i++) g.tick(1 / 240)
+        assert.ok(Math.abs(p.vx) < 0.05 && p.z < 1.95)
+      } else assert.ok(p.z < 1.96 && Math.abs(p.x - g.startX) < 1e-6)
+    }
+  }
+})
+
+test('both online seats use their own horizontal view, including held-key turns and Shift', () => {
+  const m = new Match()
+  for (const i of [0, 1]) {
+    m.input(i, { op: 'down', v: 'ShiftRight' })
+    m.input(i, { op: 'down', v: 'KeyD', yaw: -Math.PI / 2 })
+  }
+  for (let i = 0; i < 3; i++) m.update(0.1)
+  for (const i of [0, 1]) {
+    const g = m.games[i]
+    assert.ok(g.human.vz > 2.6 && Math.abs(g.human.vx) < 1e-6)
+    assert.equal(g.step, '快速并步')
+    m.input(i, { op: 'motion', yaw: 0 })
+  }
+  m.update(0.1)
+  for (const g of m.games) assert.ok(g.human.vx > 1.5)
 })

@@ -153,6 +153,22 @@ function playingHand(skin, pinch) {
   combine(bat)
   return bat.children[0]
 }
+export function closedFist(hand, skin) {
+  form(hand, skin, [0, 0, 0.009], [0.046, 0.028, 0.057])
+  for (let i = 0; i < 4; i++) {
+    const x = 0.03 - i * 0.02
+    const z = -0.046 + Math.abs(1 - i) * 0.003
+    sweep(hand, skin, [
+      [x, -0.008, 0], [x, -0.01, z], [x, 0.022, z - 0.006],
+      [x, 0.034, z + 0.016], [x, 0.024, -0.008],
+    ], [0.013, 0.013, 0.012, 0.011, 0.009])
+  }
+  sweep(hand, skin, [
+    [0.018, 0.002, 0.026], [0.041, 0.014, -0.003], [0.035, 0.044, -0.016],
+    [0.004, 0.046, -0.027],
+  ], [0.018, 0.015, 0.013, 0.01])
+  combine(hand)
+}
 export function openPalm(hand, skin, relaxed = false) {
   form(hand, skin, [0, 0, 0.009], [0.045, 0.021, 0.057])
   form(hand, skin, [0.017, -0.005, 0.006], [0.031, 0.02, 0.043])

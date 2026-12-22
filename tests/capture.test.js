@@ -2,6 +2,29 @@ import { Vector3 } from 'three'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { prepareStroke, sampleStroke, strokePose } from '../src/capture.js'
+import { Tutorial } from '../src/tutorial.js'
+
+test('a held short backhand coils before full charge without committing the return', () => {
+  const game = new Tutorial()
+  game.next(6)
+  game.feed()
+  for (let i = 0; i < 40; i++) game.tick(0.01)
+  game.press(-1)
+  for (let i = 0; i < 15; i++) game.tick(0.01)
+  const incoming = prepareStroke(game)
+  assert.ok(incoming.age < -0.14 && game.power < 0.44)
+  assert.equal(incoming.label, '反手拧拉')
+  const pose = strokePose(game.human, 1, game.time, incoming)
+  assert.ok(new Vector3(0, 1, 0).applyQuaternion(pose.orientation).z > 0.8)
+  assert.equal(game.human.swing, null)
+  game.chain = { z: -1, until: game.time + 0.3 }
+  assert.equal(prepareStroke(game).label, '上步拧拉')
+  game.motion = { up: -0.7, speed: 0.8 }
+  assert.equal(prepareStroke(game).label, '搓球')
+  game.motion = { up: 0, speed: 0 }
+  game.release(-1)
+  assert.equal(prepareStroke(game).label, '劈长')
+})
 
 test('both sides of the racket reach contact at key 16 and recover with finite rotations', () => {
   for (const hand of [1, -1])

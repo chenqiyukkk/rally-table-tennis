@@ -2,7 +2,7 @@ import { chromium } from 'playwright-core'
 import { build } from 'esbuild'
 import { writeFile } from 'node:fs/promises'
 
-// Render the two menu portraits from the same mesh and pose solver as the game.
+// Render menu portraits from the same mesh and pose solver as the game.
 const bundle = await build({
   stdin: {
     resolveDir: process.cwd(),
@@ -19,12 +19,12 @@ const bundle = await build({
     const cam=new T.OrthographicCamera(-.505,.505,.444,-.444,.1,10)
     const renderer=new T.WebGLRenderer({antialias:true,alpha:true})
     renderer.setSize(1080,1080)
-    window.card=(ma,poster)=>{
+    window.card=(ma,poster,id)=>{
       const age=poster ? (ma?.076:.038) : ma?.116:-.054
       const hand=ma?1:-1
       const hit={x:ma?.43:-.16,y:1.04,z:1.55,label:ma?'正手弧圈':'反手快拨',hand,power:.8,time:1}
       const p={x:0,z:2,vx:0,vz:0,phase:0,grip:hand,wind:ma?0:.72,swing:ma?hit:null}
-      update(p,{...hit,x:.32,y:1.14,z:.64,vz:-5,vy:0},1+age,false,false,0,0,0,null,ma?null:{...hit,age},null,ma?1:-1)
+      update(p,{...hit,x:.32,y:1.14,z:.64,vz:-5,vy:0},1+age,false,false,0,0,0,null,ma?null:{...hit,age},null,ma?1:-1,id)
       cam.position.set(ma?1.06:1.18,1.55,-1)
       cam.lookAt(0,ma?1.205:1.068,1.8)
       const span=poster?.93:.526
@@ -48,8 +48,9 @@ try {
   const page = await browser.newPage()
   await page.addScriptTag({ content: bundle.outputFiles[0].text })
   await page.waitForSelector('html[data-athlete]', { state: 'attached' })
-  for (const name of ['ma', 'fan', 'ma-shot', 'fan-shot']) {
-    const url = await page.evaluate((n) => window.card(n.startsWith('ma'), n.includes('shot')), name)
+  for (const name of ['ma', 'fan', 'ma-shot', 'fan-shot', 'captain', 'captain-shot', 'waixie']) {
+    if (process.argv.length > 2 && !process.argv.slice(2).includes(name)) continue
+    const url = await page.evaluate((n) => window.card(!n.startsWith('fan') && n !== 'waixie', n.includes('shot'), n.split('-')[0]), name)
     await writeFile('assets/' + name + '.webp', Buffer.from(url.split(',')[1], 'base64'))
   }
 } finally {

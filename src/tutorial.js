@@ -3,7 +3,7 @@ import { blank, drive, predict } from './physics.js'
 import { brushThreshold } from './motion.js'
 
 export const lessons = [
-  { name: '准备与站位', cue: '左键是正手，右键是反手。按 A 左移，再按 D 回中。双击同一方向可以快速移动。' },
+  { name: '准备与站位', cue: '左键是正手，右键是反手。按 A 左移，再按 D 回中。按住 Shift 配合 A 或 D 快速并步，双击方向键快移。' },
   {
     name: '正手攻球',
     cue: '来球到正手侧。鼠标不要刷，按住左键约 0.2 秒，球弹起后在身前触球。',
@@ -45,7 +45,7 @@ export const lessons = [
   },
   {
     name: '拧拉',
-    cue: '反手台内短球：右键引拍，触球时向上刷，熟练后再加一点横向摩擦。',
+    cue: '台内短球，按住右键引拍。先架肘、收腕，让拍头朝向自己。触球时向上刷，熟练后再加横向摩擦。',
     hand: -1,
     spin: -19,
     short: true,

@@ -18,7 +18,7 @@ try {
     assert.ok(
       modes.x >= 0 && modes.x + modes.width <= width && modes.y >= 0 && modes.y + modes.height <= height,
     )
-    assert.equal(await p.locator('#homeMenu .mode-tile').count(), 3)
+    assert.equal(await p.locator('#homeMenu .mode-tile').count(), 4)
     assert.ok(
       await p.locator('#homeTutorial').evaluate((e) => {
         const [r, g, b] = getComputedStyle(e)

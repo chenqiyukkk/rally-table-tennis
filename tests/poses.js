@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { styles, tossHeight } from '../src/motion.js'
+import { diveTiming, styles, tossHeight } from '../src/motion.js'
 import { makeAthlete } from '../src/athlete.js'
 import { bladeCenter, wristOffset } from '../src/details.js'
 import { trainingBall } from '../src/feedback.js'
@@ -11,6 +11,92 @@ const contactPoint = (bat, hand) => bat.localToWorld(v(0, bladeCenter, -hand * (
 const scene = new T.Scene()
 const player = makeAthlete(scene, false)
 const cpu = makeAthlete(scene, true)
+
+// Check the solved elbow and bat in the player's frame. A correct target
+// alone would miss a later generic backhand override or a flipped grip.
+window.verifyFlick = () => {
+  const rows = []
+  for (const side of [1, -1]) {
+    const update = side === 1 ? player : cpu
+    const root = scene.children.filter((o) => o.isGroup)[side === 1 ? 0 : 1]
+    const bat = root.getObjectByName('Racket')
+    const joint = (name) => root.worldToLocal(root.getObjectByName('Bip01_R_' + name).getWorldPosition(v()))
+    for (const label of ['反手拧拉', '上步拧拉']) {
+      for (const [depth, y] of [
+        [0.375, 1.07],
+        [0.68, 0.94],
+      ]) {
+        const hit = {
+          label,
+          hand: -1,
+          x: -0.16 * side,
+          y,
+          z: (1.525 - depth) * side,
+          short: true,
+          time: 1,
+          power: 0.76,
+        }
+        const row = { side, label, depth, jump: 0, turn: 0, wristError: 0 }
+        let prev
+        for (let i = -31; i <= 36; i++) {
+          const age = i / 100
+          const p = {
+            x: 0,
+            z: 1.525 * side,
+            vx: 0,
+            vz: 0,
+            phase: 0,
+            grip: -1,
+            wind: i < 0 ? 0.65 : 0,
+            swing: i < 0 ? null : hit,
+          }
+          update(
+            p,
+            { ...hit, vz: side * (i < 0 ? 3 : -5) },
+            1 + age,
+            false,
+            false,
+            0,
+            0,
+            0,
+            null,
+            i < 0 ? { ...hit, age } : null,
+          )
+          scene.updateMatrixWorld(true)
+          const shoulder = joint('UpperArm'),
+            elbow = joint('Forearm'),
+            wrist = joint('Hand')
+          const q = bat.quaternion.clone()
+          const tip = v(0, 1, 0).applyQuaternion(q)
+          const center = bat.position.clone().addScaledVector(tip, bladeCenter)
+          row.wristError = Math.max(
+            row.wristError,
+            wrist.distanceTo(wristOffset.clone().applyQuaternion(q).add(bat.position)),
+          )
+          if (prev) {
+            row.jump = Math.max(row.jump, elbow.distanceTo(prev.elbow), wrist.distanceTo(prev.wrist))
+            row.turn = Math.max(row.turn, q.angleTo(prev.q))
+          }
+          if (i === -15) {
+            row.lift = elbow.y - wrist.y
+            row.lead = shoulder.z - elbow.z
+            row.inward = tip.z
+            row.tuck = center.z - wrist.z
+          }
+          if (i === 0) {
+            row.impact = contactPoint(bat, -1).distanceTo(v(hit.x, y, hit.z))
+            row.face = -v(0, 0, 1).applyQuaternion(q).z
+            row.brush = center.y - prev.center.y
+          }
+          if (i === 12) row.outward = center.x
+          prev = { elbow, wrist, q, center }
+        }
+        rows.push(row)
+      }
+    }
+  }
+  return rows
+}
 
 // Exercise Space independently of the mouse. Sample an unfiltered pose so
 // a seek, a low frame rate or a camera change can't hide a discontinuity.
@@ -391,4 +477,85 @@ window.verifyServes = () => {
             results.push({ ...r, transfer: high - low })
           }
   return results
+}
+
+// Measure the solved bones rather than the step targets. A sliding character
+// would translate both ankles every frame without lifting either shoe.
+window.verifyFootwork = () => {
+  const root = scene.children.find((o) => o.isGroup)
+  const joint = (name) => root.getObjectByName('Bip01_' + name).getWorldPosition(v())
+  const runs = []
+  for (const track of [1, -1]) {
+    for (const [kind, style] of styles.entries()) {
+      const p = { x: style.start, z: 2, vx: 0, vz: 0, phase: 0, grip: 1, wind: 0 }
+      const run = { track, kind, lifted: [0, 0], planted: [0, 0], minSpan: 1, jump: 0 }
+      let last
+      for (let i = 0; i <= 55; i++) {
+        p.vx = i > 0 && i <= 20 ? 1.5 : 0
+        p.x += p.vx / 60
+        p.phase += p.vx * 0.1
+        const ball = { x: p.x + style.offset, y: 1.13, z: p.z - 0.46, vz: 0, vy: 0 }
+        player(p, ball, 2 + i / 60, false, true, 0, kind, 0.4, { phase: 'ready' }, null, null, track)
+        scene.updateMatrixWorld(true)
+        const feet = [joint('L_Foot'), joint('R_Foot')]
+        run.minSpan = Math.min(run.minSpan, feet[0].distanceTo(feet[1]))
+        for (let j = 0; j <= 1; j++) {
+          const foot = feet[j]
+          if (last) run.jump = Math.max(run.jump, foot.distanceTo(last[j]))
+          if (i <= 20 && last) {
+            if (foot.y > 0.126) run.lifted[j]++
+            if (foot.distanceTo(last[j]) < 0.001) run.planted[j]++
+          }
+        }
+        last = feet
+      }
+      run.settled = Math.max(...last.map((foot) => Math.abs(foot.y - 0.108)))
+      runs.push(run)
+    }
+  }
+  const dives = []
+  for (const track of [1, -1]) {
+    const hit = { label: '倒地爆冲', time: 5, x: 0.41, y: 1.26, z: 1.64, hand: 1, power: 1, top: 174 }
+    const p = { x: 0, z: 2, vx: 0, vz: 0, phase: 0, grip: 1, wind: 0, swing: hit }
+    const run = { track, brace: 0, maxJump: 0, armReach: 0, minGap: 1, turn: 0, slip: 0, low: 0 }
+    let angle = 0, planted, palm
+    let last
+    for (let i = 0; i <= 155; i++) {
+      player(p, { ...hit, vz: -8, vy: 0, z: hit.z - 8 * i / 100 }, 5 + i / 100, false, false,
+        0, 0, 0, null, null, null, track)
+      scene.updateMatrixWorld(true)
+      const points = ['L_Hand', 'L_Forearm', 'L_Foot', 'L_Calf', 'R_Foot', 'R_Calf', 'Pelvis', 'R_Hand'].map(joint)
+      if (last) for (const [j, point] of points.entries()) {
+        const delta = point.distanceTo(last[j])
+        if (delta > run.maxJump) {
+          run.maxJump = delta
+          run.jointIndex = j
+          run.ms = i * 10
+        }
+      }
+      if (points[0].y < 0.035 && points[6].y < 0.26) run.brace++
+      const axis = v(1, 0, 0).applyQuaternion(root.quaternion)
+      run.minGap = Math.min(run.minGap, points[4].clone().sub(points[2]).dot(axis))
+      const yaw = Math.atan2(-axis.z, axis.x)
+      run.turn += Math.atan2(Math.sin(yaw - angle), Math.cos(yaw - angle))
+      angle = yaw
+      if (i === 30) run.landingAngle = run.turn
+      if (i === 45) run.exitAngle = run.turn
+      if (i >= 30 && i <= 40) {
+        palm ??= points[0]
+        run.palmSlip = Math.max(run.palmSlip ?? 0, points[0].distanceTo(palm))
+      }
+      if (i >= 56 && i / 100 <= diveTiming.rise) {
+        planted ??= points[2]
+        run.slip = Math.max(run.slip, points[2].distanceTo(planted))
+        run.low = Math.max(run.low, points[6].y)
+      }
+      run.armReach = Math.max(run.armReach, points[0].distanceTo(joint('L_UpperArm')), points[7].distanceTo(joint('R_UpperArm')))
+      if (i === 0) run.contact = contactPoint(root.getObjectByName('Racket'), 1).distanceTo(v(hit.x, hit.y, hit.z))
+      last = points
+    }
+    run.height = last[6].y
+    dives.push(run)
+  }
+  return { runs, dives }
 }

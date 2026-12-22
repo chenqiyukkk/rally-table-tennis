@@ -152,6 +152,56 @@ export function rallyPath(pose, hit, age, dx, depth) {
   pose.orientation.slerp(racket(hand, opening, angle, tip), 0.84)
 }
 
+// Backhand flick, viewed from the player's end (+Z points back at the player).
+// The elbow leads over the table. Hold the blade tucked inside the wrist,
+// then uncurl it across the ball before extending the forearm to the right.
+export function bananaFlickPath(pose, hit, age, dx, depth, track) {
+  const { y, power = 0.55 } = hit
+  const compact = track < 0
+  const reach = smooth(depth, 0.38, 0.79)
+  const load = 1 - clamp(1 + age / 0.106, 0, 1) ** 2
+  const u = clamp(age / 0.15, 0, 1)
+  const sweep = u * (0.72 + u * (1.56 - 1.28 * u))
+  const recover = smooth(age, 0.141, 0.329)
+  const turn = smooth(age, -0.08, 0.122)
+  const point = v(dx, y, -depth)
+  const tuck = v(
+    -0.067 + 0.53 * (dx + 0.15),
+    clamp(y - 0.094, 0.858, 1.05),
+    -mix(0.305, 0.514, reach),
+  )
+  const finish = v(
+    0.408 + 0.16 * power + 0.25 * (dx + 0.15) - (compact ? 0.043 : 0),
+    clamp(y + 0.248 + 0.128 * power, 1.15, 1.46),
+    -0.742 - 0.084 * reach,
+  )
+  const center = point.clone().lerp(tuck, load).lerp(finish, sweep)
+  // Round the bottom of the arc just before contact, keeping the rubber
+  // above the table and the contact point fixed at age zero.
+  center.x -= 0.074 * Math.sin(pi * load)
+  center.y += 0.057 * Math.sin(pi * sweep)
+  center.z -= 0.112 * Math.sin(pi * sweep)
+  center.lerp(v(compact ? 0.1 : 0.15, compact ? 0.99 : 1.04, -0.53), recover)
+  pose.path.copy(center.sub(point))
+  const release = 1 - (1 - u) ** 2
+  const yaw = 0.065 + 1.02 * load - 0.99 * release
+  const tip = -0.33 + 0.09 * load + 1.26 * sweep
+  pose.orientation.copy(racket(-1, -0.19 - 0.23 * load - 0.14 * sweep, yaw, tip))
+
+  pose.raisedElbow = true
+  pose.elbow.set(1.05, 0.6, -0.95).lerp(v(0.18, -1, -0.18), sweep).normalize()
+  pose.weight = smooth(age, -0.32, -0.164) * (1 - recover)
+  pose.armWeight = pose.weight
+  pose.shoulders = 0.315 - 0.56 * turn
+  pose.hips = 0.144 - 0.25 * smooth(age, -0.127, 0.078)
+  pose.roll = 0.044 - 0.09 * turn
+  pose.lean = (compact ? -0.59 : -0.54) - 0.15 * reach + 0.136 * turn
+  pose.shift.set(0.34 * (dx + 0.15) - 0.025 * load, -0.052 + 0.053 * turn, 0.065 - 0.119 * reach)
+  pose.balance = v(-0.26 - 0.18 * turn, 0.385, -0.459 + 0.28 * turn)
+  pose.balanceWeight = 1
+  pose.freePole = v(-0.39, 0.22, 0.22)
+}
+
 // Specialist strokes keep the filmed stance but have their own racket
 // path. The training video does not provide isolated samples of these.
 export function shortAndDefensivePath(pose, hit, age, dx, depth, track) {
@@ -159,7 +209,7 @@ export function shortAndDefensivePath(pose, hit, age, dx, depth, track) {
   const fore = hand===1, compact = track<0
   const chop = label==='削球'
   const push = /摆短|劈长|搓球/.test(label)
-  const flick = /拧拉|挑打/.test(label)
+  const flick = label.includes('挑打')
   const smash = label==='扣杀'
   const lob = label==='放高球'
   const block = label.includes('挡球')
