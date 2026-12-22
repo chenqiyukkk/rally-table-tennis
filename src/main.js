@@ -280,6 +280,11 @@ function hud() {
     )
   }
   $('spin').hidden = g.server !== 1 || g.phase === 'over'
+  $('hookOption').hidden = g.online || activeLesson() || g.kind !== 2 || g.server !== 1 || g.phase !== 'ready'
+  $('hideServe').checked = !!g.hideServe
+  $('challengeServe').hidden = !(g.canChallenge && g.server === -1)
+  $('serveCards').hidden = g.online || !g.cards?.some(Boolean)
+  if (g.cards) set('serveCards', '黄牌  我方 ' + Math.min(1, g.cards[0]) + ' · 对方 ' + Math.min(1, g.cards[1]))
   $('servePanel').hidden = activeLesson() || (g.ranked && g.phase === 'over') || charging || !['ready', 'over'].includes(g.phase)
   set('kind', styles[g.kind].name)
   set(
@@ -307,7 +312,7 @@ function hud() {
           : g.online
             ? '对手获胜'
             : '电脑获胜'
-        : g.winner === 1
+        : g.warning ? '裁判判定 · 重发' : g.winner === 1
           ? '你得分'
           : g.online
             ? '对手得分'
@@ -315,7 +320,9 @@ function hud() {
     )
     set('reason', g.ranked && g.phase === 'over' ? (g.rankMessage || '正在记录净得分…') : g.cause + '　·　' + g.rally + ' 拍')
   }
+  const hookRead = !g.online && g.server === -1 && g.launch?.kind === 2 && (g.phase === 'toss' || g.rally === 1)
   const serveRead =
+    !hookRead &&
     g.assist &&
     !!g.launch?.stroke &&
     ((g.phase === 'toss' && g.server === -1) || (g.phase === 'play' && g.receiver === 1 && g.rally === 1))
@@ -373,14 +380,15 @@ function hud() {
         hint =
           (future.z < p.z - 0.83 ? 'W 上步 · ' : dx > 0.74 ? 'D 右移 · ' : dx < -0.5 ? 'A 左移 · ' : '') +
           (dx > 0.145 ? '左键 正手' : '右键 反手') +
-          (future.top < -33 ? ' · 上刷托球' : future.top > 67 ? ' · 压拍' : '')
+          (hookRead ? '' : future.top < -33 ? ' · 上刷托球' : future.top > 67 ? ' · 压拍' : '')
       }
     }
     if (g.phase === 'toss') {
       set('shot', g.server === 1 ? '我方发球' : '对方发球')
       set('hint', styles[g.launch.kind].name + ' · 抛高 ' + g.launch.height.toFixed(2) + ' m')
     } else {
-      set('shot', g.rally + ' 拍  ·  ' + g.last + (!serveRead && $('assist').checked ? ' · ' + g.spin : ''))
+      set('shot', g.rally + ' 拍  ·  ' + g.last + (!hookRead && !serveRead && $('assist').checked ? ' · ' + g.spin : ''))
+      if (hookRead) hint = '观察拍面和球路 · J 质疑遮挡'
       set('hint', g.note || hint)
     }
   }
@@ -390,7 +398,7 @@ const detailCamera = new T.PerspectiveCamera(32, 1.4, 0.025, 32)
 function showBlade(g) {
   const frame = $('closeup')
   frame.hidden = !(
-    g.assist &&
+    g.assist && g.online &&
     innerWidth >= 820 &&
     innerHeight >= 510 &&
     g.server === -1 &&
@@ -427,14 +435,14 @@ function draw(elapsed = 0) {
     style,
     g.tossPower,
     setup && g.server === 1
-      ? serviceStroke(
+      ? { ...serviceStroke(
           style,
           g.power,
           g.launch?.height ?? tossHeight(g.tossPower),
           zone.ideal,
           g.motion,
           g.pendingServe?.hand ?? g.held?.hand,
-        )
+        ), hidden: g.launch?.hidden ?? g.hideServe, headGap: g.launch?.headGap ?? 0.25 }
       : null,
     g.receiver === 1 ? incoming : null,
     setup || g.phase === 'play' ? look.hand : null,
@@ -449,7 +457,7 @@ function draw(elapsed = 0) {
     toss,
     g.cpuStyle,
     0,
-    g.launch?.stroke,
+    g.launch ? { ...g.launch.stroke, hidden: g.launch.hidden, headGap: g.launch.headGap } : null,
     g.receiver === -1 ? incoming : null,
     null,
     -playerTrack,
@@ -527,8 +535,21 @@ function draw(elapsed = 0) {
     )
   }
   turnView(camera, look.camera, sensitivity.valueAsNumber / 100)
+  if (!g.online && g.launch && g.server === -1 && (g.phase === 'toss' || (g.phase === 'play' && g.rally === 1 && g.elapsed < 0.28))) {
+    const contactX = g.ai.x - styles[g.cpuStyle].offset
+    const blend = g.phase === 'toss' ? Math.min(1, g.clock * 9) : 1 - T.MathUtils.smoothstep(g.elapsed, 0.075, 0.28)
+    camera.position.lerp(new T.Vector3(contactX, 1.15, g.ai.z + 2.20), blend)
+    const observation = new T.PerspectiveCamera()
+    observation.position.copy(camera.position)
+    observation.lookAt(g.ai.x, 1.27 + Math.max(0, b.y - 1.45) * 0.25, g.ai.z + 0.33)
+    camera.quaternion.slerp(observation.quaternion, blend)
+    camera.fov = mix(camera.fov, 43, blend)
+    through.visible = false
+    for (const dot of trail) dot.visible = false
+  }
   impact.draw(camera, elapsed)
-  $('spinMonitor').hidden = g.phase !== 'play' || !g.assist
+  $('spinMonitor').hidden = g.phase !== 'play' || !g.assist ||
+    (!g.online && g.server === -1 && g.launch?.kind === 2 && g.rally === 1)
   if (!$('spinMonitor').hidden) {
     spinLens($('spinLens'), ball, camera)
     set('liveRotation', spinName(b.top, b.side))
@@ -614,6 +635,8 @@ $('restart').onclick = () => {
 }
 $('assist').onchange = () => (game.assist = $('assist').checked)
 $('easyServe').onchange = () => (game.easyServe = $('easyServe').checked)
+$('hideServe').onchange = () => (game.hideServe = $('hideServe').checked)
+$('challengeServe').onclick = () => game.challenge(-1)
 $('sound').onclick = sound
 $('view').onclick = view
 $('start').onpointerdown = (e) => {
@@ -638,8 +661,8 @@ options.forEach(
   (button, i) =>
     (button.onclick = () => {
       game.level = i
-      $('easyServe').disabled = i === 2
-      set('serveLabel', i === 2 ? '专业模式 · 手动发球' : '发球辅助 · 提前点按或按住')
+      $('easyServe').disabled = false
+      set('serveLabel', '发球辅助 · 提前点按或按住')
       options.forEach((b, j) => b.classList.toggle('selected', j === i))
     }),
 )
@@ -667,6 +690,9 @@ window.addEventListener('keydown', (e) => {
     case 'KeyC':
       look.center()
       aimed = false
+      break
+    case 'KeyJ':
+      game.challenge(-1)
       break
     case 'KeyQ':
       cycle(-1)

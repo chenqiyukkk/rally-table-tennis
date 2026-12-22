@@ -4,6 +4,33 @@ import { Game, contact, technique } from '../src/game.js'
 import { serviceStroke, styles, neutral } from '../src/motion.js'
 import { dt, blank, placeServe, predict, advance, fly, drive, H, R } from '../src/physics.js'
 
+test('a hook challenge warns first, then penalizes repeat concealment without changing service on a warning', () => {
+  const g = new Game()
+  g.server = -1
+  for (const hidden of [false, true, true]) {
+    g.ready()
+    g.phase = 'play'
+    g.launch = {kind:2, hidden}
+    g.rally = 1
+    assert.equal(g.challenge(-1), hidden)
+    if (!hidden) assert.deepEqual(g.cards,[0,0])
+    else if (g.cards[1] === 1) {
+      assert.equal(g.warning, true)
+      assert.deepEqual(g.score,[0,0])
+      assert.equal(g.server,-1)
+    } else assert.deepEqual(g.score,[1,0])
+  }
+})
+
+test('net tape and table edge produce physical grazing events', () => {
+  const net = {...blank(0, 0.922, 0.01), vz:-4}
+  assert.equal(advance(net,dt),'clipnet')
+  assert.ok(Math.abs(net.vz)<4)
+  const edge = {...blank(0.759,H+R+0.002,0.5),vy:-1.6}
+  assert.equal(advance(edge,dt),'edge')
+  assert.ok(edge.vx>0 && edge.vy>0)
+})
+
 test('four service styles produce two bounces on either side across toss, charge, aim and depth', () => {
   for (const s of [-1, 1])
     for (const kind of styles.keys())

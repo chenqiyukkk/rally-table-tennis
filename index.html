@@ -8,7 +8,7 @@
       rel="icon"
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='15' fill='%230d262c'/%3E%3Ccircle cx='16' cy='16' r='13' fill='white'/%3E%3Cpath d='M5.61 23.81A13 13 0 0 0 26.39 8.19Z' fill='%23ffda36'/%3E%3C/svg%3E"
     />
-    <link rel="stylesheet" href="style.css?v=clubhouse4" />
+    <link rel="stylesheet" href="style.css?v=hook5" />
   </head>
   <body>
     <main id="court" aria-label="乒乓球比赛场地"></main>
@@ -131,6 +131,7 @@
       </section>
       <div id="middle">
         <div id="servePanel">
+          <label id="hookOption" hidden><input id="hideServe" type="checkbox" /> 勾手发球 · 头部遮挡（有判罚风险）</label>
           <div id="spin">
             <button id="prev" title="上一种发球">Q</button><b id="kind">侧身发球</b
             ><button id="next" title="下一种发球">E</button>
@@ -138,6 +139,8 @@
           <button id="start"><kbd>空格</kbd> <b id="action">按住抛球</b></button>
         </div>
         <div id="rally" hidden><b id="shot"></b><span id="hint"></span></div>
+        <button id="challengeServe" hidden title="质疑对手发球遮挡 (J)">质疑遮挡 · J</button>
+        <small id="serveCards" hidden></small>
       </div>
       <section id="force">
         <div><b id="powerText">击球力度</b><strong id="percent">0%</strong></div>
@@ -234,6 +237,6 @@
       </details>
       <div id="actions"><button id="restart">重新开局</button><button id="resume">继续比赛</button></div>
     </dialog>
-    <script src="rally.js?v=clubhouse4"></script>
+    <script src="rally.js?v=hook5"></script>
   </body>
 </html>

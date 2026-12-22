@@ -50,14 +50,14 @@ export function servicePose(kind, plan, wind, ball, toss, swing, age) {
     : bh
       ? v(-0.338 - 0.102 * loading, 0.984 + 0.036 * loading, -0.4 + 0.117 * loading)
       : hook
-        ? v(0.456 + 0.052 * loading, 1.017 + 0.041 * loading, -0.381 + 0.083 * loading)
+        ? v(0.35 + 0.055 * loading, 1.28 + 0.085 * loading, 0.012 + 0.07 * loading)
         : axe
           ? v(0.568 + 0.04 * loading, 1.362 + 0.218 * loading, -0.215 + 0.115 * loading)
           : v(0.573 + 0.082 * loading, 1.035 + 0.108 * loading, -0.152 + 0.24 * loading)
   windup.y -= vertical * 0.082
   const target = v(style.offset, live ? zone.ideal : swing.y, -0.46)
   const centre = windup.lerp(target, approach)
-  centre.x += follow * (change ? 0.34 : 1) * ((hook ? 0.16 : bh ? 0.225 : -0.215) + horizontal * 0.127)
+  centre.x += follow * (change ? 0.34 : 1) * ((hook ? 0.26 : bh ? 0.225 : -0.215) + horizontal * 0.127)
   centre.y += follow * (vertical * 0.188 + (axe ? -0.103 : 0.016))
   centre.z -= follow * (0.079 + 0.07 * power)
   const startYaw = bh ? (profile ? -1.26 : -0.59) : hook ? 1.17 : axe ? 0.58 : change ? 0.96 : 0.51
@@ -67,13 +67,13 @@ export function servicePose(kind, plan, wind, ball, toss, swing, age) {
   const pitch = mix(open * 0.77, open, approach) + follow * 0.07
   const tip =
     mix(
-      bh ? 0.225 : hook ? -0.155 : axe ? 0.9 : change ? 0.14 : -0.23,
+      bh ? 0.225 : hook ? 0.45 : axe ? 0.9 : change ? 0.14 : -0.23,
       bh || change ? 0.26 : 0.015,
       approach,
     ) +
     follow * 0.12
   const firstTurn = change ? (bh ? 0.04 : -0.26) : style.yaw + (bh ? 0.14 : -0.1) * loading
-  const finalTurn = bh ? 0.28 : change ? 0.155 : -0.25
+  const finalTurn = bh ? 0.28 : change ? 0.155 : hook ? -0.08 : -0.25
   // Local +X is across the end line and -Z is the opponent. Keep the
   // left shoulder down the table until impact, even on a backhand serve.
   const coil = loading * (1 - approach) * (bh ? 0.35 : 1)
@@ -95,11 +95,11 @@ export function servicePose(kind, plan, wind, ball, toss, swing, age) {
     orientation: racket(hand, pitch, yaw, tip),
     yaw: pivot,
     hips: profile ? style.yaw - 0.055 * coil : pivot * 0.82,
-    depth: profile ? -0.038 - 0.048 * approach : 0.094,
+    depth: profile ? -0.038 - 0.048 * approach : hook ? -0.02 - 0.13 * approach : 0.094,
     x: lateral + 0.041 * loading * hand * (1 - approach),
-    height: (kind === 1 ? 0.67 : hook ? 0.698 : 0.732) - loading * 0.026 * (1 - approach),
-    lean: kind === 1 ? -0.65 : -0.552,
-    pole: hook ? v(0.16, -1, 0.44) : bh ? v(0.44, -1, -0.26) : v(0.12, -1, 0.18),
+    height: (kind === 1 ? 0.67 : hook ? mix(0.718, 0.63, approach) : 0.732) - loading * 0.026 * (1 - approach),
+    lean: kind === 1 ? -0.65 : hook ? mix(-0.42, -0.94, approach) : -0.552,
+    pole: hook ? v(0.15, -0.82, 0.58) : bh ? v(0.44, -1, -0.26) : v(0.12, -1, 0.18),
     stance: profile ? style.yaw : kind === 1 ? 0.16 : kind === 2 ? -0.33 : -0.52,
     width: profile ? 0.4 : kind === 1 ? 0.368 : 0.316,
   }
@@ -111,7 +111,7 @@ export function rallyPath(pose, hit, age, dx, depth) {
   const { hand, power = 0.45, label = '' } = hit
   const cut = /削球|搓球|劈长|摆短/.test(label)
   const drive = label === '正手攻球'
-  const loop = /拉|弧圈|扑正手/.test(label) && !label.includes('拧')
+  const loop = /拉|弧圈|扑正手|倒地爆冲/.test(label) && !label.includes('拧')
   const flick = label.includes('拧')
   if (!cut && !loop && !drive && !flick && label !== '反手快拨') return
   const fore = hand === 1

@@ -41,18 +41,32 @@ export function advance(b, t) {
   fly(b, t)
   if (z * b.z <= 0 && z !== 0) {
     const f = z / (z - b.z)
-    if (mix(y, b.y, f) < NET + R && Math.abs(mix(x, b.x, f)) < W + 0.1525 + R) return 'net'
+    const crossing = mix(y, b.y, f)
+    if (Math.abs(mix(x, b.x, f)) < W + 0.1525 + R && crossing < NET + R) {
+      if (crossing < NET - R * 0.45) return 'net'
+      b.vz *= 0.52 + 0.35 * clamp((crossing - NET) / R, 0, 1)
+      b.vx *= 0.76
+      b.vy = Math.max(0.18, b.vy * 0.32 + 0.45)
+      b.y = Math.max(b.y, NET + R)
+      return 'clipnet'
+    }
   }
   if (b.y <= H + R && y > H + R) {
     const f = (y - H - R) / (y - b.y)
     const px = mix(x, b.x, f),
       pz = mix(z, b.z, f)
-    if (Math.abs(px) <= W && Math.abs(pz) <= L) {
+    const edge = Math.max(Math.abs(px) - W, Math.abs(pz) - L)
+    if (edge <= R * 0.40) {
       b.x = px
       b.z = pz
       bounce(b)
+      if (edge > -R) {
+        b.vy *= 0.68
+        if (Math.abs(px) > W - R) b.vx += Math.sign(px) * 0.75
+        if (Math.abs(pz) > L - R) b.vz += Math.sign(pz) * 0.65
+      }
       fly(b, t * (1 - f))
-      return 'table'
+      return edge > -R ? 'edge' : 'table'
     }
     return 'long'
   }
@@ -163,7 +177,7 @@ export function predict(ball, receiver, remaining) {
   for (let i = 1; i <= 540; i++) {
     event = advance(b, dt)
     if (event === 'net') break
-    if (event === 'table') {
+    if (event === 'table' || event === 'edge') {
       if (--remaining < 0) break
       if (!remaining) landing = { ...b }
     }

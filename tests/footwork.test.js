@@ -79,7 +79,7 @@ test('combos need actual movement followed by a timely appropriate shot', (t) =>
     }
   }
 })
-test('early clicks and held serves meet the descending ball, pro keeps manual timing', () => {
+test('early clicks and held serves meet the descending ball; disabled assistance requires manual timing', () => {
   for (const hold of [true, false]) {
     const g = new Game()
     g.beginToss()
@@ -95,6 +95,7 @@ test('early clicks and held serves meet the descending ball, pro keeps manual ti
   }
   const pro = new Game()
   pro.level = 2
+  pro.easyServe = false
   pro.start()
   pro.press(1)
   pro.release(1)

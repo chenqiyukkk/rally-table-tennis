@@ -144,7 +144,9 @@ export function makeAthlete(scene, cpu) {
     const flick = label.includes('拧拉'),
       soft = label === '摆短' || label.includes('挡球')
     const lunge = label === '扑正手'
-    const loop = lunge || label.includes('拉') || label.includes('弧圈')
+    const diving = label === '倒地爆冲'
+    const fall = diving ? Math.sin(clamp(age / 0.74, 0, 1) * PI) ** 1.3 : 0
+    const loop = lunge || diving || label.includes('拉') || label.includes('弧圈')
     const extension = lunge ? clamp(reach + 0.68 * follow, 0, 1) : 0
     const push = label === '上步拧拉' ? reach + 0.48 * follow : 0
     const pivoting = label === '侧身抢拉' ? reach : 0
@@ -216,6 +218,22 @@ export function makeAthlete(scene, cpu) {
       body.rotation.y = mix(body.rotation.y, pose.shoulders - 0.25 * pivoting - 0.17 * extension, pose.weight)
       body.rotation.x = mix(body.rotation.x, pose.lean, pose.weight)
       elbowPole.lerp(pose.elbow, pose.armWeight * 0.74)
+    }
+    if (fall) {
+      body.position.y -= 0.37 * fall
+      body.position.x -= 0.16 * fall
+      body.rotation.z += 0.70 * fall
+      body.rotation.x -= 0.32 * fall
+    }
+    const hookContact = serve && (serving ? kind : swing.kind) === 2
+    const hookMeta = serving ? plan : swing
+    const coverWeight = hookContact ? serve.approach * serve.stand : 0
+    const coverTarget = hookContact && hookMeta?.headGap != null
+      ? v((serving ? (ball.x - p.x) * side : (swing.x - p.x) * side) + (hookMeta.hidden ? 0 : hookMeta.headGap),
+        serving ? 1.135 : swing.y, -0.64) : null
+    if (coverTarget && coverWeight) {
+      const expected = v(0, 0.64, -0.036).applyQuaternion(body.quaternion).add(body.position)
+      body.position.addScaledVector(coverTarget.clone().sub(expected).clampLength(0, 0.31), coverWeight)
     }
     const neutral = serving ? 0 : T.MathUtils.smoothstep(age, 0.08, 0.33) * (1 - clamp(wind * 3, 0, 1))
     const gaze = clamp(Math.atan2(ball.y - 1.43, Math.max(0.53, distance)) * 0.62, -0.37, 0.49)
@@ -423,6 +441,11 @@ export function makeAthlete(scene, cpu) {
       head.position.set((pose?.headOffset ?? 0) * (pose?.weight ?? 0) * 0.54, compact ? 0.186 : 0.206, -0.04)
       neck(chest, head.position.clone().applyQuaternion(body.quaternion).add(chest))
       head.position.add(chest.sub(body.position).applyQuaternion(body.quaternion.clone().invert()))
+      if (coverTarget && coverWeight) {
+        const localTarget = coverTarget.clone().sub(body.position).applyQuaternion(body.quaternion.clone().invert())
+        head.position.lerp(localTarget, coverWeight)
+        neck(chest, head.position.clone().applyQuaternion(body.quaternion).add(body.position))
+      }
     }
   }
 }

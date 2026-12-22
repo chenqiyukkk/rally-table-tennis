@@ -40,6 +40,7 @@ export class Match {
   settle() {
     const g = this.current
     if (g.phase === 'point') {
+      if (g.warning) return
       const winner = g.winner === 1 ? this.active : 1 - this.active
       this.score[winner]++
       if (this.score[winner] >= 11 && this.score[winner] - this.score[1 - winner] >= 2) g.phase = 'over'
@@ -61,6 +62,7 @@ export class Match {
         'rally',
         'spin',
         'spinFault',
+        'letServe',
       ])
         p[key] = g[key]
       p.receiver = 1
@@ -151,6 +153,7 @@ export class Match {
       remaining,
       elapsed,
       cause,
+      warning: g.warning,
       held,
       queue,
       pendingServe,
