@@ -162,6 +162,12 @@ export function makeAthlete(scene, cpu) {
     const capture = serving
       ? capturedServe(kind,plan,wind,ball,toss,null,0,track)
       : service ? capturedServe(swing.kind,null,wind,ball,0,swing,age,track) : null
+    // A recorded preparation frame can contain a folded wrist partly
+    // inside the torso after retargeting. Register the static ball hold
+    // first, then blend into the filmed toss and swing as the ball rises.
+    const hookPrep = serving && kind===2
+      ? plan?.phase==='ready' ? 1 : ball.vy>=0 ? 1-T.MathUtils.smoothstep(toss,0,.42) : 0
+      : 0
     const stand = capture?.recovery ?? serve?.stand ?? 0
     const distance = (p.z - ball.z) * side
     const approaching = ball.vz * side > 0 && distance > 0 && !serving
@@ -256,6 +262,18 @@ export function makeAthlete(scene, cpu) {
       hipYaw = mix(hipYaw,capture.hipYaw,blend)
       elbowPole.lerp(capture.rightPole,captureArm).normalize()
     }
+    if (hookPrep) {
+      body.position.lerp(v(-.07,.74-.035*wind,.09),hookPrep)
+      body.rotation.x = mix(body.rotation.x,-.36-.10*wind,hookPrep)
+      body.rotation.y = mix(body.rotation.y,-.68-.09*wind,hookPrep)
+      body.rotation.z = mix(body.rotation.z,-.045,hookPrep)
+      hipYaw = mix(hipYaw,-.48,hookPrep)
+      elbowPole.lerp(v(.78,-.62,.25).normalize(),hookPrep).normalize()
+      const readyRacket = measuredRacket(v(.36,.35,-.86).normalize(),plan?.top??0,plan?.side??0)
+      capturedOrientation = capturedOrientation
+        ? capturedOrientation.slerp(readyRacket,hookPrep)
+        : readyRacket
+    }
     if (pose) {
       body.position.addScaledVector(pose.shift, pose.weight)
       body.rotation.z += (pose.roll ?? 0) * pose.weight
@@ -319,6 +337,11 @@ export function makeAthlete(scene, cpu) {
         ankle.lerp(foot,capture.recovery)
         l.kneePole = capture.legs[s===1?1:0].pole.clone()
       } else l.kneePole = null
+      if(hookPrep) {
+        ankle.lerp(v(s*.32,.108,s===1?.17:-.14),hookPrep)
+        const pole=v(s*.24,0,-1).normalize()
+        l.kneePole=(l.kneePole??pole).clone().lerp(pole,hookPrep)
+      }
       const footTurn = (serve?.stance ?? 0) * stand
       const hip = v(0.105 * s, 0.015, 0)
         .applyAxisAngle(up, hipYaw)
@@ -351,6 +374,11 @@ export function makeAthlete(scene, cpu) {
           h.lerp(v((ball.x-p.x)*side,ball.y-.07,(ball.z-p.z)*side),.92*release)
         }
         l.pole.lerp(capture.leftPole,capture.recovery).normalize()
+      }
+      if(hookPrep && s<0) {
+        const palm = v((ball.x-p.x)*side,ball.y-.041,(ball.z-p.z)*side)
+        h.lerp(palm,hookPrep)
+        l.pole.lerp(v(-.76,-.58,-.32).normalize(),hookPrep).normalize()
       }
       if (!serving && s === 1 && p.grip === -1)
         h = v(-0.11 - 0.055 * wind, 1.09 - wind * 0.13, -0.49 + 0.186 * wind)
@@ -456,6 +484,11 @@ export function makeAthlete(scene, cpu) {
           if (serve) h.lerp(serve.centre.clone().sub(off)
             .sub(v(0,0,hand===1?.025:-.025).applyQuaternion(bat.quaternion)),capture.nearContact*serve.weight)
         }
+        if(hookPrep) {
+          const readyWrist=v(.50+.045*wind,.97+.025*wind,.035+.105*wind)
+            .sub(wristOffset.clone().applyQuaternion(bat.quaternion))
+          h.lerp(readyWrist,hookPrep)
+        }
         if (pose) h.lerp(pose.target.clone().sub(off), pose.armWeight)
         h.z += 0.024 * kick
         if (freedom) {
@@ -501,7 +534,7 @@ export function makeAthlete(scene, cpu) {
       const hook = capture && (serving ? kind : swing.kind) === 2
       const defaultNeck = v(0,compact?.186:.206,-.04).applyQuaternion(body.quaternion)
       const neckOffset = capture ? defaultNeck.clone().lerp(
-        capture.neck.clone().multiplyScalar(defaultNeck.length()),capture.recovery
+        capture.neck.clone().multiplyScalar(defaultNeck.length()),capture.recovery*(1-hookPrep)
       ).setLength(defaultNeck.length()) : defaultNeck
       if (rig && hook && meta?.headGap != null && capture.nearContact > 0) {
         const collar = left.clone().lerp(right,.5)
@@ -535,7 +568,8 @@ export function makeAthlete(scene, cpu) {
     // keeping a forward-facing camera rather than inheriting rapid head yaw.
     if(capture && first) {
       const collar = v(0,.438,0).applyQuaternion(body.quaternion).add(body.position)
-      const eyes = collar.addScaledVector(capture.neck,.19).add(v(0,0,-.045))
+      const direction = capture.neck.clone().lerp(v(0,1,-.16).normalize(),hookPrep).normalize()
+      const eyes = collar.addScaledVector(direction,.19).add(v(0,0,-.045))
       return {eyes:eyes.applyQuaternion(root.quaternion).add(root.position), blend:capture.recovery}
     }
   }

@@ -464,7 +464,7 @@ function draw(elapsed = 0) {
   )
   ball.visible = g.phase !== 'point' && g.phase !== 'over'
   ball.position.set(b.x, b.y, b.z)
-  through.visible = ball.visible && !first && b.z > 0
+  through.visible = ball.visible && !first && b.z > 0 && !setup
   through.position.copy(ball.position)
   through.quaternion.copy(ball.quaternion)
   shade.visible = ball.visible
@@ -534,11 +534,14 @@ function draw(elapsed = 0) {
       camera.position.lerp(new T.Vector3(p.x + 1.3, 2.19, p.z + 3.54), profile)
     }
     const hookProfile = g.server === 1 && style===2 && setup ? 1-k : 0
-    if(hookProfile) camera.position.lerp(new T.Vector3(p.x+1.32,2.18,p.z+2.75),hookProfile*.78)
+    if(hookProfile) {
+      camera.position.lerp(new T.Vector3(p.x+2.68,2.26,p.z+1.93),hookProfile*.92)
+      camera.fov = mix(camera.fov,52,hookProfile)
+    }
     camera.lookAt(
-      mix(p.x * 0.17 + 0.097, p.x + 1.27, profile),
-      mix(1.087 - 0.68 * k, 0.79, profile) + track,
-      p.z - mix(2.36, 1.7, profile),
+      mix(mix(p.x * 0.17 + 0.097, p.x + 1.27, profile),p.x+.36,hookProfile*.75),
+      mix(mix(1.087 - 0.68 * k, 0.79, profile),1.04,hookProfile) + track,
+      p.z - mix(mix(2.36, 1.7, profile),1.36,hookProfile),
     )
   }
   turnView(camera, look.camera, sensitivity.valueAsNumber / 100)
