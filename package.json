@@ -1,0 +1,24 @@
+{
+  "name": "rally-table-tennis",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build:pvp": "esbuild server/index.js --bundle --platform=node --external:bufferutil --external:utf-8-validate --outfile=.deploy/server.cjs",
+    "build": "esbuild src/entry.js --bundle --loader:.glb=binary --minify --outfile=rally.js",
+    "dev": "esbuild src/entry.js --bundle --loader:.glb=binary --outfile=rally.js --servedir=. --serve=127.0.0.1:5173",
+    "test": "node --test tests/*.test.js",
+    "test:rig": "node tests/rig.mjs",
+    "test:browser": "node tests/browser.mjs",
+    "format": "prettier --write --single-quote --no-semi --print-width 110 src tests index.html style.css"
+  },
+  "dependencies": {
+    "three": "0.180.0",
+    "ws": "^8.23.4"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.12",
+    "playwright-core": "1.56.1",
+    "prettier": "^3.6.2"
+  }
+}

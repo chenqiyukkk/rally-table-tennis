@@ -1,0 +1,171 @@
+import * as T from 'three'
+import { clamp, mix } from './physics.js'
+import { styles, zone } from './motion.js'
+const smooth = T.MathUtils.smoothstep
+const v = (...xyz) => new T.Vector3(...xyz)
+const pi = Math.PI
+
+// Local Y runs along the handle. Roll the gripped bat around that axis
+// to change rubber, then tilt the face independently of the blade tip.
+export function racket(hand, opening, azimuth, tip) {
+  const q = new T.Quaternion().setFromEuler(new T.Euler(opening, azimuth, hand * (tip - pi / 2), 'YXZ'))
+  if (hand < 0) q.multiply(new T.Quaternion().setFromAxisAngle(v(0, 1, 0), pi))
+  return q
+}
+export function faceAngle(top) {
+  return top < 0 ? 1.23 * smooth(-top, 4, 98) : -0.32 * smooth(top, 4, 112)
+}
+
+// All targets are racket centres in the server's facing frame, in metres.
+// Release the non-playing arm on the toss. The stroke remains steerable
+// through the descent, including when an early click is being assisted.
+export function servicePose(kind, plan, wind, ball, toss, swing, age) {
+  const live = !swing
+  if (!live && age >= 0.39) return null
+  const style = styles[kind]
+  const profile = kind === 0
+  const { hand = style.hand, top = 0, side = 0, power = 0.25 } = live ? (plan ?? {}) : swing
+  const bh = hand < 0,
+    hook = kind === 2 && !bh,
+    axe = kind === 3 && !bh
+  const loading = clamp(wind, 0, 1)
+  const remaining = (ball.vy + Math.sqrt(Math.max(0, ball.vy ** 2 + 19.62 * (ball.y - zone.ideal)))) / 9.81
+  const approach = live ? (ball.vy < 0 ? 1 - smooth(remaining, 0, 0.145) : 0) : 1
+  const time = live ? 0 : age
+  const stand = 1 - smooth(time, 0.008, 0.235)
+  const weight = 1 - smooth(time, 0.108, 0.39)
+  const follow = Math.sin(clamp(time / (0.315 - 0.06 * power), 0, 1) * pi)
+  const horizontal = clamp(side / 100, -1, 1)
+  const vertical = clamp(top / 122, -1, 1)
+  const open = faceAngle(top)
+  // The hook starts by the ribs, elbow close. Sweep the forearm out and
+  // forward with a small change in azimuth, never fold the wrist down.
+  const change = hand !== style.hand
+  const windup = change
+    ? bh
+      ? profile
+        ? v(0.338 - 0.055 * loading, 1.065, -0.19 + 0.1 * loading)
+        : v(0.115 - 0.05 * loading, 1.14, -0.35 + 0.06 * loading)
+      : v(0.36 + 0.07 * loading, 1.08, -0.29 + 0.08 * loading)
+    : bh
+      ? v(-0.338 - 0.102 * loading, 0.984 + 0.036 * loading, -0.4 + 0.117 * loading)
+      : hook
+        ? v(0.456 + 0.052 * loading, 1.017 + 0.041 * loading, -0.381 + 0.083 * loading)
+        : axe
+          ? v(0.568 + 0.04 * loading, 1.362 + 0.218 * loading, -0.215 + 0.115 * loading)
+          : v(0.573 + 0.082 * loading, 1.035 + 0.108 * loading, -0.152 + 0.24 * loading)
+  windup.y -= vertical * 0.082
+  const target = v(style.offset, live ? zone.ideal : swing.y, -0.46)
+  const centre = windup.lerp(target, approach)
+  centre.x += follow * (change ? 0.34 : 1) * ((hook ? 0.16 : bh ? 0.225 : -0.215) + horizontal * 0.127)
+  centre.y += follow * (vertical * 0.188 + (axe ? -0.103 : 0.016))
+  centre.z -= follow * (0.079 + 0.07 * power)
+  const startYaw = bh ? (profile ? -1.26 : -0.59) : hook ? 1.17 : axe ? 0.58 : change ? 0.96 : 0.51
+  const yaw =
+    mix(startYaw, hand * (change ? 1.17 : hook ? 1.08 : 0.82) + horizontal * 0.14, approach) +
+    follow * (hook ? -0.25 : hand * 0.38)
+  const pitch = mix(open * 0.77, open, approach) + follow * 0.07
+  const tip =
+    mix(
+      bh ? 0.225 : hook ? -0.155 : axe ? 0.9 : change ? 0.14 : -0.23,
+      bh || change ? 0.26 : 0.015,
+      approach,
+    ) +
+    follow * 0.12
+  const firstTurn = change ? (bh ? 0.04 : -0.26) : style.yaw + (bh ? 0.14 : -0.1) * loading
+  const finalTurn = bh ? 0.28 : change ? 0.155 : -0.25
+  // Local +X is across the end line and -Z is the opponent. Keep the
+  // left shoulder down the table until impact, even on a backhand serve.
+  const coil = loading * (1 - approach) * (bh ? 0.35 : 1)
+  const pivot = profile ? style.yaw - 0.125 * coil : mix(firstTurn, finalTurn, approach)
+  const lateral = profile ? (bh ? 0.065 : -0.025) : change ? (bh ? 0.152 : -0.26) : 0
+  const free = v(style.offset - (kind === 1 ? -0.016 : 0.045), 1.093 + 0.165 * toss, -0.431 + 0.04 * toss)
+  free.lerp(
+    v(kind === 0 ? 0.04 : -0.274, 1.08, -0.31),
+    live ? (ball.vy < 0 ? 1 : smooth(toss, 0.18, 0.97)) : 1,
+  )
+  return {
+    approach,
+    hand,
+    centre,
+    free,
+    weight,
+    stand,
+    profile,
+    orientation: racket(hand, pitch, yaw, tip),
+    yaw: pivot,
+    hips: profile ? style.yaw - 0.055 * coil : pivot * 0.82,
+    depth: profile ? -0.038 - 0.048 * approach : 0.094,
+    x: lateral + 0.041 * loading * hand * (1 - approach),
+    height: (kind === 1 ? 0.67 : hook ? 0.698 : 0.732) - loading * 0.026 * (1 - approach),
+    lean: kind === 1 ? -0.65 : -0.552,
+    pole: hook ? v(0.16, -1, 0.44) : bh ? v(0.44, -1, -0.26) : v(0.12, -1, 0.18),
+    stance: profile ? style.yaw : kind === 1 ? 0.16 : kind === 2 ? -0.33 : -0.52,
+    width: profile ? 0.4 : kind === 1 ? 0.368 : 0.316,
+  }
+}
+
+// The hip turns first, then the shoulders, then the forearm. Keep a
+// compact drive in front of the chest. A loop loads lower and finishes higher.
+export function rallyPath(pose, hit, age, dx, depth) {
+  const { hand, power = 0.45, label = '' } = hit
+  const cut = /削球|搓球|劈长|摆短/.test(label)
+  const drive = label === '正手攻球'
+  const loop = /拉|弧圈|扑正手/.test(label) && !label.includes('拧')
+  const flick = label.includes('拧')
+  if (!cut && !loop && !drive && !flick && label !== '反手快拨') return
+  const fore = hand === 1
+  const load = 1 - clamp(1 + age / 0.157, 0, 1) ** 2
+  const hip = smooth(age, -0.16, 0.054)
+  const torso = smooth(age, -0.12, 0.091)
+  const end = 1 - (1 - clamp(age / (loop ? 0.177 : 0.137), 0, 1)) ** 2
+  const ready = v(0.205, 1.102, -0.57)
+  const point = v(dx, hit.y, -depth)
+  const base = point.clone().add(pose.path)
+  let back, finish
+  if (cut) {
+    const long = label === '削球'
+    back = v(fore ? 0.46 : -0.16, hit.y + (long ? 0.34 : 0.135), -0.28)
+    finish = v(
+      dx - hand * 0.084,
+      Math.max(0.823, hit.y - (long ? 0.183 : 0.072)),
+      -Math.min(0.567, depth + 0.108),
+    )
+  } else if (fore) {
+    back = v(
+      0.5 + power * 0.139,
+      Math.max(0.68, hit.y - (loop ? 0.16 + 0.16 * power : 0.075)),
+      -0.24 + 0.255 * power,
+    )
+    finish = v(loop ? -0.028 : 0.059, clamp(hit.y + (loop ? 0.427 : 0.268), loop ? 1.31 : 1.19, 1.59), -0.542)
+  } else {
+    back = v(-0.1 - 0.096 * power, Math.max(0.755, hit.y - (flick ? 0.059 : 0.164)), -0.423 + 0.124 * power)
+    finish = v(0.221, hit.y + (loop ? 0.34 : 0.196), -0.605)
+  }
+  const curve = age < 0 ? point.lerp(back, load) : point.lerp(finish, end)
+  curve.z -= Math.sin(pi * end) * 0.078
+  pose.path.copy(curve.lerp(base, cut ? 0.03 : 0.19)).sub(v(dx, hit.y, -depth))
+  const recover = smooth(age, loop ? 0.181 : 0.146, loop ? 0.351 : 0.318)
+  pose.path.lerp(ready.sub(v(dx, hit.y, -depth)), recover)
+  pose.armWeight = pose.weight
+  if (cut) {
+    pose.shift.x += clamp(dx - (fore ? 0.38 : -0.13), -0.28, 0.28) * 0.26
+    pose.shift.z -= 0.083 * end
+    pose.shift.y -= 0.112 * end
+    pose.lean -= 0.19 * end
+    pose.shoulders = fore ? -0.21 + 0.35 * torso : 0.3 - 0.07 * torso
+  }
+  if (fore && !cut) {
+    const amplitude = loop ? 1.16 : 1
+    pose.hips = mix(pose.hips, (-0.47 + 0.74 * hip) * amplitude, 0.84)
+    pose.shoulders = mix(pose.shoulders, (-0.69 + 1.17 * torso) * amplitude, 0.86)
+    pose.shift.x = mix(pose.shift.x, (0.102 - 0.2 * hip) * amplitude, 0.85)
+    pose.shift.y = loop ? -0.079 * load + 0.015 * end : -0.022 * load
+    pose.shift.z -= 0.032 * hip
+    pose.elbow.lerp(v(0.235, -0.95, 0.245), 0.65)
+  }
+  const opening = cut ? 0.81 : loop ? -0.315 : drive ? -0.184 : -0.105
+  const angle = hand * (0.28 + 0.41 * load + 0.54 * end)
+  const tip = (cut ? 0.12 : -0.25) * load + (cut ? -0.24 : loop ? 0.64 : 0.42) * end
+  pose.orientation.slerp(racket(hand, opening, angle, tip), cut ? 0.99 : 0.84)
+}

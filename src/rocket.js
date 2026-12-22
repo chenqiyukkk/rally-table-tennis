@@ -1,0 +1,119 @@
+import * as T from 'three'
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js'
+import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js'
+import binary from '../assets/athlete.glb'
+
+const v = (...args) => new T.Vector3(...args)
+const q = () => new T.Quaternion()
+const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
+const source = loader.parseAsync(
+  binary.buffer.slice(binary.byteOffset, binary.byteOffset + binary.byteLength),
+  '',
+)
+
+// Only the articulated skeleton is needed for the stick figures.
+export async function attachAthlete(root) {
+  const model = clone((await source).scene)
+  model.rotation.y = Math.PI
+  model.updateMatrixWorld(true)
+  const meshes = []
+  const bones = new Map()
+  model.traverse((o) => {
+    if (o.name.startsWith('Bip01')) {
+      bones.set(o.name.replace(/^Bip01_?/, ''), {
+        node: o,
+        local: o.position.clone(),
+        pos: o.getWorldPosition(v()),
+        rotation: o.getWorldQuaternion(q()),
+      })
+    }
+    if (o.isMesh) meshes.push(o)
+  })
+  for (const part of meshes) part.removeFromParent()
+  const get = (name) => bones.get(name)
+  const pelvis = get('')
+  const chains = [-1, 1].map((s) => {
+    const bone = (part) => get((s < 0 ? 'L_' : 'R_') + part)
+    return {
+      leg: [bone('Thigh'), bone('Calf'), bone('Foot')],
+      arm: [bone('UpperArm'), bone('Forearm'), bone('Hand')],
+    }
+  })
+  // Deltas are in the athlete's court frame, independent of which end they play.
+  // Undo the parent's current world rotation before applying each bind rotation.
+  const inverse = q()
+  const inCourt = (bone) => bone.node.getWorldPosition(v()).sub(root.position).applyQuaternion(inverse)
+  const pose = (bone, delta) => {
+    const node = bone.node
+    const parent = node.parent.getWorldQuaternion(q()).invert()
+    node.quaternion.copy(parent).multiply(root.quaternion).multiply(delta).multiply(bone.rotation)
+  }
+  function solve([upper, lower, end], target, pole) {
+    const a = inCourt(upper)
+    const first = lower.pos.clone().sub(upper.pos)
+    const second = end.pos.clone().sub(lower.pos)
+    const axis = target.clone().sub(a)
+    const distance = Math.max(0.001, axis.length())
+    axis.normalize()
+    const length = first.length() + second.length()
+    const scale = Math.max(1, distance / (length - 0.001))
+    const l1 = first.length() * scale,
+      l2 = second.length() * scale
+    const along = T.MathUtils.clamp((distance * distance + l1 * l1 - l2 * l2) / (2 * distance), 0, l1)
+    pole.addScaledVector(axis, -pole.dot(axis)).normalize()
+    const joint = a
+      .clone()
+      .addScaledVector(axis, along)
+      .addScaledVector(pole, Math.sqrt(l1 * l1 - along * along))
+    for (const [bone, child, rest, from, to] of [
+      [upper, lower, first, a, joint],
+      [lower, end, second, joint, target],
+    ]) {
+      pose(bone, q().setFromUnitVectors(rest.normalize(), to.clone().sub(from).normalize()))
+      child.node.position.setLength(from.distanceTo(to) / bone.node.getWorldScale(v()).x)
+    }
+    return joint
+  }
+  model.visible = false
+  root.add(model)
+  return (body, head, limbs, hipYaw, elbowPole, first) => {
+    model.visible = !first
+    if (first) return
+    root.updateWorldMatrix(true, false)
+    inverse.copy(root.quaternion).invert()
+    pelvis.node.position.copy(body.position).applyQuaternion(model.quaternion.clone().invert())
+    const rotation = (lean, yaw, tilt) => q().setFromEuler(new T.Euler(lean, yaw, tilt, 'YXZ'))
+    const { x, y, z } = body.rotation
+    pose(get('Pelvis'), rotation(x * 0.3, hipYaw, z * 0.3))
+    pose(get('Spine'), rotation(x * 0.64, hipYaw * 0.8 + y * 0.2, z * 0.65))
+    pose(get('Spine1'), rotation(x * 0.95, hipYaw * 0.34 + y * 0.66, z * 0.85))
+    pose(get('Spine2'), body.quaternion)
+    pose(get('Head'), rotation(x + head.rotation.x, y + head.rotation.y, z * 0.38))
+    limbs.forEach(({ s, shoe, hand }, i) => {
+      const { leg, arm } = chains[i]
+      const knee = solve(
+        leg,
+        shoe.position,
+        v(0.38 * s, 0, -1).applyAxisAngle(v(0, 1, 0), shoe.rotation.y + 0.27 * s),
+      )
+      pose(leg[2], rotation(0, shoe.rotation.y + 0.18 * s, 0))
+      const wrist = hand.position.clone()
+      if (s < 0) wrist.add(v(0, 0, 0.04).applyQuaternion(hand.quaternion))
+      // Protract the shoulder girdle for wide balls before straightening
+      // the elbow. Always start from bind space to avoid drift over rallies.
+      const shoulder = arm[0].node
+      shoulder.position.copy(arm[0].local)
+      const reach = wrist.clone().sub(inCourt(arm[0]))
+      const travel = T.MathUtils.clamp(reach.length() - 0.525, 0, 0.074)
+      if (travel > 0) {
+        reach.setLength(travel).applyQuaternion(root.quaternion)
+        const projected = shoulder.getWorldPosition(v()).add(reach)
+        shoulder.position.copy(shoulder.parent.worldToLocal(projected))
+      }
+      const elbow = solve(arm, wrist, s === 1 ? elbowPole : limbs[i].pole)
+      limbs[i].drawLeg(inCourt(leg[0]), knee)
+      limbs[i].drawArm(inCourt(arm[0]), elbow, wrist)
+    })
+  }
+}

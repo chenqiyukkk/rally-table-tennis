@@ -1,0 +1,61 @@
+import { Game } from '../src/game.js'
+import { clamp, dt } from '../src/physics.js'
+import { neutral } from '../src/motion.js'
+
+export class RankedGame {
+  constructor(level, name, board) {
+    this.events=[]
+    this.g=new Game((name,v)=>this.events.push([name,v]))
+    this.g.level=level
+    this.g.ready()
+    this.name=name
+    this.level=level
+    this.board=board
+    this.acc=0
+  }
+  input({op,v,m}) {
+    const g=this.g
+    if(op==='pause') {
+      this.paused = v===true
+      g.stopInput();g.charging=null;g.queue=null
+      return
+    }
+    if(g.phase==='over' || this.paused) return
+    if (m && typeof m==='object') for (const k of Object.keys(neutral))
+      if(Number.isFinite(m[k])) g.motion[k]=clamp(m[k],k==='speed'?0:-1,1)
+    if (['KeyW','KeyA','KeyS','KeyD'].includes(v)) {
+      if(op==='down') g.keyDown(v,performance.now())
+      if(op==='up') g.keyUp(v)
+    }
+    if(op==='charge') g.beginToss()
+    if(op==='toss') g.releaseToss()
+    if(op==='cancel') {g.held=null;g.charging=null;g.queue=null}
+    if(v===1||v===-1){
+      if(op==='cycle')g.cycle(v)
+      if(op==='press')g.press(v)
+      if(op==='release')g.release(v)
+    }
+  }
+  update(seconds) {
+    const g=this.g
+    if(!this.paused && g.phase!=='over') {
+      this.acc+=Math.min(seconds,0.083)*g.rate
+      while(this.acc>=dt){this.acc-=dt;g.tick(dt)}
+    }
+    if(g.phase==='over'&&!this.rankMessage){
+      const [mine,cpu]=g.score, diff=mine-cpu
+      try {
+        if(!this.board.record(this.level,this.name,mine,cpu))throw Error('Invalid ranked score')
+        this.rankMessage='净得分 '+(diff>0?'+':'')+diff+' · 已计入排行榜'
+      } catch {
+        this.rankMessage='净得分 '+diff+' · 写入榜单失败'
+      }
+    }
+  }
+  state() {
+    const g=this.g, s={events:this.events,rankMessage:this.rankMessage}
+    for(const k of ['phase','time','clock','launch','rally','last','spin','remaining','elapsed','cause','held','queue','pendingServe','charging','kind','human','step','special','cpuStyle','ai','ball','landing','score','winner','server','receiver','feedback','note'])
+      s[k]=g[k]
+    return s
+  }
+}

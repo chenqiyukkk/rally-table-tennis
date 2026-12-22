@@ -1,0 +1,207 @@
+import { rallyPath } from './strokes.js'
+import { technique } from './game.js'
+import * as T from 'three'
+import clips from '../assets/strokes.json' with { type: 'json' }
+import practice from '../assets/training.json' with { type: 'json' }
+import { clamp, mix } from './physics.js'
+
+const smooth = T.MathUtils.smoothstep
+const vec = (row, i) => new T.Vector3().fromArray(row, i).multiplyScalar(0.001)
+
+// Estimate contact from the same bounced trajectory and depth the game accepts.
+// This never chooses or schedules a hit. A player can leave the ball alone.
+export function prepareStroke(game) {
+  if (game.phase !== 'play' || !game.samples?.length) return null
+  const s = game.receiver
+  const cpu = s === -1
+  const player = cpu ? game.ai : game.human
+  const input = cpu ? game.plan : game.held || game.queue
+  if (cpu && (!input || game.elapsed < input.delay)) return null
+  const short = game.samples.at(-1).z * s < 1.45
+  const depth = short ? 0.67 : cpu ? 0.49 : game.held ? 0.375 : 0.585
+  const contact =
+    game.samples.find((k) => (player.z - k.z) * s <= depth || k.y <= 0.65 || (short && k.vy < -0.75)) ??
+    game.samples.at(-1)
+  const age = game.elapsed - contact.t
+  if (age < -0.32 || age > 0.055) return null
+  const lateral = (contact.x - player.x) * s
+  if (Math.abs(lateral) > 0.94 || Math.abs(contact.z - player.z) > 1.04) return null
+  // Read the line of the ball while waiting. Without a button press the
+  // hand stays back, never advancing the stroke to its contact frame.
+  const hand = input?.hand ?? (lateral > 0.1 ? 1 : -1)
+  if (!input && player.swing && game.time - player.swing.time < 0.31) return null
+  const power = cpu ? 0.63 : (input?.power ?? game.power)
+  const label = technique(
+    player.z * s,
+    contact.z * s < 1.24,
+    hand,
+    power,
+    contact.y > 1.39,
+    contact.top,
+    cpu ? 0 : game.motion?.up,
+  )
+  return {
+    ...contact,
+    label,
+    hand,
+    power,
+    tracking: !input,
+    age: Math.min(input ? 0 : -0.16, age),
+  }
+}
+
+// T01 samples, stored in millimetres and milliradians. The two beats on
+// each side are blended by reach so changes of depth cannot pop between clips.
+export function sampleStroke(hand, age, power, depth) {
+  const phase = age < 0 ? age / 0.32 : age / (0.46 - 0.11 * power)
+  if (phase <= -1 || phase >= 1) return null
+  const [a, b] = hand > 0 ? [clips[3279], clips[20565]] : [clips[2775], clips[11384]]
+  const blend = smooth(depth, 0.33, 0.56)
+  const frame = 16 + phase * (phase < 0 ? 16 : 20)
+  const i = Math.min(35, Math.floor(frame))
+  const channel = (j, k) => mix(a[j][k], b[j][k], blend)
+  const row = a[i].map((_, k) => mix(channel(i, k), channel(i + 1, k), frame - i))
+  const center = a[16].map((_, k) => channel(16, k))
+  const weight = smooth(phase, -1, -0.46) * (1 - smooth(phase, 0.36, 1))
+  // Orthonormalize the measured handle axis and face normal. The thumb,
+  // extended index finger and handle keep one coordinate system.
+  const y = vec(row, 15).normalize()
+  const x = y.clone().cross(vec(row, 18)).normalize()
+  const z = x.clone().cross(y)
+  const orientation = new T.Quaternion().setFromRotationMatrix(new T.Matrix4().makeBasis(x, y, z))
+  const drive = 0.61 + 0.59 * power
+  const shift = vec(row, 0).multiplyScalar(drive)
+  // A deeper ready stance and extra leg drive for a loaded loop.
+  const load = Math.sin(Math.PI * clamp(-phase, 0, 1))
+  const finish = Math.sin(Math.PI * clamp(phase, 0, 1))
+  shift.x += hand * power * (load * 0.075 - finish * 0.068)
+  shift.y += power * (finish * 0.025 - load * 0.055)
+  shift.z -= finish * 0.036 * power
+  const turn = hand * power * (finish * 0.39 - load * 0.28)
+  const path = vec(row, 6).sub(vec(center, 6)).multiplyScalar(drive)
+  path.x -= hand * finish * power * 0.094
+  path.y += finish * power * (hand === 1 ? 0.196 : 0.09)
+  path.z += finish * power * 0.09
+  return {
+    weight,
+    shift,
+    path,
+    orientation,
+    hips: row[3] * 0.00078 + turn * 0.59,
+    shoulders: row[4] * 0.001 + turn,
+    lean: row[5] * 0.001 - 0.144 - 0.095 * load * power,
+    elbow: vec(row, 9).normalize(),
+    free: vec(row, 12).sub(vec(center, 12)),
+  }
+}
+
+// The training video provides the athlete's timing and joint paths. The
+// measured racket orientation and game-specific target remain independent.
+export const stanceWidth = (track) =>
+  clamp((track > 0 ? practice.blue : practice.black).stance / 1000, 0.56, 0.77)
+export function practiceFrame(side, stroke, age) {
+  const profile = side > 0 ? practice.blue : practice.black
+  const { data, key } = profile[stroke] ?? profile.back
+  const frame = clamp(key + 30 * age, 0, data.length - 1)
+  const i = Math.min(Math.floor(frame), data.length - 2)
+  const row = data[i].map((a, j) => mix(a, data[i + 1][j], frame - i))
+  const origin = data[key]
+  return {
+    shoulders: row[0] / 1000,
+    hips: row[1] / 1000,
+    lean: row[2] / 1000,
+    shift: new T.Vector3(row[3] - origin[3], row[4] - origin[4], 0).multiplyScalar(0.001),
+    wrist: vec(row, 5).sub(vec(origin, 5)),
+    free: vec(row, 8).sub(vec(origin, 8)),
+    elbow: vec(row, 11).normalize(),
+    visibility: row[14] / 1000,
+    leftKnee: row[15] / 1000,
+    rightKnee: row[16] / 1000,
+    roll: row[18] / 1000,
+    head: row[19] / 1000,
+    freeVisibility: row[20] / 1000,
+    freeElbow: vec(row, 21).normalize(),
+    lateral: row[24] / 1000,
+    freePosition: vec(row, 8),
+  }
+}
+
+function applyPractice(pose, side, hit, age) {
+  const fore = hit.hand > 0
+  const sample = practiceFrame(side, fore ? 'fore' : hit.label?.includes('拧') ? 'quick' : 'back', age)
+  const amount = 1 - smooth(age, fore ? 0.185 : 0.122, fore ? 0.34 : 0.27)
+  const power = hit.power ?? 0.45
+  const drive = amount * (0.64 + power * 0.36)
+  const arm = drive * smooth(sample.visibility, 0.36, 0.88)
+  pose.shoulders = mix(pose.shoulders, clamp(sample.shoulders, -1.25, 0.86), drive * 0.86)
+  pose.hips = mix(pose.hips, clamp(sample.hips, -0.85, 0.56), drive * 0.71)
+  pose.lean = mix(pose.lean, clamp(sample.lean, -0.85, -0.34), drive * 0.57)
+  pose.roll = clamp(sample.roll * 0.83 - sample.lateral * 0.32, -0.29, 0.24) * drive
+  pose.headOffset = clamp(sample.head, -0.08, 0.08) * drive
+  pose.shift.x += clamp(sample.lateral, -0.22, 0.22) * drive * 0.21
+  pose.shift.addScaledVector(sample.shift.clampLength(0, 0.15), 0.37 * drive)
+  // Keep both shoes planted. Shift the pelvis toward the more flexed leg.
+  pose.shift.x += clamp(sample.leftKnee - sample.rightKnee, -0.85, 0.85) * 0.049 * drive
+  pose.shift.y -= clamp(2.64 - (sample.leftKnee + sample.rightKnee) / 2, 0, 0.85) * 0.068 * drive
+  // Respect occlusion: retract the balancing arm with the turn if the
+  // wrist disappears rather than snapping it to the estimated far shoulder.
+  const trust = smooth(sample.freeVisibility, 0.22, 0.85)
+  const balance = new T.Vector3(
+    -0.29 - 0.13 * pose.shoulders,
+    fore ? 0.32 : 0.25,
+    -0.38 + 0.19 * pose.shoulders,
+  )
+  balance.lerp(sample.freePosition, trust * 0.83)
+  balance.x = clamp(balance.x, -0.55, 0.18)
+  balance.y = clamp(balance.y, 0.1, 0.57)
+  balance.z = clamp(balance.z, -0.61, -0.1)
+  pose.balance = balance
+  pose.balanceWeight = amount
+  pose.freePole = sample.freeElbow.multiplyScalar(0.65 * trust)
+  pose.free.lerp(sample.free.clampLength(0, 0.31), 0.68 * drive * trust)
+  pose.elbow.lerp(sample.elbow, 0.36 * arm).normalize()
+  // Shorten the measured arc on low-power drives and at the table.
+  const scale = (0.58 + power * 0.42) * (hit.short ? 0.55 : 1)
+  sample.wrist.multiplyScalar(scale).clampLength(0, fore ? 0.59 : 0.37)
+  pose.path.lerp(sample.wrist, arm * (fore ? 0.59 : 0.71))
+}
+export function strokePose(p, side, time, incoming, track = side) {
+  const hit = incoming ?? p.swing
+  if (!hit || hit.kind != null) return null
+  const age = incoming ? incoming.age : time - hit.time
+  // Follow-through travels with the moving player once the ball has left.
+  const depth = ((hit.originZ ?? p.z) - hit.z) * side
+  const pose = sampleStroke(hit.hand, age, hit.power ?? 0.45, depth)
+  if (!pose) return null
+  // Wall drills are not serve, push, chop or smash captures. Use the
+  // recorded weight shift but leave those specialist racket paths authored.
+  const special = /拧拉|摆短|削球|劈长|搓球|扣杀|挑打|放高球|挡球/.test(hit.label ?? '')
+  pose.armWeight = pose.weight * (special ? 0.12 : incoming && Math.abs(hit.z) < 1.24 ? 0.25 : 1)
+  pose.weight *= special ? 0.4 : 1
+  const dx = (hit.x - (hit.originX ?? p.x)) * side
+  rallyPath(pose, hit, age, dx, depth)
+  if (!special || hit.label?.includes('拧')) applyPractice(pose, track, hit, age)
+  if (incoming) {
+    const feasible = 1 - smooth(Math.abs(dx - (hit.hand === 1 ? 0.4 : -0.15)), 0.43, 0.62)
+    pose.armWeight *= feasible * (hit.tracking ? 0.27 : 1)
+    pose.weight *= feasible * (hit.tracking ? 0.44 : 1)
+  }
+  // Sink into low balls, step into short ones and let the shoulder follow
+  // the wrist. Fade the correction as the racket comes back up.
+  const low = clamp(1.018 - hit.y, 0, 0.39)
+  const forward = clamp(depth - 0.48, 0, 0.31)
+  const load = 1 - smooth(age, 0, 0.245)
+  pose.shift.y -= low * 0.51 * load
+  pose.shift.z -= forward * 0.42 * load
+  pose.shift.x += clamp(dx - (hit.hand === 1 ? 0.4 : -0.15), -0.28, 0.28) * 0.27 * load
+  pose.lean -= (low * 0.43 + forward * 0.55) * load
+  pose.target = new T.Vector3(dx, hit.y, -depth).add(pose.path)
+  // Footage landmarks are pelvis-relative. When the hips move over the
+  // right shoe, allow enough space for the grip between the blade and hip.
+  if (hit.hand === 1 && age < 0 && !special) {
+    const load = smooth(-age, 0, 0.11)
+    const outside = pose.shift.x + 0.445 + (hit.power ?? 0.45) * 0.08
+    pose.target.x += Math.max(0, outside - pose.target.x) * load
+  }
+  return pose
+}

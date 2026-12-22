@@ -1,0 +1,428 @@
+import { strokePose, practiceFrame, stanceWidth } from './capture.js'
+import { jersey } from './jersey.js'
+import { attachAthlete } from './rocket.js'
+import * as T from 'three'
+import { bladeCenter, wristOffset, shakehand, trainer, openPalm } from './details.js'
+import { racket, servicePose } from './strokes.js'
+import { mesh, material, shadow, PI } from './arena.js'
+import { clamp, mix } from './physics.js'
+
+const v = (...args) => new T.Vector3(...args)
+const up = v(0, 1, 0)
+const sphere = new T.SphereGeometry(1, 24, 16)
+const group = (p, x = 0, y = 0, z = 0) => {
+  const g = new T.Group()
+  p.add(g)
+  g.position.set(x, y, z)
+  return g
+}
+function oval(parent, m, x, y, z, w, h, d) {
+  const o = mesh(sphere, m, parent, x, y, z)
+  o.scale.set(w, h, d)
+  return o
+}
+const cylinder = new T.CylinderGeometry(1, 1, 1, 18)
+function rod(root, mat, radius, start = 0, end = 1, taper = 1) {
+  const shape = taper === 1 ? cylinder : new T.CylinderGeometry(taper, 1, 1, 20)
+  const o = mesh(shape, mat, root)
+  const line = v()
+  const draw = (a, b) => {
+    line.subVectors(b, a)
+    o.position.copy(a).addScaledVector(line, (start + end) / 2)
+    o.scale.set(radius, line.length() * (end - start), radius)
+    o.quaternion.setFromUnitVectors(up, line.normalize())
+  }
+  draw.mesh = o
+  return draw
+}
+function joint(a, b, l1, l2, pole) {
+  const line = b.clone().sub(a),
+    d = line.length()
+  line.normalize()
+  const along = clamp((l1 * l1 - l2 * l2 + d * d) / (2 * d), 0, l1)
+  pole.addScaledVector(line, -pole.dot(line)).normalize()
+  return a
+    .clone()
+    .addScaledVector(line, along)
+    .addScaledVector(pole, Math.sqrt(Math.max(0, l1 * l1 - along * along)))
+}
+export function makeAthlete(scene, cpu) {
+  const root = group(scene),
+    body = group(root),
+    head = group(body, 0, 0.685, -0.036)
+  const dark = material(0x141f35),
+    white = material(0xf6fbff)
+  const base = material(cpu ? 0x149dff : 0xfa3938)
+  const accent = material(cpu ? 0x61e9ff : 0xff984e)
+  const glove = material(0xe1ebfa)
+  const ink = material(0x0a1220)
+  const node = (m, r) => oval(root, m, 0, 0, 0, r, r, r)
+  const dress = jersey(root, base, accent)
+  const neck = rod(root, dark, 0.037)
+  const pelvis = oval(root, dark, 0, 0, 0, 0.172, 0.113, 0.122)
+  // The small, plain head leaves the shoulders and racket readable.
+  const edge = new T.MeshBasicMaterial({ side: T.BackSide, color: 0x0a101c })
+  oval(head, edge, 0, 0, 0, 0.111, 0.138, 0.119)
+  oval(head, white, 0, 0, 0, 0.103, 0.13, 0.111)
+  for (const s of [-1, 1]) oval(head, ink, s * 0.037, -0.012, -0.103, 0.007, 0.017, 0.006)
+  const bat = group(root)
+  bat.name = 'Racket'
+  shakehand(bat, glove, dark)
+  const limbs = [-1, 1].map((s) => {
+    const shoe = group(root)
+    trainer(shoe, base, dark, white, s)
+    const shade = shadow(root, 0.39, 0.58, 0.71)
+    const thigh = rod(root, dark, 0.028),
+      calf = rod(root, dark, 0.026)
+    const shorts = rod(root, dark, 0.099, -0.08, 0.435, 1.07)
+    const hem = rod(root, base, 0.108, 0.393, 0.42)
+    const knee = node(dark, 0.029),
+      sock = rod(root, white, 0.029, 0.8, 1)
+    const shoulder = node(base, 0.063),
+      upper = rod(root, dark, 0.023)
+    const sleeve = rod(root, base, 0.066, 0, 0.32, 0.89)
+    const elbow = node(dark, 0.024),
+      forearm = rod(root, dark, 0.022)
+    const cuff = rod(root, accent, 0.026, 0.76, 0.91)
+    const hand = group(root)
+    if (s < 0) {
+      openPalm(group(hand), glove)
+      openPalm(group(hand), glove, true)
+    }
+    function drawLeg(hip, k) {
+      shorts(hip, k)
+      hem(hip, k)
+      knee.position.copy(k)
+
+      thigh(hip, k)
+      calf(k, shoe.position)
+      sock(k, shoe.position)
+    }
+    function drawArm(a, e, h) {
+      shoulder.position.copy(a)
+      elbow.position.copy(e)
+      sleeve(a, e)
+      upper(a, e)
+      forearm(e, h)
+      cuff(e, h)
+    }
+    return { s, shoe, shade, hand, shoulder, forearm, cuff, drawLeg, drawArm }
+  })
+  const chest = v()
+  shadow(root, 1.35, 1.12, 0.39)
+  const lastOrientation = new T.Quaternion()
+  const lastGrip = v()
+  let lastTime = -1,
+    lastPlayer = null,
+    previousView
+  const standard = root.children.filter((o) => o !== bat && o !== limbs[1].hand)
+  let rig
+  attachAthlete(root)
+    .then((update) => {
+      rig = update
+      document.documentElement.dataset[cpu ? 'opponent' : 'athlete'] = 'stick'
+    })
+    .catch((error) => console.error('运动员模型未能载入，使用备用模型', error))
+  return (p, ball, t, first, serving, toss, kind, charge, plan, incoming, pointer, track = cpu ? -1 : 1) => {
+    const side = cpu ? -1 : 1
+    root.position.set(p.x, 0, p.z)
+    root.rotation.y = cpu ? PI : 0
+    const speed = Math.min(1, Math.hypot(p.vx, p.vz) / 2.2),
+      phase = p.phase
+    const crossing = p.cross && !cpu ? Math.sin(PI * (p.crossPhase % 1)) ** 2 : 0
+    const bob = Math.sin(t * 3) * 0.006 + speed * 0.026 * Math.sin(phase * 2)
+    const swing = p.swing,
+      age = swing ? t - swing.time : 2,
+      fh = swing?.hand ?? 1
+    const power = swing?.power ?? 0.44
+    const weight = clamp(1 - age / (0.41 - 0.115 * power), 0, 1),
+      reach = weight * weight
+    const follow = Math.sin(clamp(age / (0.43 - 0.12 * power), 0, 1) * PI) * (0.48 + 0.77 * power)
+    const service = swing?.kind != null
+    const label = swing?.label || ''
+    const chop = label === '削球' || label === '劈长' || label === '搓球'
+    const flick = label.includes('拧拉'),
+      soft = label === '摆短' || label.includes('挡球')
+    const lunge = label === '扑正手'
+    const loop = lunge || label.includes('拉') || label.includes('弧圈')
+    const extension = lunge ? clamp(reach + 0.68 * follow, 0, 1) : 0
+    const push = label === '上步拧拉' ? reach + 0.48 * follow : 0
+    const pivoting = label === '侧身抢拉' ? reach : 0
+    const smash = label === '扣杀'
+    const wind = serving ? clamp((p.wind || 0) + charge * 0.62, 0, 1) : p.wind || 0
+    const serve = serving
+      ? servicePose(kind, plan, wind, ball, toss, null, 0)
+      : service
+        ? servicePose(swing.kind, null, 0, ball, 0, swing, age)
+        : null
+    const stand = serve?.stand ?? 0
+    const distance = (p.z - ball.z) * side
+    const approaching = ball.vz * side > 0 && distance > 0 && !serving
+    const anticipation = approaching
+      ? clamp(1 - (distance - 0.39) / (0.16 * Math.abs(ball.vz) + 0.1), 0, 1)
+      : 0
+    const shortStep = clamp((1.91 - Math.abs(p.z)) * 3, 0, 1)
+    const turn =
+      (soft ? 0.15 : chop ? 0.38 : service ? 0 : loop ? 0.93 : 0.69) * follow * fh -
+      0.34 * pivoting -
+      0.26 * extension
+    const compact = track < 0
+    const bend = (!serve ? wind * 0.06 : 0) + (service ? 0 : reach * (swing?.short ? 0.32 : 0.11))
+    body.position.set(
+      -turn * 0.054 + 0.138 * extension + 0.012 * p.vx,
+      (compact ? 0.727 : 0.767) +
+        bob -
+        bend * 0.19 +
+        0.012 * follow * (loop ? 1 : 0) -
+        extension * 0.09 -
+        push * 0.045,
+      -0.045 * shortStep - 0.112 * push,
+    )
+    body.rotation.set(
+      (compact ? -0.52 : -0.46) - bend,
+      -0.12 - (serve ? 0 : wind * 0.385 * p.grip) + turn,
+      0.035 + (serve ? 0 : 0.07 * wind * p.grip) - 0.026 * p.vx - 0.3 * extension,
+      'YXZ',
+    )
+    const pose = serving ? null : strokePose(p, side, t, incoming, track)
+    let hipYaw = body.rotation.y * 0.6
+    const elbowPole = v(0.59, -1, 0.42).normalize()
+    if (serve) {
+      // Align the filmed opening beat with the user's variable toss. Keep
+      // the palm under the ball and preserve the selected racket face.
+      const beat = practiceFrame(track, 'serve', serving ? (serve.approach - 1) * 0.29 : age)
+      const stance = serving ? kind : swing.kind
+      const crossGrip = (stance === 1) !== serve.hand < 0
+      const influence =
+        serve.weight * (serving ? 0.45 + 0.55 * wind : 1) * (crossGrip ? 0.1 : stance > 1 ? 0.25 : 1)
+      serve.height += clamp(beat.shift.y, -0.065, 0.05) * influence * 0.55
+      serve.lean = mix(serve.lean, clamp(beat.lean, -0.78, -0.35), 0.32 * influence)
+      const armWeight = (serve.profile ? 1 : 0.2) * beat.visibility * influence
+      serve.centre.addScaledVector(beat.wrist.clampLength(0, 0.22), 0.27 * armWeight)
+      serve.pole.lerp(beat.elbow, 0.14 * armWeight)
+      if (!serve.profile) serve.yaw += clamp(beat.shoulders, -0.46, 0.46) * 0.32 * influence
+      body.position.x += serve.x * stand
+      body.position.z += serve.depth * stand
+      body.position.y = mix(body.position.y, serve.height + bob, stand)
+      body.rotation.y = mix(body.rotation.y, serve.yaw, stand)
+      hipYaw = mix(hipYaw, serve.hips, stand)
+      body.rotation.x = mix(body.rotation.x, serve.lean, stand)
+      elbowPole.lerp(serve.pole, serve.weight)
+    }
+    if (pose) {
+      body.position.addScaledVector(pose.shift, pose.weight)
+      body.rotation.z += (pose.roll ?? 0) * pose.weight
+      hipYaw = mix(hipYaw, pose.hips, pose.weight)
+      body.rotation.y = mix(body.rotation.y, pose.shoulders - 0.25 * pivoting - 0.17 * extension, pose.weight)
+      body.rotation.x = mix(body.rotation.x, pose.lean, pose.weight)
+      elbowPole.lerp(pose.elbow, pose.armWeight * 0.74)
+    }
+    const neutral = serving ? 0 : T.MathUtils.smoothstep(age, 0.08, 0.33) * (1 - clamp(wind * 3, 0, 1))
+    const gaze = clamp(Math.atan2(ball.y - 1.43, Math.max(0.53, distance)) * 0.62, -0.37, 0.49)
+    const tracking = clamp((p.x - ball.x) * side * 0.54 - body.rotation.y, -1.1, 1.1)
+    const profile = serve?.profile ? stand : 0
+    head.rotation.set(
+      -body.rotation.x + gaze * 0.77 - profile * (1 - toss) * 0.15,
+      mix(tracking, 0.19 + toss * 0.37, profile),
+      -0.48 * body.rotation.z,
+      'YXZ',
+    )
+    for (const o of standard) o.visible = !first
+    pelvis.position.copy(body.position)
+    pelvis.position.y -= 0.045
+    pelvis.rotation.y = hipYaw
+    for (const l of limbs) {
+      const s = l.s,
+        cycle = Math.sin(phase) * s * speed,
+        lift = Math.max(0, Math.cos(phase) * s) * speed
+      const lateral = clamp(p.vx * side, -1, 1),
+        forward = clamp(p.vz * side, -1, 1)
+      const ax =
+        s * (stanceWidth(track) / 2 - 0.402 * crossing) +
+        cycle * (p.cross ? 0.12 : 0.138) * lateral * (1 - crossing) +
+        extension * (s === 1 ? 0.225 : -0.087)
+      const ankle = v(
+        ax,
+        0.108 +
+          0.112 * lift * (1 - crossing) +
+          0.125 * crossing * (s * lateral < 0 ? 1 : 0) +
+          (s < 0 ? 0.089 * extension : 0),
+        s * ((serving ? [0.178, -0.084, 0.08, 0.14][kind] : compact ? 0.064 : 0.121) - 0.235 * shortStep) +
+          cycle * (0.206 * forward + 0.105 * Math.abs(lateral)) * (1 - crossing) +
+          0.17 * s * lateral * crossing -
+          0.114 * s * push +
+          0.11 * pivoting * s,
+      )
+      if (serve) {
+        const plant = 1 - T.MathUtils.smoothstep(age - (s > 0 ? 0.043 : 0), 0, 0.241)
+        const w = serving ? 1 : plant
+        ankle.x = mix(ankle.x, s * serve.width * Math.cos(serve.stance), w)
+        ankle.z = mix(ankle.z, -s * serve.width * Math.sin(serve.stance), w)
+        ankle.y += 0.056 * Math.sin(PI * w)
+      }
+      const footTurn = (serve?.stance ?? 0) * stand
+      const hip = v(0.105 * s, 0.015, 0)
+        .applyAxisAngle(up, hipYaw)
+        .add(body.position)
+      const k = joint(hip, ankle, 0.455, 0.439, v(0.31 * s, 0, -1).applyAxisAngle(up, footTurn))
+      l.shoe.position.copy(ankle)
+      l.shoe.rotation.y = -s * 0.27 + footTurn
+
+      l.shade.position.set(ankle.x, 0.004, ankle.z)
+      if (!rig && !first) l.drawLeg(hip, k)
+      const a = v(s * 0.195, 0.438, 0)
+        .applyEuler(body.rotation)
+        .add(body.position)
+      let h =
+        s === 1
+          ? v(0.286 + 0.145 * wind, 1.04 - 0.13 * wind, -0.472 + 0.294 * wind)
+          : v(
+              (compact ? -0.235 : -0.3) - 0.14 * extension,
+              compact ? 0.964 : 1.082,
+              (compact ? -0.34 : -0.48) + 0.072 * follow,
+            )
+      if (s < 0) l.pole = v(-0.58, -1, 0.36)
+      if (serve && s < 0) h.lerp(serve.free, serve.weight)
+      if (!serving && s === 1 && p.grip === -1)
+        h = v(-0.11 - 0.055 * wind, 1.09 - wind * 0.13, -0.49 + 0.186 * wind)
+      if (pose && s < 0) {
+        h.addScaledVector(pose.free, pose.weight)
+        h.x -= 0.13 * pose.shoulders * pose.weight
+        h.z += 0.068 * pose.shoulders * pose.weight
+        if (pose.balance) {
+          const blend = pose.weight * pose.balanceWeight
+          h.lerp(pose.balance.clone().add(body.position), blend)
+          l.pole.addScaledVector(pose.freePole, blend)
+        }
+      }
+      if (first && s === 1 && !serve) h.z -= 0.055
+      if (s === 1) {
+        const hand = serving ? serve.hand : p.grip
+        const face = soft || chop ? 0.91 : loop ? -0.31 : -0.12
+        bat.quaternion.copy(
+          racket(
+            hand,
+            mix(-0.12, face, weight),
+            hand * mix(0.69, 0.24, weight) + follow * (flick ? 1.05 : 0.39),
+            0.16 - 0.49 * wind + follow * 0.46,
+          ),
+        )
+        if (neutral) {
+          h.lerp(
+            v(compact ? 0.075 : 0.16, compact ? 0.972 : 1.037, first ? -0.55 : compact ? -0.432 : -0.516),
+            neutral,
+          )
+          bat.quaternion.slerp(new T.Quaternion().setFromEuler(new T.Euler(-0.23, 1.32, -0.92)), neutral)
+        }
+        if (serve) bat.quaternion.slerp(serve.orientation, serve.weight)
+        if (pose) bat.quaternion.slerp(pose.orientation, pose.armWeight)
+        // The vibration lives in the handle, leaving aim and camera steady.
+        const kick =
+          age > 0 && age < 0.105 && swing?.impact
+            ? swing.impact * Math.sin(95 * age) * Math.exp(-25 * age)
+            : 0
+        if (kick) bat.rotateX(0.13 * kick * fh)
+        // Move the grip freely in preparation. Fade translation into the
+        // contact constraint; the measured stroke takes over at impact.
+        const meeting = serving
+          ? serve.approach
+          : incoming && !incoming.tracking
+            ? T.MathUtils.smoothstep(incoming.age, -0.115, 0)
+            : 0
+        const freedom = pointer ? (1 - meeting) * T.MathUtils.smoothstep(age, 0.085, 0.32) : 0
+        // Carry the last brush through the finish, starting at zero on contact.
+        const carry = pointer && swing?.brush && age > 0 && age < 0.23 ? Math.sin((PI * age) / 0.23) : 0
+        if (freedom || carry) {
+          const x = pointer.x * freedom + (swing?.brush?.x ?? 0) * carry * 0.4
+          const y = pointer.y * freedom + (swing?.brush?.y ?? 0) * carry * 0.4
+          bat.rotateOnWorldAxis(up, -x * 0.32)
+          bat.rotateOnWorldAxis(v(1, 0, 0), -y * 0.22)
+        }
+        const blend =
+          p !== lastPlayer || previousView !== first || age < 0.046
+            ? 1
+            : 1 -
+              Math.exp(-(34 + 150 * (serve?.approach ?? 0) + 85 * anticipation) * Math.max(0, t - lastTime))
+        bat.quaternion.copy(lastOrientation.slerp(bat.quaternion, blend))
+        lastTime = t
+        lastPlayer = p
+        previousView = first
+        const off = v(0, bladeCenter, 0).applyQuaternion(bat.quaternion)
+        if (anticipation && wind > 0) {
+          h.lerp(
+            v(clamp((ball.x - p.x) * side, -0.52, 0.76), clamp(ball.y, 0.72, 1.65), -0.38).sub(off),
+            anticipation * 0.79,
+          )
+        }
+        if (swing && !service) {
+          const target = v(
+            (swing.x - (swing.originX ?? p.x)) * side,
+            swing.y,
+            (swing.z - (swing.originZ ?? p.z)) * side,
+          ).sub(off)
+          h.lerp(target, reach)
+          h.x -= follow * fh * (soft ? 0.052 : flick ? 0.38 : 0.285)
+          h.z -= follow * (soft ? 0.044 : 0.172)
+          h.y +=
+            follow *
+            (chop
+              ? -0.258
+              : smash
+                ? -0.12
+                : soft
+                  ? 0.04
+                  : swing.high
+                    ? 0.47
+                    : loop
+                      ? 0.34
+                      : swing.short
+                        ? 0.109
+                        : 0.248)
+        }
+        if (serve) h.lerp(serve.centre.clone().sub(off), serve.weight)
+        if (pose) h.lerp(pose.target.clone().sub(off), pose.armWeight)
+        h.z += 0.024 * kick
+        if (freedom) {
+          const travel = freedom * (serving ? 0.078 : 0.125)
+          h.x += pointer.x * travel
+          h.y += pointer.y * travel
+        }
+        if (carry) {
+          h.x += swing.brush.x * carry * 0.05
+          h.y += swing.brush.y * carry * 0.035
+        }
+        h.copy(lastGrip.lerp(h, blend))
+        bat.position.copy(h)
+        h.add(wristOffset.clone().applyQuaternion(bat.quaternion))
+      }
+      if (s < 0)
+        h.add(v(0, 0, 0.04).applyEuler(new T.Euler(0, serving ? (kind === 1 ? 0.32 : -0.94) : -0.32, 0)))
+      const e = first ? v(0.3 * s, 0.885, 0.07) : joint(a, h, 0.303, 0.274, v(s * 0.59, -1, 0.42))
+      if (first) l.forearm.mesh.visible = l.cuff.mesh.visible = s > 0 || serving
+      if (!rig || first) l.drawArm(a, e, h)
+      l.hand.position.copy(h)
+      if (s < 0) {
+        l.hand.children[0].visible = serving
+        l.hand.children[1].visible = !serving
+        l.hand.rotation.set(
+          serving ? 0 : 0.14,
+          serving ? (kind === 1 ? 0.32 : -0.94) : -0.32,
+          serving ? 0 : -1.58,
+        )
+        l.hand.position.sub(v(0, 0, 0.04).applyEuler(l.hand.rotation))
+      }
+      if (first && s < 0) l.hand.visible = serving
+    }
+    rig?.(body, head, limbs, hipYaw, elbowPole, first)
+    if (!first) {
+      const left = limbs[0].shoulder.position,
+        right = limbs[1].shoulder.position
+      dress(body, hipYaw, left, right, track)
+      // Anchor the neck at the actual collar, including shoulder protraction.
+      chest.lerpVectors(left, right, 0.5)
+      head.position.set((pose?.headOffset ?? 0) * (pose?.weight ?? 0) * 0.54, compact ? 0.186 : 0.206, -0.04)
+      neck(chest, head.position.clone().applyQuaternion(body.quaternion).add(chest))
+      head.position.add(chest.sub(body.position).applyQuaternion(body.quaternion.clone().invert()))
+    }
+  }
+}

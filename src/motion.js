@@ -1,0 +1,155 @@
+import { clamp, mix } from './physics.js'
+
+// Stop at the absolute aim when returning slowly from a fast stroke.
+function panToward(current, aim, step) {
+  return current + clamp(aim - current, Math.min(step, 0), Math.max(step, 0))
+}
+
+// X and Y span [-1,1] across the window, positive Y is up. Times are real seconds.
+// Camera tracking and the short stroke history are independent of simulation speed.
+export class ViewMotion {
+  constructor() {
+    this.center()
+  }
+  center() {
+    this.x = this.y = 0
+    this.camera = { x: 0, y: 0 }
+    this.pan = { x: 0, y: 0 }
+    this.hand = { x: 0, y: 0 }
+    this.anchor = this.previous ?? { x: 0, y: 0 }
+    this.clearStroke()
+  }
+  clearStroke() {
+    this.previous = null
+    this.segments = []
+  }
+  sample(x, y, t) {
+    const prev = this.previous
+    this.x = clamp(x - this.anchor.x, -1, 1)
+    this.y = clamp(y - this.anchor.y, -1, 1)
+    if (prev && t >= prev.t) this.track(x - prev.x, y - prev.y, t, t - prev.t)
+    this.previous = { x, y, t }
+  }
+  relative(dx, dy, t) {
+    // Only aim has bounds. Brush velocity remains live even at full reach.
+    this.x = clamp(this.x + dx, -1, 1)
+    this.y = clamp(this.y + dy, -1, 1)
+    this.track(dx, dy, t, this.previous ? t - this.previous.t : 1 / 60)
+    this.previous = { x: 0, y: 0, t }
+  }
+  track(dx, dy, t, elapsed) {
+    const duration = clamp(elapsed, 0.001, 0.055)
+    this.segments.push({ t, duration, dx, dy })
+    // Filter before accumulating so the camera won't chase a finished flick.
+    const rate = Math.hypot(dx, dy) / clamp(elapsed, 0.001, 0.1)
+    const gain = 1 / (1 + (rate / 1.35) ** 2)
+    this.pan.x = panToward(this.pan.x, this.x, dx * gain)
+    this.pan.y = panToward(this.pan.y, this.y, dy * gain)
+    this.prune(t)
+  }
+  animate(seconds, motion) {
+    const slow = 1 - Math.exp(-seconds / 0.085)
+    const fast = 1 - Math.exp(-seconds / 0.026)
+    this.camera.x = mix(this.camera.x, this.pan.x, slow)
+    this.camera.y = mix(this.camera.y, this.pan.y * 0.65, slow)
+    this.hand.x = mix(this.hand.x, clamp(this.x * 0.48 + motion.across, -1, 1), fast)
+    this.hand.y = mix(this.hand.y, clamp(this.y * 0.42 + motion.up, -1, 1), fast)
+  }
+  prune(now) {
+    while (this.segments.length && this.segments[0].t < now - 0.19) this.segments.shift()
+  }
+  // Stop at a reversal so the last cut wins over the preceding backswing.
+  brush(now) {
+    let delta = 0
+    for (let i = this.segments.length - 1; i >= 0; i--) {
+      const m = this.segments[i]
+      const age = Math.max(0, now - m.t)
+      if (age > 0.105) break
+      if (!m.dy) continue
+      if (delta * m.dy < 0 && Math.abs(delta) > 0.008) break
+      const span = Math.min(m.duration, 0.105 - age)
+      const w = (Math.exp(-age / 0.052) * 0.052 * (1 - Math.exp(-span / 0.052))) / m.duration
+      delta += m.dy * w
+    }
+    return Math.sign(delta) * clamp((Math.abs(delta) - 0.016) / 0.146, 0, 1)
+  }
+  read(now) {
+    this.prune(now)
+    let x = 0,
+      y = 0,
+      length = 0
+    // Integrate a decaying velocity kernel over each sample interval. Fast reversals
+    // cancel each other; idle periods and slow camera adjustments contribute little.
+    for (const m of this.segments) {
+      const decay = Math.exp(-Math.max(0, now - m.t) / 0.083)
+      const w = (decay * (1 - Math.exp(-m.duration / 0.083)) * 0.083) / m.duration
+      x += m.dx * w
+      y += m.dy * w
+      length += Math.hypot(m.dx, m.dy) * w
+    }
+    const net = Math.hypot(x, y)
+    const coherence = net / (length + 0.0001)
+    const speed = clamp((net - 0.018) / 0.255, 0, 1) * Math.sqrt(coherence)
+    const scale = speed / (net || 1)
+    return {
+      aim: clamp(this.x * 1.28, -1, 1),
+      pitch: this.y,
+      speed,
+      across: x * scale,
+      up: this.brush(now),
+    }
+  }
+}
+
+// Rotate locally so the old optical centre projects to (-x,-y).
+export function turnView(camera, look, sensitivity = 1) {
+  const scale = sensitivity * Math.tan((camera.fov * Math.PI) / 360)
+  const dx = look.x * scale * camera.aspect,
+    dy = look.y * scale
+  camera.rotateY(-Math.atan2(dx, Math.hypot(1, dy)))
+  camera.rotateX(Math.atan(dy))
+}
+export const neutral = { aim: 0, pitch: 0, speed: 0, across: 0, up: 0 }
+export const styles = [
+  { name: '侧身发球', hand: 1, offset: 0.445, yaw: -Math.PI / 2, start: -0.945 },
+  { name: '反手发球', hand: -1, offset: -0.185, yaw: 0.33, start: 0.03 },
+  { name: '勾手发球', hand: 1, offset: 0.255, yaw: -0.68, start: -0.56 },
+  { name: '砍式发球', hand: 1, offset: 0.31, yaw: -0.78, start: -0.57 },
+]
+export const tossHeight = (charge) => 0.22 + 1.42 * charge ** 1.45
+export const zone = { min: 1.035, max: 1.355, ideal: 1.135 }
+
+export const brushThreshold = 0.14
+export function serviceStroke(kind, charge, height, y, motion = neutral, hand = styles[kind].hand) {
+  const timing = clamp(1 - Math.abs(y - zone.ideal) * 2.35, 0.45, 1)
+  const power = clamp(0.24 + 0.53 * charge + 0.48 * motion.speed, 0, 1)
+  const friction = (65 + power * 93) * (1 + 0.34 * Math.sqrt(height / 1.64)) * (0.68 + 0.32 * timing)
+  // A deliberate brush overrides the usual blade path of the chosen stance.
+  // Soft saturation keeps high tosses distinguishable even on a fast swipe.
+  const brush = (base, axis, knee) => {
+    const raw = friction * mix(base, Math.sign(axis), Math.abs(axis))
+    const excess = Math.max(0, Math.abs(raw) - knee)
+    return raw - Math.sign(raw) * excess * 0.73
+  }
+  const top = brush(0, motion.up, 131)
+  const side = brush(-hand * 0.19, motion.across, 97)
+  const depth = clamp(0.52 + 0.66 * power + 0.16 * motion.pitch + top * 0.00165, 0.42, 1.27)
+  return { hand, top, side, power, depth, aim: motion.aim * 0.605, timing }
+}
+
+export function spinName(top, side) {
+  const horizontal = Math.abs(side) > 23 ? (side > 0 ? '右侧' : '左侧') : ''
+  const vertical = Math.abs(top) > 19 ? (top > 0 ? '上' : '下') : ''
+  return horizontal || vertical ? horizontal + vertical + '旋' : '弱旋'
+}
+
+// Residual incoming rotation at the rubber after bounce. The lift used to
+// absorb underspin depends on the player's action, contact quality and brush.
+export function receiveEffect(b, power, motion, fit, s) {
+  const absorb = clamp(0.17 + 0.72 * power + 0.43 * motion.up + 0.23 * fit, 0, 1)
+  const down = Math.max(0, -b.top - 33)
+  const up = Math.max(0, b.top - 40)
+  const lift = Math.min(1.82, down * 0.14) * (1 - absorb)
+  const rebound = up * 0.013 * (1 - clamp(0.36 + power * 0.55 - motion.up * 0.28, 0, 1))
+  return { dy: rebound - lift, dx: b.side * s * 0.009 * (1 - absorb * 0.78) }
+}

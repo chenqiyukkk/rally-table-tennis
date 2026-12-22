@@ -1,0 +1,98 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import * as T from 'three'
+import { practiceFrame, stanceWidth, strokePose } from '../src/capture.js'
+import { trainingBall, spinBall, contactEffect } from '../src/feedback.js'
+
+test('each track has its own stance, forehand, backhand and service aligned at contact', () => {
+  assert.notEqual(stanceWidth(1), stanceWidth(-1))
+  for (const stroke of ['fore', 'back', 'serve']) {
+    const blue = practiceFrame(1, stroke, -0.13)
+    const black = practiceFrame(-1, stroke, -0.13)
+    assert.ok(blue.wrist.distanceTo(black.wrist) > 0.02)
+    for (const track of [-1, 1]) {
+      assert.equal(practiceFrame(track, stroke, 0).wrist.length(), 0)
+      for (let i = -30; i <= 36; i++) {
+        const frame = practiceFrame(track, stroke, i / 100)
+        assert.ok(
+          Number.isFinite(frame.leftKnee + frame.rightKnee + frame.shoulders + frame.hips + frame.lean),
+        )
+        assert.ok(frame.visibility >= 0 && frame.visibility <= 1)
+      }
+      for (const side of [-1, 1]) {
+        const p = {
+          x: 0,
+          z: side * 2,
+          swing: { x: side * 0.42, y: 1, z: side * 1.56, hand: 1, time: 1, power: 0.9, label: '正手弧圈' },
+        }
+        const hit = strokePose(p, side, 1, null, track)
+        assert.ok(hit.target.distanceTo(new T.Vector3(0.42, 1, -0.44)) < 1e-9)
+      }
+    }
+  }
+})
+
+test('the two filmed guards and recovery paths differ even for an identical ball', () => {
+  const frame = (track, hand, age) => {
+    const hit = {
+      x: hand === 1 ? 0.43 : -0.17,
+      y: 1.04,
+      z: 1.55,
+      hand,
+      label: hand === 1 ? '正手弧圈' : '反手快拨',
+      time: 1,
+      power: 0.78,
+    }
+    return strokePose({ x: 0, z: 2, swing: hit }, 1, 1 + age, age < 0 ? { ...hit, age } : null, track)
+  }
+  for (const track of [1, -1]) {
+    const load = frame(track, 1, -0.16)
+    assert.ok(load.target.x - load.shift.x > 0.46)
+    assert.ok(Math.abs(frame(track, 1, 0).target.x - 0.43) < 1e-6)
+  }
+  const a = frame(1, -1, 0),
+    b = frame(-1, -1, 0)
+  assert.ok(a.roll < b.roll - 0.05)
+  assert.ok(a.balance.distanceTo(b.balance) > 0.08)
+  assert.ok(frame(1, 1, 0.16).target.x > frame(-1, 1, 0.16).target.x + 0.1)
+})
+
+test('the two equal hemispheres turn with topspin, underspin and sidespin without changing the flight', () => {
+  const ball = trainingBall()
+  const colors = ball.geometry.getAttribute('color')
+  let white = 0
+  for (let i = 0; i < colors.count; i++) if (colors.getZ(i) === 1) white++
+  assert.equal(2 * white, colors.count)
+  for (const vz of [-5, 5])
+    for (const top of [-100, 100])
+      for (const side of [-50, 50]) {
+        const b = { vx: 0, vz, top, side }
+        ball.quaternion.identity()
+        for (let i = 0; i < 12; i++) spinBall(ball, b, 1 / 240)
+        assert.equal(Math.sign(ball.quaternion.x), Math.sign(top * vz))
+        assert.equal(Math.sign(ball.quaternion.y), Math.sign(side))
+        assert.deepEqual(b, { vx: 0, vz, top, side })
+        assert.ok(Math.abs(ball.quaternion.length() - 1) < 1e-8)
+      }
+})
+
+test('contact feedback originates at the hit, scales with power and fades without moving the camera', () => {
+  const scene = new T.Scene(),
+    camera = new T.PerspectiveCamera()
+  const fx = contactEffect(scene),
+    point = new T.Vector3(0.3, 1, 1.5)
+  const burst = scene.children[0]
+  const diameter = (power) => {
+    fx.hit(point, power, 5)
+    fx.draw(camera, 0.05)
+    fx.draw(camera, 0.05)
+    assert.ok(burst.visible && burst.position.equals(point))
+    return burst.children.at(-1).scale.x
+  }
+  assert.ok(diameter(1) > diameter(0.05))
+  fx.draw(camera, 0.3)
+  fx.draw(camera, 0.01)
+  assert.equal(burst.visible, false)
+  assert.equal(camera.position.length(), 0)
+  assert.equal(camera.quaternion.w, 1)
+})

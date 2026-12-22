@@ -1,0 +1,10 @@
+node_modules/
+.deploy/
+.pose-deps/
+*.mp4
+*.log
+__pycache__/
+assets/training.json
+assets/strokes.json
+rally.js
+rankings.json

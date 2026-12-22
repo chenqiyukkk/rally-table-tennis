@@ -1,0 +1,23 @@
+[Unit]
+Description=RALLY table tennis matches
+After=network.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+WorkingDirectory=/opt/rally-pvp
+StateDirectory=rally-pvp
+Environment=RALLY_ORIGIN=https://pingpong-198-44-123-189.sslip.io:8443
+ExecStart=/opt/rally-pvp/node /opt/rally-pvp/server.cjs
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+MemoryMax=240M
+TasksMax=40
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+
+[Install]
+WantedBy=multi-user.target

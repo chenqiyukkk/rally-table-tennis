@@ -1,0 +1,174 @@
+// World coordinates are metres. The player looks down -Z. Spin is in rad/s.
+export const H = 0.76,
+  L = 1.37,
+  W = 0.7625,
+  R = 0.02,
+  NET = H + 0.1525
+export const dt = 1 / 240
+export const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x))
+export const mix = (a, b, k) => a + (b - a) * k
+export const blank = (x = 0, y = 1, z = 0) => ({ x, y, z, vx: 0, vy: 0, vz: 0, top: 0, side: 0 })
+
+export function fly(b, t) {
+  const { vx, vy, vz, top, side } = b
+  const d = 0.113 * Math.hypot(vx, vy, vz)
+  const ax = -d * vx + 0.018 * side * vz,
+    ay = -9.81 - d * vy - 0.019 * top * Math.hypot(vx, vz)
+  const az = -d * vz - 0.018 * side * vx
+  b.x += t * (vx + 0.5 * t * ax)
+  b.y += t * (vy + 0.5 * t * ay)
+  b.z += t * (vz + 0.5 * t * az)
+  b.vx += t * ax
+  b.vy += t * ay
+  b.vz += t * az
+  b.top *= 1 - 0.34 * t
+  b.side *= 1 - 0.34 * t
+}
+function bounce(b) {
+  b.y = H + R
+  b.vy *= -0.872
+  const grip = clamp(0.889 + 0.00105 * b.top, 0.68, 1.035)
+  b.vz *= grip
+  b.vx = b.vx * grip + 0.002 * b.side * Math.sign(b.vz)
+  b.top = 0.72 * b.top + Math.abs(b.vz) * 4
+  b.side *= 0.82
+}
+// Integrate up to the exact crossing, including the small remainder after a bounce.
+export function advance(b, t) {
+  const y = b.y,
+    z = b.z,
+    x = b.x
+  fly(b, t)
+  if (z * b.z <= 0 && z !== 0) {
+    const f = z / (z - b.z)
+    if (mix(y, b.y, f) < NET + R && Math.abs(mix(x, b.x, f)) < W + 0.1525 + R) return 'net'
+  }
+  if (b.y <= H + R && y > H + R) {
+    const f = (y - H - R) / (y - b.y)
+    const px = mix(x, b.x, f),
+      pz = mix(z, b.z, f)
+    if (Math.abs(px) <= W && Math.abs(pz) <= L) {
+      b.x = px
+      b.z = pz
+      bounce(b)
+      fly(b, t * (1 - f))
+      return 'table'
+    }
+    return 'long'
+  }
+  return ''
+}
+
+// Shooting method: correct the launch velocity to meet the target under drag and spin.
+function solve(p, x, z, time, top, side) {
+  const k = 1 + 0.06 * Math.hypot(x - p.x, z - p.z)
+  const b = {
+    ...p,
+    vx: ((x - p.x) * k) / time,
+    vy: (H + R - p.y) / time + 4.9 * time,
+    vz: ((z - p.z) * k) / time,
+    top,
+    side,
+  }
+  const n = Math.ceil(time * 120)
+  for (let j = 0; j < 5; j++) {
+    const q = { ...b }
+    for (let i = 0; i < n; i++) fly(q, time / n)
+    const c = k / time
+    b.vx += (x - q.x) * c
+    b.vy += (H + R - q.y) * c
+    b.vz += (z - q.z) * c
+  }
+  return b
+}
+export function drive(p, x, z, time, top = 0, side = 0, clearance = 0.046) {
+  let b
+  for (let j = 0; j < 7; j++) {
+    b = solve(p, x, z, time, top, side)
+    const q = { ...b }
+    while (q.z * p.z > 0 && q.y > 0.3 && Math.abs(q.z) < 6) {
+      fly(q, 1 / 240)
+      if (Math.abs(q.vz) < 0.05) break
+    }
+    const deficit = NET + R + clearance - q.y
+    if (deficit <= 0.004) break
+    time += Math.min(0.18, deficit * 1.12)
+  }
+  return b
+}
+
+export function placeServe(p, x, stroke) {
+  const s = Math.sign(p.z),
+    { top, side, depth: target, power } = stroke
+  const short = target < 0.72
+  // Fit the two bounces together. Match net height and the final lateral
+  // displacement as well as depth, even on a curving sidespin serve.
+  let first,
+    t = 0.34 - 0.147 * power - 0.00029 * top + 0.17 * (p.y - 1.13),
+    offset = side * 0.0021 * s
+  function trial(first, t, offset) {
+    const f = (Math.abs(p.z) - first) / (Math.abs(p.z) + target)
+    const b = solve(p, mix(p.x, x, f) + offset, s * first, t, top, side)
+    const q = { ...b },
+      n = Math.ceil(t / dt)
+    for (let i = 0; i < n; i++) fly(q, t / n)
+    bounce(q)
+    let y = 0
+    for (let i = 0; i < 300; i++) {
+      const z = q.z,
+        prev = q.y
+      fly(q, dt)
+      if (s * q.z < 0 && s * z >= 0) y = mix(prev, q.y, z / (z - q.z))
+      if (q.y < H + R) break
+    }
+    return { b, depth: -s * q.z - target, height: y - (short ? 1.004 : 0.986), error: q.x - x }
+  }
+  let best = null
+  const times = [1, 0.87, 1.18, 0.74, 1.41, 0.62, 1.62, 0.51, 1.83]
+  const base = t
+  for (const factor of times) {
+    t = clamp(base * factor, 0.085, 0.68)
+    offset = side * 0.0021 * s
+    let lo = 0.08,
+      hi = 1.3
+    for (let i = 0; i < 10; i++) {
+      first = (lo + hi) / 2
+      const r = trial(first, t, offset)
+      if (r.depth > 0) lo = first
+      else hi = first
+      if (i >= 5) offset -= r.error * 0.43
+    }
+    const r = trial(first, t, offset)
+    const outside = Math.max(
+      0,
+      Math.abs(mix(p.x, x, (Math.abs(p.z) - first) / (Math.abs(p.z) + target)) + offset) - W + 0.002,
+    )
+    const cost =
+      outside * 4 +
+      Math.abs(r.depth) +
+      Math.abs(r.error) +
+      Math.max(0, -r.height - 0.012) * 5 +
+      Math.abs(first - 0.64) * 0.01
+    if (!best || cost < best.cost) best = { cost, b: r.b }
+    if (!outside && r.height > -0.018 && Math.abs(r.depth) < 0.055 && Math.abs(r.error) < 0.05) return r.b
+  }
+  return best.b
+}
+
+export function predict(ball, receiver, remaining) {
+  const b = { ...ball }
+  let landing = null,
+    samples = [],
+    event = ''
+  for (let i = 1; i <= 540; i++) {
+    event = advance(b, dt)
+    if (event === 'net') break
+    if (event === 'table') {
+      if (--remaining < 0) break
+      if (!remaining) landing = { ...b }
+    }
+    if (!remaining && b.z * receiver > 0 && b.y > 0.47 && i % 3 === 0) samples.push({ ...b, t: i * dt })
+    if (b.y < 0.47 || Math.abs(b.z) > 4) break
+  }
+  return { landing, samples, event }
+}

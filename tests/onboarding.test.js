@@ -1,0 +1,50 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { mkdtempSync,rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { Tutorial,lessons } from '../src/tutorial.js'
+import { dt } from '../src/physics.js'
+import { boardStore } from '../server/scores.js'
+import { RankedGame } from '../server/ranked.js'
+test('the seven tutorial feeds are returnable using the target stroke',()=>{
+ const old=Math.random
+ Math.random=()=>0.5
+ try {
+  const cues=[[75,64],[75,64],[105,42],[105,42],[120,64],[105,42],[105,25]]
+  for(let i=1;i<lessons.length;i++){
+   const g=new Tutorial();g.next(i)
+   const row=lessons[i],[press,hold]=cues[i-1]
+   for(let attempt=0;attempt<2;attempt++){
+    g.feed()
+    g.motion={...g.motion,up:(row.brush||0)*.62}
+    for(let n=0;n<670&&g.phase==='play';n++){
+     if(n===press)g.press(row.hand)
+     if(n===press+hold)g.release(row.hand)
+     g.tick(dt)
+    }
+    assert.equal(g.result.startsWith('好球'),true,row.name+': '+g.result)
+   }
+   assert.equal(g.done,true)
+   assert.deepEqual(g.score,[0,0])
+  }
+ }finally{Math.random=old}
+})
+test('ranked server records best net score separately per level and persists it',()=>{
+ const dir=mkdtempSync(join(tmpdir(),'rally-test-')), path=join(dir,'scores.json')
+ try {
+  const board=boardStore(path)
+  const rank=new RankedGame(1,'训练员',board)
+  rank.g.score=[10,6]
+  rank.g.point(1,'test uses real Game scoring')
+  rank.update(0)
+  assert.match(rank.state().rankMessage,/\+5/)
+  assert.equal('rate' in rank.state(),false)
+  assert.equal(board.record(1,'训练员',11,7),true)
+  assert.equal(board.record(2,'训练员',7,11),true)
+  assert.equal(board.record(2,'other',10,8),false)
+  const again=boardStore(path)
+  assert.equal(again.list(1)[0].diff,5)
+  assert.equal(again.list(2)[0].diff,-4)
+ }finally{rmSync(dir,{recursive:true,force:true})}
+})
