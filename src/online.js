@@ -146,7 +146,7 @@ export function multiplayer({ event, freeze, switchGame, look, rankStatus }) {
       $('copyRoom').textContent = '请直接分享上方房间码'
     }
   }
-  if (location.protocol === 'https:' || location.hostname === 'localhost') {
+  if (location.protocol === 'https:' || ['localhost', '127.0.0.1'].includes(location.hostname)) {
     $('online').hidden = false
     const invite = location.hash.match(/^#room=([A-Z2-9]{6})$/)
     if (invite) {
@@ -163,6 +163,8 @@ export function multiplayer({ event, freeze, switchGame, look, rankStatus }) {
   function endpoint(){
     const url=new URL('pvp',location.href)
     url.protocol=location.protocol==='https:'?'wss:':'ws:'
+    if (location.protocol === 'http:' && location.port === '5173' &&
+        ['localhost', '127.0.0.1'].includes(location.hostname)) url.port = '18763'
     return url
   }
   function rankRequest(op, v, parse) {

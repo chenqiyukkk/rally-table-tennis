@@ -1,10 +1,12 @@
 node_modules/
-.deploy/
+*.log
 .pose-deps/
 *.mp4
-*.log
+.deploy/
 __pycache__/
-assets/training.json
-assets/strokes.json
-rally.js
 rankings.json
+rankings.json.tmp
+.env
+.env.*
+*.pem
+*.key
