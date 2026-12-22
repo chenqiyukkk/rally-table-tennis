@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { styles } from '../src/motion.js'
+import { styles, tossHeight } from '../src/motion.js'
 import { makeAthlete } from '../src/athlete.js'
 import { bladeCenter, wristOffset } from '../src/details.js'
 import { trainingBall } from '../src/feedback.js'
@@ -7,10 +7,95 @@ import { trainingBall } from '../src/feedback.js'
 const v = (...args) => new T.Vector3(...args)
 // Measure the centre of a 40 mm ball tangent to the rubber, not a
 // ball embedded halfway through the racket. Use world-space transforms.
-const contactPoint = (bat,hand) => bat.localToWorld(v(0,bladeCenter,-hand*(.020+.007)))
+const contactPoint = (bat, hand) => bat.localToWorld(v(0, bladeCenter, -hand * (0.02 + 0.007)))
 const scene = new T.Scene()
 const player = makeAthlete(scene, false)
 const cpu = makeAthlete(scene, true)
+
+// Exercise Space independently of the mouse. Sample an unfiltered pose so
+// a seek, a low frame rate or a camera change can't hide a discontinuity.
+window.verifyDraw = () => {
+  const root = scene.children.find((o) => o.isGroup)
+  const bat = root.getObjectByName('Racket')
+  const grip = root.getObjectByName('Grip')
+  const joint = (name) => root.getObjectByName('Bip01_' + name).getWorldPosition(v())
+  const results = []
+  for (const track of [1, -1])
+    for (const kind of [0, 2]) {
+      for (const charge of [0, 0.5, 1])
+        for (const top of [-116, 0, 116]) {
+          const report = { track, kind, charge, top, turn: 0, jump: 0, drift: 0, wristError: 0 }
+          const height = tossHeight(charge)
+          const rise = Math.sqrt((2 * height) / 9.81)
+          const hit = {
+            x: styles[kind].offset,
+            z: 1.54,
+            y: 1.135,
+            hand: 1,
+            time: 2,
+            kind,
+            power: 0.6,
+            top,
+            side: 0,
+          }
+          let prev, palm, start
+          const sample = (t, load, ready) => {
+            const age = t - 2 * rise
+            const y = Math.max(0, t * (2 * rise - t) * 4.905)
+            const ball = { ...hit, y: 1.13 + y, vy: ready ? 0 : (rise - t) * 9.81, vz: 0 }
+            const p = { x: 0, z: 2, vx: 0, vz: 0, phase: 0, grip: 1, swing: age >= 0 ? hit : null }
+            const plan = { ...hit, phase: ready ? 'ready' : 'toss' }
+            player(p, ball, 2 + age, false, age < 0, y / height, kind, load, plan, null, null, track)
+            scene.updateMatrixWorld(true)
+            const wrist = joint('R_Hand')
+            const elbow = joint('R_Forearm')
+            const q = bat.quaternion.clone()
+            report.wristError = Math.max(
+              report.wristError,
+              wrist.distanceTo(bat.localToWorld(wristOffset.clone())),
+            )
+            if (prev) {
+              report.turn = Math.max(report.turn, q.angleTo(prev.q))
+              report.jump = Math.max(report.jump, elbow.distanceTo(prev.elbow))
+            }
+            if (ready) {
+              start ??= wrist
+              palm ??= joint('L_Hand')
+              report.drift = Math.max(report.drift, palm.distanceTo(joint('L_Hand')))
+              report.displacement = wrist.distanceTo(start)
+              report.tip = v(0, 1, 0).applyQuaternion(q).y
+              report.red = v(0, 0, 1).applyQuaternion(q).z
+              report.pinch = grip.morphTargetInfluences[0]
+              if (kind === 2) {
+                const span = (name) =>
+                  joint('R_' + name)
+                    .sub(joint('L_' + name))
+                    .normalize()
+                report.sideOn = Math.min(span('Clavicle').z, span('Thigh').z)
+                report.stagger = span('Foot').z
+                report.palmReach = joint('L_Hand').x - joint('L_UpperArm').x
+              }
+            } else if (t === 0) report.release = wrist.distanceTo(prev.wrist)
+            const face = contactPoint(bat, 1)
+            if (age === 0) {
+              report.contact = face.distanceTo(v(hit.x, hit.y, hit.z))
+              if (kind === 2 && top === 0) {
+                // The black face must be leading as it meets the ball.
+                const normal = v(0, 0, -1).applyQuaternion(q)
+                report.facing = -normal.z
+                report.leading = normal.dot(face.clone().sub(prev.face).normalize())
+              }
+            }
+            prev = { wrist, elbow, q, face }
+          }
+          for (let i = 0; i <= charge * 60; i++) sample(0, i / 60, true)
+          for (let i = 0; i < 2 * rise; i += 0.01) sample(i, charge, false)
+          sample(2 * rise, charge, false)
+          results.push(report)
+        }
+    }
+  return results
+}
 
 function layout(serves = false) {
   const renderer = new T.WebGLRenderer({ antialias: true })
@@ -72,7 +157,7 @@ window.verifyAthletes = async () => {
         scene.updateMatrixWorld(true)
         const wrist = bone('R_Hand').getWorldPosition(v())
         measure('wristError', bat.localToWorld(wristOffset.clone()).distanceTo(wrist))
-        const center = contactPoint(bat,1)
+        const center = contactPoint(bat, 1)
         if (age === 0) measure('contactError', center.distanceTo(v(ball.x, ball.y, ball.z)))
         return center
       }
@@ -129,7 +214,7 @@ window.verifyAthletes = async () => {
             foot ??= ankle
             measure('footError', ankle.distanceTo(foot))
             measure('maxArmLength', bone('R_Hand').position.length() + bone('R_Forearm').position.length())
-            const center = j===0 ? contactPoint(bat,hand) : bat.localToWorld(v(0,bladeCenter,0))
+            const center = j === 0 ? contactPoint(bat, hand) : bat.localToWorld(v(0, bladeCenter, 0))
             if (j === 0) {
               measure('contactError', center.distanceTo(v(hit.x, y, hit.z)))
               report.strikes++
@@ -157,89 +242,153 @@ window.verifyServes = () => {
   const results = []
   for (const track of [1, -1])
     for (const [kind, style] of styles.entries())
-      for (const hand of [1, -1])
-        for (const top of [-116, 116]) {
-          const hit = {
-            x: style.offset,
-            y: 1.135,
-            z: 1.54,
-            kind,
-            hidden: kind===2 && track<0,
-            headGap: .25,
-            hand,
-            top,
-            side: kind === 2 ? 65 : -44,
-            time: 1,
-            power: 0.8,
-          }
-          const p = { x: 0, z: 2, vx: 0, vz: 0, phase: 0, grip: hand }
-          const r = { track, kind, hand, top, length: 0, bend: 0, contact: 0 }
-          let prev
-          for (let j = -53; j <= 43; j++) {
-            const age = j / 100
-            const time = Math.min(0, Math.max(-0.52, age))
-            const y = 1.135 - 2.55 * time - 4.905 * time * time
-            const ball = { ...hit, y, vy: j === -53 ? 0 : -2.55 - 9.81 * time, vz: 0 }
-            p.wind = j < 0 ? Math.min(1, (j + 53) / 29) : 0
-            p.swing = j < 0 ? null : hit
-            player(
-              p,
-              ball,
-              1 + age,
-              false,
-              j < 0,
-              Math.max(0, (y - 1.135) / 0.332),
+      for (const gap of kind === 2 ? [0.13, 0.25, 0.33, null] : [0.25])
+        for (const hand of [1, -1])
+          for (const top of [-116, 116]) {
+            const hidden = gap === null
+            const hit = {
+              x: style.offset,
+              y: 1.135,
+              z: 1.54,
               kind,
-              0,
-              hit,
-              null,
-              null,
-              track,
-            )
-            scene.updateMatrixWorld(true)
-            if (kind === 0) {
-              for (const joint of ['Clavicle', 'Thigh', 'Foot']) {
-                const left = root.getObjectByName('Bip01_L_' + joint).getWorldPosition(v())
-                const across = bone(joint).getWorldPosition(v()).sub(left).normalize()
-                // Full profile during preparation. Rotation starts before contact.
-                if (j <= -14) r.sideways = Math.min(r.sideways ?? 1, across.z)
-                if (j === 32) r.returned = Math.min(r.returned ?? 1, across.x)
+              hidden,
+              headGap: gap ?? 0.25,
+              hand,
+              top,
+              side: kind === 2 ? 65 : -44,
+              time: 1,
+              power: 0.8,
+            }
+            const p = { x: 0, z: 2, vx: 0, vz: 0, phase: 0, grip: hand }
+            const r = { track, kind, hand, top, hidden, gap, length: 0, bend: 0, contact: 0 }
+            let prev
+            const last = {}
+            r.freeElbow = r.freeWrist = r.knee = r.hipJump = 0
+            let high = -Infinity,
+              low = Infinity
+            for (let j = -53; j <= 43; j++) {
+              const age = j / 100
+              const time = Math.min(0, Math.max(-0.52, age))
+              const y = 1.135 - 2.55 * time - 4.905 * time * time
+              const ball = { ...hit, y, vy: j === -53 ? 0 : -2.55 - 9.81 * time, vz: 0 }
+              p.wind = j < 0 ? Math.min(1, (j + 53) / 29) : 0
+              p.swing = j < 0 ? null : hit
+              player(
+                p,
+                ball,
+                1 + age,
+                false,
+                j < 0,
+                Math.max(0, (y - 1.135) / 0.332),
+                kind,
+                0,
+                hit,
+                null,
+                null,
+                track,
+              )
+              scene.updateMatrixWorld(true)
+              if (kind === 0) {
+                for (const joint of ['Clavicle', 'Thigh', 'Foot']) {
+                  const left = root.getObjectByName('Bip01_L_' + joint).getWorldPosition(v())
+                  const across = bone(joint).getWorldPosition(v()).sub(left).normalize()
+                  // Full profile during preparation. Rotation starts before contact.
+                  if (j <= -14) r.sideways = Math.min(r.sideways ?? 1, across.z)
+                  if (j === 32) r.returned = Math.min(r.returned ?? 1, across.x)
+                }
+              }
+              if (kind === 0 || kind === 2) {
+                const across = bone('Foot')
+                  .getWorldPosition(v())
+                  .sub(root.getObjectByName('Bip01_L_Foot').getWorldPosition(v()))
+                const knees = bone('Calf')
+                  .getWorldPosition(v())
+                  .sub(root.getObjectByName('Bip01_L_Calf').getWorldPosition(v()))
+                // In a coiled hook the back shoe is closer to the sideline.
+                // Check left/right order in the stance, not just court X.
+                const hips = bone('Thigh')
+                  .getWorldPosition(v())
+                  .sub(root.getObjectByName('Bip01_L_Thigh').getWorldPosition(v()))
+                  .normalize()
+                const backwards = kind === 2 ? across.dot(hips) <= 0.03 : across.x < 0
+                if (across.length() < 0.35 || backwards || knees.dot(across.normalize()) < 0.09)
+                  throw new Error('Crossed stance ' + [track, kind, hand, top, j])
+              }
+              for (const [joint, metric] of [
+                ['L_Forearm', 'freeElbow'],
+                ['L_Hand', 'freeWrist'],
+                ['L_Calf', 'knee'],
+                ['R_Calf', 'knee'],
+                ['Pelvis', 'hipJump'],
+              ]) {
+                const pos = root.getObjectByName('Bip01_' + joint).getWorldPosition(v())
+                if (last[joint]) r[metric] = Math.max(r[metric], 1000 * last[joint].distanceTo(pos))
+                if (joint === 'Pelvis' && j <= 0) {
+                  low = Math.min(low, pos.y)
+                  high = Math.max(high, pos.y)
+                }
+                last[joint] = pos
+              }
+              const wrist = bone('Hand').getWorldPosition(v())
+              const elbow = bone('Forearm').getWorldPosition(v())
+              if (kind === 2 && hand === 1) {
+                const shoulder = bone('UpperArm').getWorldPosition(v())
+                if (j === -43) r.drop = shoulder.y - elbow.y
+                // The end-line clip shows the grip folding in behind the
+                // shoulder at the apex. It circles OUT before the inward
+                // sweep, so measure the latter from the actual turn.
+                if (j >= -26 && j < 0) r.outside = Math.max(r.outside ?? -Infinity, wrist.x)
+                if (j === -26) {
+                  r.trail = elbow.z - shoulder.z
+                  r.elbowHeight = elbow.y - shoulder.y
+                  r.coil = shoulder.x - root.getObjectByName('Bip01_L_UpperArm').getWorldPosition(v()).x
+                  r.apexWrist = wrist
+                }
+                if (j === 0) {
+                  const chest = shoulder.lerp(
+                    root.getObjectByName('Bip01_L_UpperArm').getWorldPosition(v()),
+                    0.5,
+                  )
+                  const spine = chest.sub(root.getObjectByName('Bip01_Pelvis').getWorldPosition(v()))
+                  r.lean = (Math.atan2(-spine.z, spine.y) * 180) / Math.PI
+                  r.inward = r.outside - wrist.x
+                  r.arc = r.outside - r.apexWrist.x
+                  r.forward = r.apexWrist.z - wrist.z
+                  r.headToWrist = root.getObjectByName('HeadCentre').getWorldPosition(v()).distanceTo(wrist)
+                }
+              }
+              if (prev) {
+                const jump = Math.round(elbow.distanceTo(prev) * 1000)
+                if (jump > (r.jump ?? 0)) {
+                  r.jump = jump
+                  r.frame = j
+                }
+              }
+              prev = elbow
+              const center = j === 0 ? contactPoint(bat, hand) : bat.localToWorld(v(0, bladeCenter, 0))
+              const bend = (wrist.clone().sub(elbow).angleTo(center.clone().sub(wrist)) * 180) / Math.PI
+              if (bend > r.bend) r.bj = j
+              r.bend = Math.max(r.bend, Math.round(bend))
+              r.length = Math.max(
+                r.length,
+                Math.round((bone('Hand').position.length() + bone('Forearm').position.length()) * 1000),
+              )
+              if (!j) {
+                r.contact = center.distanceTo(v(hit.x, hit.y, hit.z))
+                if (kind === 2) {
+                  const head = root.getObjectByName('HeadCentre').getWorldPosition(v())
+                  const delta = head.sub(center)
+                  r.headGap = Math.hypot(delta.x, delta.y)
+                  r.front = -delta.z
+                }
+                r.normalY = v(0, 0, -hand).applyQuaternion(bat.quaternion).y
+              }
+              if (gap === 0.25 && track === 1 && style.hand === hand && top === (kind % 2 ? 116 : -116)) {
+                const index = [-53, -20, 0, 32].indexOf(j)
+                if (index >= 0) draw(index, ball, 1, kind)
               }
             }
-            if (kind===0 || kind===2) {
-              const across = bone('Foot').getWorldPosition(v()).sub(root.getObjectByName('Bip01_L_Foot').getWorldPosition(v()))
-              const knees = bone('Calf').getWorldPosition(v()).sub(root.getObjectByName('Bip01_L_Calf').getWorldPosition(v()))
-              if (across.length()<.35 || across.x<0 || knees.dot(across.normalize())<.09)
-                throw new Error('Crossed stance '+[track,kind,hand,top,j])
-            }
-            const wrist = bone('Hand').getWorldPosition(v())
-            const elbow = bone('Forearm').getWorldPosition(v())
-            if (prev) {
-              const jump = Math.round(elbow.distanceTo(prev) * 1000)
-              if (jump > (r.jump ?? 0)) {
-                r.jump = jump
-                r.frame = j
-              }
-            }
-            prev = elbow
-            const center = j===0 ? contactPoint(bat,hand) : bat.localToWorld(v(0,bladeCenter,0))
-            const bend = (wrist.clone().sub(elbow).angleTo(center.clone().sub(wrist)) * 180) / Math.PI
-            if (bend > r.bend) r.bj = j
-            r.bend = Math.max(r.bend, Math.round(bend))
-            r.length = Math.max(
-              r.length,
-              Math.round((bone('Hand').position.length() + bone('Forearm').position.length()) * 1000),
-            )
-            if (!j) {
-              r.contact = center.distanceTo(v(hit.x, hit.y, hit.z))
-              r.normalY = v(0, 0, -hand).applyQuaternion(bat.quaternion).y
-            }
-            if (track === 1 && style.hand === hand && top === (kind % 2 ? 116 : -116)) {
-              const index = [-53, -20, 0, 32].indexOf(j)
-              if (index >= 0) draw(index, ball, 1, kind)
-            }
+            results.push({ ...r, transfer: high - low })
           }
-          results.push(r)
-        }
   return results
 }

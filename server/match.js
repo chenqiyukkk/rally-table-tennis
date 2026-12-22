@@ -163,7 +163,7 @@ export class Match {
       step,
       special,
       cpuStyle: rival.kind,
-      ai: { ...turn(rival.human), swing: turn(rival.human.swing) },
+      ai: { ...turn(rival.human), swing: turn(rival.human.swing), tossPower: rival.tossPower },
       ball: side === 1 ? g.ball : turn(g.ball),
       landing: side === 1 ? g.landing : turn(g.landing),
       score: [this.score[i], this.score[1 - i]],

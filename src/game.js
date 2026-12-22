@@ -156,13 +156,23 @@ export class Game {
   get tossPower() {
     return this.charging === null ? 0 : clamp((this.time - this.charging) / (0.95 * this.pace), 0, 1)
   }
+  get aiDraw() {
+    // Start drawing as the opponent sets up. No extra wait before a toss.
+    return 0.72 * clamp(this.clock / 0.54, 0, 1)
+  }
   get canServe() {
     return this.phase === 'toss' && this.ball.vy < 0 && this.ball.y >= zone.min && this.ball.y <= zone.max
   }
   get rate() {
     const speed = this.pace * [1, 0.9, 0.82][this.level]
     if (!this.online && this.launch && this.server === -1 && (this.phase === 'toss' ||
-        (this.phase === 'play' && this.rally === 1 && this.elapsed < 0.28))) return speed * 0.46
+        (this.phase === 'play' && this.rally === 1 && this.elapsed < 0.224))) {
+      // Keep the readable brush window but shorten the lead-in and exit.
+      const near = this.phase === 'toss'
+        ? this.ball.vy < 0 && this.ball.y < 1.51
+        : this.elapsed < .075
+      return speed * (near ? .48 : .67)
+    }
     if (this.assist && this.level < 2 && this.phase === 'play' && this.rally === 1 && this.receiver === 1)
       return speed * 0.84
     if (this.phase === 'toss' && this.server === 1 && this.ball.vy < 0 && this.ball.y < 1.54)
@@ -228,6 +238,7 @@ export class Game {
       return
     }
     if (this.phase !== 'ready') return
+    const draw = this.aiDraw
     this.phase = 'toss'
     if (this.server === 1) this.resetSteps()
     this.clock = 0
@@ -238,6 +249,7 @@ export class Game {
     else this.human.vx = this.human.vz = 0
     const height = tossHeight(charge)
     this.launch = { charge, kind, height, velocity: Math.sqrt(19.62 * height) }
+    if (ai) this.launch.draw = draw
     if (!this.online && kind === 2) {
       this.launch.hidden = ai ? Math.random() < 0.32 : this.hideServe
       this.launch.headGap = 0.13 + Math.random() * 0.20
@@ -286,7 +298,7 @@ export class Game {
     )
     this.feedback =
       this.spin + ' · ' + Math.round(Math.hypot(stroke.top, stroke.side) / (2 * Math.PI)) + ' 转/秒'
-    if (!this.online && s === 1 && kind === 2 && Math.random() < (this.launch.hidden ? 0.42 : 0.10))
+    if (!this.online && !this.training && s === 1 && kind === 2 && Math.random() < (this.launch.hidden ? 0.42 : 0.10))
       this.challenge(1)
   }
   get canChallenge() {
@@ -351,7 +363,7 @@ export class Game {
     this.samples = samples
     this.elapsed = 0
     this.plan = null
-    if (!this.online && s === 1 && samples.length) {
+    if (!this.online && !this.training && s === 1 && samples.length) {
       const optimal = samples.reduce((a, b) => (rank(a) > rank(b) ? a : b))
       function rank(k) {
         return k.y - 0.54 * Math.abs(k.z + 1.54)

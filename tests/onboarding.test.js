@@ -12,7 +12,7 @@ test('the seven tutorial feeds are returnable using the target stroke',()=>{
  Math.random=()=>0.5
  try {
   const cues=[[75,64],[75,64],[105,42],[105,42],[120,64],[105,42],[105,25]]
-  for(let i=1;i<lessons.length;i++){
+  for(let i=1;i<=cues.length;i++){
    const g=new Tutorial();g.next(i)
    const row=lessons[i],[press,hold]=cues[i-1]
    for(let attempt=0;attempt<2;attempt++){
@@ -47,4 +47,22 @@ test('ranked server records best net score separately per level and persists it'
   assert.equal(again.list(1)[0].diff,5)
   assert.equal(again.list(2)[0].diff,-4)
  }finally{rmSync(dir,{recursive:true,force:true})}
+})
+test('both serving lessons require legal serves, hook also needs a real sideways brush',()=>{
+  for (const row of lessons.filter(row=>row.serve!=null)) {
+    const g=new Tutorial()
+    g.next(lessons.indexOf(row))
+    for(const across of (row.serve?[0,.58,.58]:[0,0])){
+      g.beginToss()
+      for(let i=0;i<85;i++)g.tick(dt)
+      g.releaseToss()
+      g.press(1)
+      g.motion={...g.motion,across,speed:Math.abs(across)}
+      for(let i=0;i<720&&g.phase!=='point';i++)g.tick(dt)
+      assert.equal(g.phase,'point')
+      if(row.serve && !across)assert.equal(g.hits,0)
+      assert.deepEqual(g.score,[0,0])
+    }
+    assert.ok(g.done)
+  }
 })

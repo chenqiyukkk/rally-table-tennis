@@ -12,7 +12,7 @@ const source = loader.parseAsync(
   '',
 )
 
-// Only the articulated skeleton is needed for the stick figures.
+// The runtime meshes use the articulated skeleton and its bind proportions.
 export async function attachAthlete(root) {
   const model = clone((await source).scene)
   model.rotation.y = Math.PI
@@ -49,7 +49,7 @@ export async function attachAthlete(root) {
     const parent = node.parent.getWorldQuaternion(q()).invert()
     node.quaternion.copy(parent).multiply(root.quaternion).multiply(delta).multiply(bone.rotation)
   }
-  function solve([upper, lower, end], target, pole) {
+  function solve([upper, lower, end], target, pole, offhand = false) {
     const a = inCourt(upper)
     const first = lower.pos.clone().sub(upper.pos)
     const second = end.pos.clone().sub(lower.pos)
@@ -61,6 +61,13 @@ export async function attachAthlete(root) {
     const l1 = first.length() * scale,
       l2 = second.length() * scale
     const along = T.MathUtils.clamp((distance * distance + l1 * l1 - l2 * l2) / (2 * distance), 0, l1)
+    // Transport the elbow bend plane with the wrist. Simply projecting
+    // a fixed down vector flips the elbow when the hand passes under the
+    // shoulder. The canonical -Z axis is the athlete's forward direction.
+    if (offhand) {
+      const reference = v(0, 0, -1)
+      pole = pole.clone().setZ(0).normalize().applyQuaternion(q().setFromUnitVectors(reference, axis))
+    }
     // The concealment pass solves the same arm again from a shifted shoulder.
     pole = pole.clone().addScaledVector(axis, -pole.dot(axis)).normalize()
     const joint = a
@@ -78,7 +85,7 @@ export async function attachAthlete(root) {
   }
   model.visible = false
   root.add(model)
-  return (body, head, limbs, hipYaw, elbowPole, first) => {
+  return (body, head, limbs, hipYaw, elbowPole, first, lumbarYaw = hipYaw) => {
     model.visible = !first
     if (first) return
     root.updateWorldMatrix(true, false)
@@ -87,8 +94,21 @@ export async function attachAthlete(root) {
     const rotation = (lean, yaw, tilt) => q().setFromEuler(new T.Euler(lean, yaw, tilt, 'YXZ'))
     const { x, y, z } = body.rotation
     pose(get('Pelvis'), rotation(x * 0.3, hipYaw, z * 0.3))
-    pose(get('Spine'), rotation(x * 0.64, hipYaw * 0.8 + y * 0.2, z * 0.65))
-    pose(get('Spine1'), rotation(x * 0.95, hipYaw * 0.34 + y * 0.66, z * 0.85))
+    // Both thighs are children of Spine in this skeleton. Keep the
+    // hips with the feet and bend the next segment towards the ball.
+    const base = rotation(x * 0.64, hipYaw * 0.8 + y * 0.2, z * 0.65)
+    pose(get('Spine'), base)
+    const lumbar = get('Spine1')
+    lumbar.node.position.copy(lumbar.local)
+    if (lumbarYaw !== hipYaw) {
+      const rest = get('Spine').rotation
+      lumbar.node.position
+        .applyQuaternion(rest)
+        .applyQuaternion(rotation(x * 0.64, lumbarYaw * 0.8 + y * 0.2, z * 0.65))
+        .applyQuaternion(base.invert())
+        .applyQuaternion(rest.clone().invert())
+    }
+    pose(get('Spine1'), rotation(x * 0.95, lumbarYaw * 0.34 + y * 0.66, z * 0.85))
     pose(get('Spine2'), body.quaternion)
     pose(get('Head'), rotation(x + head.rotation.x, y + head.rotation.y, z * 0.38))
     limbs.forEach(({ s, shoe, hand }, i) => {
@@ -96,7 +116,8 @@ export async function attachAthlete(root) {
       const knee = solve(
         leg,
         shoe.position,
-        limbs[i].kneePole?.clone() ?? v(0.38 * s, 0, -1).applyAxisAngle(v(0, 1, 0), shoe.rotation.y + 0.27 * s),
+        limbs[i].kneePole?.clone() ??
+          v(0.38 * s, 0, -1).applyAxisAngle(v(0, 1, 0), shoe.rotation.y + 0.27 * s),
       )
       pose(leg[2], rotation(0, shoe.rotation.y + 0.18 * s, 0))
       const wrist = hand.position.clone()
@@ -105,6 +126,11 @@ export async function attachAthlete(root) {
       // the elbow. Always start from bind space to avoid drift over rallies.
       const shoulder = arm[0].node
       shoulder.position.copy(arm[0].local)
+      if (limbs[i].retraction) {
+        const shift = v(0, 0.083, 0.119).multiplyScalar(limbs[i].retraction).applyQuaternion(root.quaternion)
+        const retracted = shoulder.getWorldPosition(v()).add(shift)
+        shoulder.position.copy(shoulder.parent.worldToLocal(retracted))
+      }
       const reach = wrist.clone().sub(inCourt(arm[0]))
       const travel = T.MathUtils.clamp(reach.length() - 0.525, 0, 0.074)
       if (travel > 0) {
@@ -112,7 +138,7 @@ export async function attachAthlete(root) {
         const projected = shoulder.getWorldPosition(v()).add(reach)
         shoulder.position.copy(shoulder.parent.worldToLocal(projected))
       }
-      const elbow = solve(arm, wrist, s === 1 ? elbowPole : limbs[i].pole)
+      const elbow = solve(arm, wrist, s === 1 ? elbowPole : limbs[i].pole, s < 0)
       limbs[i].drawLeg(inCourt(leg[0]), knee)
       limbs[i].drawArm(inCourt(arm[0]), elbow, wrist)
     })

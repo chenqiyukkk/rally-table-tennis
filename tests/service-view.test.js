@@ -1,0 +1,106 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import * as T from 'three'
+import { serviceBeat, serveCamera, tossPhase } from '../src/service-motion.js'
+import { styles, tossHeight } from '../src/motion.js'
+import { Game } from '../src/game.js'
+import { Match } from '../server/match.js'
+
+test('side-on view tracks the toss and returns smoothly to the rally after impact', () => {
+  const p = { x: -0.945, z: 2.04, swing: { y: 1.135 } }
+  for (const charge of [0, 0.6, 1]) {
+    const height = tossHeight(charge)
+    const c = new T.PerspectiveCamera(67, 16 / 9, 0.03, 42)
+    for (let i = 0; i <= 100; i++) {
+      const u = i / 50
+      const f = u * (2 - u)
+      const ball = {
+        x: p.x + styles[0].offset,
+        y: 1.13 + height * f,
+        z: p.z - 0.46,
+        vy: (1 - u) * Math.sqrt(19.62 * height),
+      }
+      c.rotation.set(-0.25, 0.1, 0, 'YXZ')
+      serveCamera(c, p, ball, 0, f, 0, true)
+      if (!i) assert.ok(c.rotation.y < -1.35)
+      c.updateMatrixWorld()
+      c.updateProjectionMatrix()
+      const pt = new T.Vector3(ball.x, ball.y, ball.z).project(c)
+      assert.ok(Math.abs(pt.x) < 0.68 && Math.abs(pt.y) < 0.66 && pt.z < 1)
+      assert.ok(Math.abs(tossPhase(ball, f) - u) < 1e-6)
+    }
+    let last = -1.18
+    for (let j = 0; j < 46; j++) {
+      c.rotation.set(-0.25, 0.1, 0, 'YXZ')
+      serveCamera(c, p, {}, 0, 0, j / 100, false)
+      assert.ok(Math.abs(c.rotation.y - last) < 0.066)
+      last = c.rotation.y
+    }
+    assert.ok(Math.abs(last - 0.1) < 1e-8)
+  }
+})
+
+test('the toss hand lifts then withdraws, without reversing at the apex', () => {
+  for (const [kind, style] of styles.entries()) {
+    const sample = (u) =>
+      serviceBeat(
+        { strikeTime: (u - 2) * 0.37 },
+        true,
+        { vy: 3.63 * (1 - u), y: 1.13 + (3.63 ** 2 * u * (2 - u)) / 19.62 },
+        u * (2 - u),
+        kind,
+        false,
+        0,
+      )
+    const rest = sample(0)
+    assert.equal(rest.palm.x, style.offset)
+    assert.ok(sample(0.46).palm.y > rest.palm.y + 0.135)
+    assert.ok(sample(1.87).palm.distanceTo(rest.palm) > 0.13)
+    let previous = rest
+    for (let i = 1; i < 200; i++) {
+      const beat = sample(i / 100)
+      assert.ok(beat.clear >= previous.clear)
+      assert.ok(beat.palm.distanceTo(previous.palm) < 0.018)
+      previous = beat
+    }
+  }
+})
+
+test('solo receive closeup saves time outside the brush window', () => {
+  const g = new Game()
+  g.server = -1
+  g.ready()
+  g.start()
+  const rise = g.rate
+  g.ball.y = 1.25
+  g.ball.vy = -2.1
+  assert.ok(g.rate < rise)
+  assert.ok(g.rate >= g.pace * 0.9 * 0.46)
+  g.online = true
+  assert.ok(g.rate > rise)
+})
+
+test('the AI carries its current backswing through release regardless of toss height', () => {
+  for (const delay of [0, 0.25, 1]) {
+    const g = new Game()
+    g.server = -1
+    g.ready()
+    g.tick(delay)
+    const draw = g.aiDraw
+    g.start()
+    assert.equal(g.launch.draw, draw)
+    assert.equal(g.phase, 'toss')
+  }
+})
+
+test('both seats see the same serve charge before and after release', () => {
+  const match = new Match()
+  match.input(0, { op: 'charge' })
+  for (let i = 0; i < 4; i++) match.update(0.1)
+  const load = match.state(1).ai.tossPower
+  assert.ok(load > 0 && load < 1)
+  assert.equal(load, match.current.tossPower)
+  match.input(0, { op: 'toss' })
+  assert.equal(match.state(0).launch.charge, load)
+  assert.equal(match.state(1).launch.charge, load)
+})

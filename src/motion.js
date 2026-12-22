@@ -113,7 +113,7 @@ export const neutral = { aim: 0, pitch: 0, speed: 0, across: 0, up: 0 }
 export const styles = [
   { name: '侧身发球', hand: 1, offset: 0.445, yaw: -Math.PI / 2, start: -0.945 },
   { name: '反手发球', hand: -1, offset: -0.185, yaw: 0.33, start: 0.03 },
-  { name: '勾手发球', hand: 1, offset: 0.255, yaw: -0.68, start: -0.56 },
+  { name: '勾手发球', hand: 1, offset: 0.255, yaw: -Math.PI / 2, start: -0.56 },
   { name: '砍式发球', hand: 1, offset: 0.31, yaw: -0.78, start: -0.57 },
 ]
 export const tossHeight = (charge) => 0.22 + 1.42 * charge ** 1.45

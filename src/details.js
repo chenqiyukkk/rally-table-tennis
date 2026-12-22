@@ -5,13 +5,13 @@ import { mesh, box, PI } from './arena.js'
 // Small pieces within one rigid part share a draw call.
 const sphere = new T.SphereGeometry(1, 15, 10)
 const point = (a) => new T.Vector3(...a)
-function form(p, m, pos, size, angles = [0, 0, 0]) {
+export function form(p, m, pos, size, angles = [0, 0, 0]) {
   const o = mesh(sphere, m, p, ...pos)
   o.scale.set(...size)
   o.rotation.set(...angles)
   return o
 }
-function sweep(parent, color, coords, radii, n = 10) {
+export function sweep(parent, color, coords, radii, n = 10) {
   const curve = new T.CatmullRomCurve3(coords.map(point))
   const count = (coords.length - 1) * 3
   const g = new T.TubeGeometry(curve, count, 1, n, false)
@@ -51,7 +51,7 @@ export function combine(p) {
 
 export const bladeCenter = 0.13
 export const wristOffset = new T.Vector3(-0.028, -0.041, 0.016)
-export function shakehand(bat, skin, shadow) {
+export function shakehand(bat, skin) {
   const shape = new T.Shape()
   shape.moveTo(-0.014, 0.042)
   shape.bezierCurveTo(-0.033, 0.061, -0.076, 0.058, -0.076, 0.131)
@@ -79,25 +79,47 @@ export function shakehand(bat, skin, shadow) {
   }
   box(bat, 0xc29871, 0, 0.005, 0, 0.03, 0.112, 0.008)
   form(bat, 0x29324a, [0, -0.049, 0], [0.018, 0.004, 0.012])
+  combine(bat)
+  const hand = playingHand(skin, 0)
+  const pinch = playingHand(skin, 1)
+  // Identical topology lets the fingers relax without teleporting or
+  // fading the entire hand. The palm and the wrist anchor stay fixed.
+  for (const channel of ['position', 'normal']) {
+    hand.geometry.morphAttributes[channel] = [pinch.geometry.attributes[channel]]
+  }
+  hand.updateMorphTargets()
+  hand.name = 'Grip'
+  bat.add(hand)
+  return (amount) => {
+    hand.morphTargetInfluences[0] = amount
+  }
+}
+
+function playingHand(skin, pinch) {
+  const bat = new T.Group()
   // The last three fingers wrap the handle, the index rests on the rubber.
   form(bat, skin, [-0.021, -0.002, 0.015], [0.029, 0.05, 0.027], [0.14, -0.28, -0.24])
   form(bat, skin, [-0.021, -0.032, 0.014], [0.033, 0.037, 0.029], [0.1, 0, -0.47])
   for (let i = 0; i < 3; i++) {
     const y = 0.022 - i * 0.019
+    // Open the little finger furthest; keep the middle finger near the
+    // neck of the handle to support the thumb/index pinch.
+    const loose = pinch * (0.43 + i * 0.285)
+    const tip = [-0.004 + loose * 0.043, y + 0.001 - loose * 0.008, -0.018 + loose * 0.009]
     sweep(
       bat,
       skin,
       [
         [-0.031, y, 0.015],
         [-0.006, y, 0.024],
-        [0.019, y, 0.017],
-        [0.024, y, -0.003],
-        [0.013, y, -0.018],
-        [-0.004, y + 0.001, -0.018],
+        [0.019 + loose * 0.004, y, 0.017 + loose * 0.009],
+        [0.024 + loose * 0.016, y - loose * 0.003, -0.003 + loose * 0.017],
+        [0.013 + loose * 0.031, y - loose * 0.006, -0.018 + loose * 0.016],
+        tip,
       ],
-      [0.013, 0.011, 0.0104, 0.0096, 0.009, 0.003],
+      [0.013, 0.011, 0.0104, 0.0096, 0.009, 0.0072],
     )
-    form(bat, shadow, [0.014, y, -0.017], [0.008, 0.005, 0.002], [0, -0.4, 0])
+    form(bat, skin, tip, [0.0078, 0.0075, 0.0076])
   }
   sweep(
     bat,
@@ -105,29 +127,31 @@ export function shakehand(bat, skin, shadow) {
     [
       [-0.035, 0.012, 0.016],
       [-0.026, 0.038, 0.018],
-      [-0.009, 0.054, 0.016],
-      [0.018, 0.065, 0.015],
-      [0.039, 0.079, 0.014],
-      [0.046, 0.083, 0.013],
+      [-0.009, 0.054 + 0.008 * pinch, 0.016],
+      [0.018, 0.065 + 0.013 * pinch, 0.015],
+      [0.039, 0.079 + 0.004 * pinch, 0.014],
+      [0.046 - 0.006 * pinch, 0.083, 0.013],
     ],
     [0.014, 0.012, 0.0105, 0.009, 0.0087, 0.007],
     14,
   )
-  form(bat, skin, [0.041, 0.081, 0.014], [0.008, 0.0075, 0.008])
-  form(bat, 0xedb394, [0.036, 0.077, 0.022], [0.007, 0.005, 0.0018], [0, 0, 0.49])
+  form(bat, skin, [0.041 - 0.004 * pinch, 0.081, 0.014], [0.008, 0.0075, 0.008])
+  form(bat, 0xedb394, [0.036 - 0.004 * pinch, 0.077, 0.022], [0.007, 0.005, 0.0018], [0, 0, 0.49])
   sweep(
     bat,
     skin,
     [
       [-0.04, -0.019, 0.009],
       [-0.036, 0.006, -0.012],
-      [-0.024, 0.036, -0.019],
-      [-0.007, 0.045, -0.018],
-      [0.003, 0.045, -0.018],
+      [-0.024, 0.036 + pinch * 0.01, -0.019],
+      [-0.007, 0.045 + pinch * 0.019, -0.018],
+      [0.003, 0.045 + pinch * 0.023, -0.018],
     ],
-    [0.022, 0.019, 0.013, 0.011, 0.002],
+    [0.022, 0.019, 0.013, 0.011, 0.009],
   )
+  form(bat, skin, [0.003, 0.045 + pinch * 0.023, -0.018], [0.01, 0.01, 0.0095])
   combine(bat)
+  return bat.children[0]
 }
 export function openPalm(hand, skin, relaxed = false) {
   form(hand, skin, [0, 0, 0.009], [0.045, 0.021, 0.057])

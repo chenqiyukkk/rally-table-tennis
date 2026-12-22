@@ -8,42 +8,92 @@
       rel="icon"
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='15' fill='%230d262c'/%3E%3Ccircle cx='16' cy='16' r='13' fill='white'/%3E%3Cpath d='M5.61 23.81A13 13 0 0 0 26.39 8.19Z' fill='%23ffda36'/%3E%3C/svg%3E"
     />
-    <link rel="stylesheet" href="style.css?v=hook5" />
+    <link rel="stylesheet" href="style.css?v=motion13" />
   </head>
   <body>
     <main id="court" aria-label="乒乓球比赛场地"></main>
     <div id="shade"></div>
-<dialog id="homeMenu" class="rally-menu clubhouse" aria-labelledby="homeHeading">
-  <div class="clubhouse-grid">
-    <section class="clubhouse-hero">
-      <div class="clubhouse-brand"><i></i> RALLY <span>TABLE TENNIS</span></div>
-      <div class="clubhouse-intro"><h1 id="homeHeading">乒乓球<span>训练馆</span></h1><p>从第一板练起。再上场，打一场 11 分制。</p></div>
-      <svg class="clubhouse-court" viewBox="0 0 440 265" aria-hidden="true">
-        <defs><linearGradient id="menuCourt" x1="0" x2="1" y1="1" y2="0"><stop stop-color="#101b32"/><stop offset="1" stop-color="#476aec"/></linearGradient><pattern id="menuNet" width="6" height="6" patternUnits="userSpaceOnUse"><path d="M0 0h6v6" fill="none" stroke="#b0bcff" stroke-width=".6"/></pattern></defs>
-        <ellipse cx="222" cy="219" rx="200" ry="36" fill="#030614" opacity=".45"/>
-        <path d="M45 204 147 68H409L341 204Z" fill="url(#menuCourt)" stroke="#96aaff" stroke-width="2"/>
-        <path d="M51 197 151 75H402L337 197Z M223 75l-37 122 M101 131h275" fill="none" stroke="#dbe3ff" stroke-width="1.7"/>
-        <path d="M96 111h291v24H96z" fill="url(#menuNet)" stroke="#c4ceff" stroke-width="1.3"/>
-        <path d="M96 104v37m290-37v37M44 204v18m297-18v18m66-154v17" stroke="#768cff" stroke-width="3"/>
-        <path d="M313 42c-31-13-66 0-87 30" fill="none" stroke="#dfff6e" stroke-dasharray="3 7" stroke-linecap="round" opacity=".88"/>
-        <circle cx="319" cy="44" r="7" fill="#e9ff9a"/>
+<dialog id="homeMenu" class="rally-menu" aria-labelledby="homeHeading">
+  <div class="arena-shell">
+    <div class="poster" aria-hidden="true">
+      <div class="flood"></div>
+      <div class="post-dots"></div>
+      <div class="back-letters">VS</div>
+      <img class="red-shot" src="assets/fan-shot.webp" alt="" />
+      <svg viewBox="0 0 900 820" class="poster-table">
+        <defs>
+          <linearGradient id="surface" x2=".7" y2=".85"><stop stop-color="#004fb8"/><stop offset=".54" stop-color="#167fe2"/><stop offset="1" stop-color="#061740"/></linearGradient>
+          <linearGradient id="edge" x2="1" y2=".3"><stop stop-color="#3ce5ff"/><stop offset="1" stop-color="#124dca"/></linearGradient>
+          <pattern id="netting" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="skewY(-8)"><path d="M0 0H6V6" fill="none" stroke="#6997d4" stroke-width="1.6"/></pattern>
+          <linearGradient id="shot-trail"><stop stop-color="#defd32" stop-opacity="0"/><stop offset="1" stop-color="#dfff4c"/></linearGradient>
+        </defs>
+        <path d="M-320 573 398 373 940 579 268 824 -320 598Z" fill="#040e23"/>
+        <path d="M-320 573 398 373 940 572 275 791Z" fill="url(#surface)" stroke="url(#edge)" stroke-width="6"/>
+        <path d="M40 474 602 686M-320 573 398 373 940 572" fill="none" stroke="#dbf8ff" stroke-width="5"/>
+        <path d="M-80 623 709 385V467L-80 704Z" fill="#061938"/>
+        <path d="M-80 623 709 385V467L-80 704Z" fill="url(#netting)"/>
+        <path d="M-80 623 709 385" fill="none" stroke="#bce9ff" stroke-width="5"/>
+        <path d="M709 377V490" stroke="#102136" stroke-width="15"/>
+        <path d="M282 266Q413 361 459 448Q428 376 282 266Z" fill="url(#shot-trail)"/>
+        <path d="M303 285Q401 341 453 429" fill="none" stroke="url(#shot-trail)" stroke-width="2"/>
+        <ellipse cx="460" cy="549" rx="22" ry="5" fill="#030e2b78"/>
+        <circle cx="459" cy="447" r="15" fill="#eeff62"/><circle cx="455" cy="443" r="11" fill="#ffffec"/>
       </svg>
-      <div class="clubhouse-meta"><span>键鼠操控</span><span>单人训练 / 好友联机</span></div>
+      <img class="blue-shot" src="assets/ma-shot.webp" alt="" />
+      <div class="flare"></div>
+    </div>
+    <div class="home-rail">
+      <strong><i></i> RALLY <span>TABLE TENNIS</span></strong>
+      <div>
+        <button type="button" id="homeAudio" title="切换声音"><svg viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3z"/><path class="soundwave" d="M16 8q4 4 0 8M19 5q7 7 0 14"/></svg><span>声音开启</span></button>
+        <button type="button" id="homeDisplay"><svg viewBox="0 0 24 24"><path d="M4 10V4H10M14 4H20V10M20 14V20H14M10 20H4V14"/></svg><span>全屏</span></button>
+      </div>
+    </div>
+    <section class="mode-list">
+      <p class="home-kicker"><i></i> 乒乓球模拟赛</p>
+      <h1 id="homeHeading" aria-label="Rally"><svg viewBox="0 0 470 102" aria-hidden="true">
+        <g transform="translate(22 2) skewX(-13)" fill="currentColor" fill-rule="evenodd">
+          <path d="M0 0H87L101 14V47L83 63L102 98H66L50 65H32V98H0ZM32 23V42H68V23Z"/>
+          <path d="M103 98L137 0H187L214 98H180L176 80H143L137 98ZM149 58H171L162 22Z"/>
+          <path d="M219 0H251V72H292V98H219ZM298 0H330V72H370V98H298ZM337 0H373L393 35L414 0H449L408 63V98H376V63Z"/>
+        </g>
+      </svg></h1>
+      <div class="modes" aria-label="选择模式">
+        <button id="homeTutorial" autofocus class="mode-tile featured">
+          <svg viewBox="0 0 32 32"><path d="M3 12 16 5l13 7-13 7zM7 15v8l9 4 9-4v-8M29 12v10"/></svg>
+          <span><b>新手教程</b><small id="homeProgress">从站位到发球</small></span><i>01</i>
+        </button>
+        <button id="homeSolo" class="mode-tile">
+          <svg viewBox="0 0 32 32"><path d="M14 24c7 3 16-6 15-13S20 0 13 5C7 9 5 14 7 19l-5 6 4 4 6-6zM8 12l12 12"/><circle cx="25" cy="26" r="3"/></svg>
+          <span><b>人机对战</b><small>自由练习　/　排位挑战</small></span><i>02</i>
+        </button>
+        <button id="homePvp" class="mode-tile">
+          <svg viewBox="0 0 32 32"><circle cx="11" cy="10" r="5"/><path d="M2 27v-2a9 7 0 0 1 18 0v2M20 5a5 5 0 1 1 0 10M22 18q8 1 8 9"/></svg>
+          <span><b>好友对战</b><small id="roomCaption">线上联机　/　邀请好友</small></span><i>03</i>
+        </button>
+      </div>
     </section>
-    <section class="clubhouse-modes" aria-label="选择游戏模式">
-      <div class="clubhouse-section">选择模式</div>
-      <button id="homeTutorial" class="mode-tile featured"><span class="mode-ico" aria-hidden="true">01</span><span><b>新手教程</b><small>先练站位和攻球，再学怎么加旋转</small></span><span class="mode-tag">推荐</span></button>
-      <button id="homeSolo" class="mode-tile"><span class="mode-ico" aria-hidden="true">02</span><span><b>人机对战</b><small>三档电脑 · 中级与高级净得分榜</small></span></button>
-      <button id="homePvp" class="mode-tile"><span class="mode-ico" aria-hidden="true">03</span><span><b>PVP 好友对战</b><small>建房分享链接，和朋友打一场</small></span></button>
-      <div class="clubhouse-keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><span>移动</span><span>左键正手 · 右键反手</span></div>
-    </section>
+    <div class="home-foot">
+      <div><kbd>↑</kbd> <kbd>↓</kbd> 选择模式　 <kbd>Enter</kbd> 确认</div>
+      <a href="compare.html" target="_blank" rel="noopener"><svg viewBox="0 0 24 24"><path d="m9 6 9 6-9 6zM3 5v14M21 5v14"/></svg> 双人动作回放 ↗</a>
+    </div>
   </div>
 </dialog>
+
 <dialog id="soloMenu" class="rally-menu">
-  <p class="menu-eyebrow">RALLY 3D</p><h1>人机对战</h1>
-  <div class="menu-row" id="soloLevels"><button data-level="0">初级</button><button data-level="1" class="selected">中级</button><button data-level="2">高级</button></div>
-  <button id="soloPractice" class="menu-choice"><b>自由练习</b><small>本地运行，成绩不入榜</small></button>
-    <fieldset id="rankControls"><legend>排位挑战</legend>
+  <div class="solo-heading"><div><p class="menu-eyebrow">02　/　SOLO MATCH</p><h1>人机对战</h1></div><button id="soloBack">← 主菜单</button></div>
+  <div class="solo-grid"><section><h3>选择球员</h3>
+  <div class="athlete-choice" role="group" aria-label="选择我方球员动作">
+    <button type="button" data-athlete-id="ma" aria-pressed="true">
+      <b>小蓝</b><small>舒展引拍 · 正手抢攻</small>
+    </button>
+    <button type="button" data-athlete-id="fan" aria-pressed="false">
+      <b>小橙</b><small>低重心 · 反手快拨</small>
+    </button>
+  </div>
+  <h3>对手难度</h3><div class="menu-row" id="soloLevels"><button data-level="0">初级</button><button data-level="1" class="selected">中级</button><button data-level="2">高级</button></div>
+  <p id="levelHint"></p><button id="soloPractice" class="menu-choice"><b>自由练习</b><small>本地运行，成绩不入榜</small></button>
+    </section><section class="rank-side"><fieldset id="rankControls"><legend>排位挑战</legend>
     <form id="rankForm"><label for="rankName">排行榜昵称</label>
       <input id="rankName" maxlength="16" autocomplete="off" placeholder="输入昵称（最多 16 字）" required />
       <button id="rankPlay" type="submit">开始排位</button><small class="rank-local-note">本机对战，结束后才上传比分。</small>
@@ -55,15 +105,23 @@
     <p id="rankBoardStatus" role="status"></p><div class="rank-table-wrap"><table id="rankTable" aria-label="净得分排行榜"><thead><tr><th scope="col">名次</th><th scope="col">昵称</th><th scope="col">比分</th><th scope="col">净得分</th></tr></thead><tbody id="rankRows"></tbody></table></div>
   </details>
   <p id="soloMenuStatus" role="status"></p>
-  <button id="soloBack">返回主菜单</button>
+  </section></div>
 </dialog>
 <aside id="lessonPanel" hidden aria-label="教学进度">
-  <p class="menu-eyebrow" id="lessonCount"></p><h2 id="lessonTitle"></h2>
-  <p id="lessonCue"></p><p id="lessonStatus" role="status"></p>
-  <div class="menu-row"><button id="lessonPrev">上一课</button><button id="lessonFeed">发一球 · 空格</button><button id="lessonNext">下一课</button></div>
-  <small>点击球场锁定鼠标，按住 Alt 临时操作按钮。</small>
+  <div class="lesson-top"><b id="lessonCount"></b><button id="lessonMap" title="选择课程">课程目录</button></div>
+  <div id="lessonRoad"></div>
+  <h2 id="lessonTitle"></h2>
+  <div id="coachScreen"><canvas id="coachDemo" width="520" height="252" aria-label="动作慢放"></canvas><span id="coachBeat"></span></div>
+  <div id="lessonKeys"></div>
+  <p id="lessonCue"></p>
+  <div id="lessonGauge"><i></i><i></i></div>
+  <p id="lessonStatus" role="status"></p>
+  <button id="lessonFeed">开始练习</button>
+  <div class="lesson-controls"><button id="lessonPrev">上一课</button><button id="lessonNext">下一课</button></div>
+  <small>T 目录　·　← → 切课　·　Alt 鼠标</small>
 </aside>
-    <div id="reticle" hidden aria-hidden="true"></div>
+<dialog id="curriculum" aria-label="课程目录"><div class="heading"><h1>训练课程</h1><button id="closeMap">返回场地</button></div><div id="courseList"></div></dialog>
+        <div id="reticle" hidden aria-hidden="true"></div>
     <header>
       <div id="pointerHint" role="status">点击场地或按空格锁定鼠标</div>
       <div id="spinMonitor" hidden>
@@ -72,9 +130,9 @@
       </div>
       <section id="scoreboard">
         <div class="brand"><i class="mark"></i>RALLY <small>11 分制</small></div>
-        <div class="team"><i></i>玩家 <span id="myServe" class="dot"></span><strong id="me">0</strong></div>
+        <div class="team"><i></i>玩家<small id="myAthlete">小蓝</small> <span id="myServe" class="dot"></span><strong id="me">0</strong></div>
         <div class="team cpu">
-          <i></i><span id="opponent">电脑</span> <span id="cpuServe" class="dot" hidden></span><strong id="them">0</strong>
+          <i></i><span id="opponent">电脑</span><small id="theirAthlete">小橙</small> <span id="cpuServe" class="dot" hidden></span><strong id="them">0</strong>
         </div>
       </section>
       <nav><button id="homeButton" type="button" title="返回主菜单（也可按 Esc）">主菜单</button>
@@ -136,7 +194,7 @@
             <button id="prev" title="上一种发球">Q</button><b id="kind">侧身发球</b
             ><button id="next" title="下一种发球">E</button>
           </div>
-          <button id="start"><kbd>空格</kbd> <b id="action">按住抛球</b></button>
+          <button id="start"><kbd>空格</kbd> <b id="action">按住引拍</b></button>
         </div>
         <div id="rally" hidden><b id="shot"></b><span id="hint"></span></div>
         <button id="challengeServe" hidden title="质疑对手发球遮挡 (J)">质疑遮挡 · J</button>
@@ -188,7 +246,7 @@
       /></label>
       <label class="setting">读旋转、来球落点与击球提示<input type="checkbox" id="assist" checked /></label>
       <div class="setting">
-        <label for="swapMotion">交换训练动作</label
+        <label for="swapMotion">使用小橙动作</label
         ><a href="compare.html" target="_blank" rel="noopener" style="color: var(--lime)">并排看慢动作 ↗</a
         ><input type="checkbox" id="swapMotion" />
       </div>
@@ -203,7 +261,7 @@
           <dt>发球与接发</dt>
           <dd>
             Q / E
-            选侧身、反手、勾手或砍式。按住空格蓄力，松开抛球。默认可提前点击或按住鼠标，球下降到位就会击出。专业模式或关闭发球辅助时，在绿色区间松开。站姿只影响准备动作。左键正手发，右键反手发。蓄力中按下另一键可切换正反手。提前点按后仍可在触球时微调旋转。对方发球时按空格准备。每两分换发，10
+            选侧身、反手、勾手或砍式。按住空格，右手引拍，左手托球。松开空格抛球。默认可提前点击或按住鼠标，球下降到位就会击出。专业模式或关闭发球辅助时，在绿色区间松开。站姿只影响准备动作。左键正手发，右键反手发。蓄力中按下另一键可切换正反手。提前点按后仍可在触球时微调旋转。对方发球时按空格准备。每两分换发，10
             平后每分换发，先到 11 分且领先两分获胜。
           </dd>
           <dt>视角与摩擦</dt>
@@ -237,6 +295,6 @@
       </details>
       <div id="actions"><button id="restart">重新开局</button><button id="resume">继续比赛</button></div>
     </dialog>
-    <script src="rally.js?v=motion9"></script>
+    <script src="rally.js?v=motion13"></script>
   </body>
 </html>

@@ -1,9 +1,9 @@
 import * as T from 'three'
 import { makeAthlete } from './athlete.js'
-import { serveRecording } from './serve-capture.js'
 import { trainingBall } from './feedback.js'
 import { clamp } from './physics.js'
 import { styles } from './motion.js'
+import { demoFlight, demoServe } from './service-motion.js'
 
 const $ = (id) => document.getElementById(id)
 const canvas = $('court')
@@ -24,25 +24,69 @@ const players = [1, -1].map((side) => {
   const ball = trainingBall()
   scene.add(key, rim, floor, ball)
   const update = makeAthlete(scene, side < 0)
-  return { side, scene, update, ball }
+  const guides = new T.Group()
+  const marker = new T.Mesh(
+    new T.RingGeometry(0.046, 0.066, 40),
+    new T.MeshBasicMaterial({ color: 0xffda45, side: T.DoubleSide }),
+  )
+  marker.rotation.x = -Math.PI / 2
+  const leg = new T.Line(
+    new T.BufferGeometry().setFromPoints([new T.Vector3(), new T.Vector3()]),
+    new T.LineDashedMaterial({
+      color: 0xffce51,
+      dashSize: 0.045,
+      gapSize: 0.028,
+      depthTest: false,
+      transparent: true,
+    }),
+  )
+  guides.add(marker, leg)
+  scene.add(guides)
+  const trace = (enabled) => {
+    const hips = scene.getObjectByName('Bip01_Pelvis')
+    guides.visible = enabled && !!hips
+    if (!guides.visible) return
+    const h = hips.getWorldPosition(new T.Vector3())
+    marker.position.set(h.x, 0.008, h.z)
+    leg.geometry.setFromPoints([h, marker.position])
+    leg.computeLineDistances()
+    leg.frustumCulled = false
+  }
+  return { side, scene, update, ball, trace }
 })
 let angle = Number($('angle').value),
   mode = 'fore',
   ms = -300,
   running = true
 let last = performance.now()
+const stages = [...document.querySelectorAll('[data-step]')]
+let guides = false
+$('markers').onclick = () => {
+  guides = !guides
+  $('markers').setAttribute('aria-pressed', String(guides))
+  draw()
+}
+stages.forEach(
+  (button, i) =>
+    (button.onclick = () => {
+      const stops = serveMode()
+        ? [-demoFlight * 1000 - 4, -demoFlight * 500, 0, 108, 390]
+        : [-180, -58, 0, 128, 385]
+      seek(stops[i])
+    }),
+)
 const focus = {
-  fore: '观察右腿蓄力时的压肩、左手回收和随挥结束时拍头的位置。两边使用相同的触球点和力度。',
-  back: '观察胸前引拍时的肩线、左右膝弯曲程度，以及击球后球拍回到身前的速度。',
-  serve: '观察蓄力到触球时的躯干前倾和引拍。这里从抛球后开始慢放，两边均为正手侧身发球。',
-  hook: '王楚钦实拍关节轨迹（已镜像为右手）：左侧无遮挡，右侧头部遮挡。拖动进度查看抛球、引拍、触球和还原。',
+  fore: '两边触球点和力度一致。对比小蓝的转肩引拍和小橙随挥时的重心转移。',
+  back: '观察小橙胸前收拍的幅度和肘部位置，再看小蓝击球后向前送拍的距离。',
+  serve: '看右手收至肩侧，红面朝外，落拍时翻腕，用黑面摩擦球。',
+  hook: '左肩朝向对手，抛球时向后提肘，俯身用正手黑面勾扫。左侧无遮挡，右侧头部遮挡。',
   backserve: '反手发球：参考训练开球关节轨迹，再按反手发球触点调整。',
   axe: '砍式发球：参考训练开球重心与脚步，拍路根据砍式发球生成。',
 }
-const serveKinds = {serve:0,backserve:1,hook:2,axe:3}
-const serveMode = ()=>Object.hasOwn(serveKinds,mode)
-const startMs = ()=>serveMode() ? -1450 : -300
-const endMs = ()=>serveMode() ? 750 : 500
+const serveKinds = { serve: 0, backserve: 1, hook: 2, axe: 3 }
+const serveMode = () => Object.hasOwn(serveKinds, mode)
+const startMs = () => (serveMode() ? -1450 : -300)
+const endMs = () => (serveMode() ? 750 : 500)
 function resize() {
   const w = canvas.clientWidth,
     h = canvas.clientHeight
@@ -65,7 +109,7 @@ function draw() {
   const angleRad = (angle * Math.PI) / 180
   const w = canvas.clientWidth / 2,
     h = canvas.clientHeight
-  for (const { side, scene, update, ball } of players) {
+  for (const { side, scene, update, ball, trace } of players) {
     const hit = {
       x: side * (serve ? styles[kind].offset : hand === 1 ? 0.43 : -0.17),
       y: serve ? 1.135 : 1.04,
@@ -73,8 +117,7 @@ function draw() {
       hand,
       kind: serve ? kind : null,
       hidden: mode === 'hook' && side < 0,
-      headGap: .25,
-      previewAge: age,
+      headGap: 0.25,
       top: serve ? -95 : 72,
       side: serve ? -41 : 0,
       label: serve ? styles[kind].name : hand === 1 ? '正手弧圈' : '反手快拨',
@@ -99,17 +142,11 @@ function draw() {
       vz: toss ? 0 : side * (age < 0 ? 4 : -6),
     }
     const flight = Math.min(age, 0.14)
-    let progress = 0
-    if(toss) {
-      const clip = serveRecording(kind,side)
-      const frame = clip.contact + age*clip.fps
-      const rising = frame < clip.apex
-      const duration = rising ? clip.apex-clip.toss : clip.contact-clip.apex
-      const phase = clamp((frame-clip.apex)/duration,-1,1)
-      progress = 1-phase*phase
-      hit.phase = frame < clip.toss ? 'ready' : 'toss'
-      b.y = hit.y + progress*.62
-      b.vy = -phase*1.24*clip.fps/duration
+    const demo = toss ? demoServe(age) : null
+    if (toss) {
+      hit.phase = demo.phase
+      b.y = demo.y
+      b.vy = demo.vy
     } else b.y += b.vy * flight + 4.905 * flight ** 2
     b.z += b.vz * age
     ball.position.set(b.x, b.y, b.z)
@@ -122,9 +159,9 @@ function draw() {
       1 + age,
       false,
       toss,
-      progress,
+      demo?.progress ?? 0,
       kind,
-      0,
+      demo?.charge ?? 0,
       hit,
       !serve && age < 0 ? { ...hit, age } : null,
       null,
@@ -135,15 +172,16 @@ function draw() {
     renderer.setScissor(x, 0, w, h)
     camera.position.set(side * 3 * Math.sin(angleRad), 1.4, side * (2 + 3 * Math.cos(angleRad)))
     camera.lookAt(0, 0.85, 2 * side)
+    trace(guides)
     renderer.render(scene, camera)
   }
+  const active = ms < (serve ? -demoFlight * 1000 : -112) ? 0 : ms < -7 ? 1 : ms <= 7 ? 2 : ms < 215 ? 3 : 4
+  stages.forEach((btn, i) => {
+    if (btn.getAttribute('aria-pressed') !== String(i === active))
+      btn.setAttribute('aria-pressed', String(i === active))
+  })
   $('time').value = ms
-  $('phase').value =
-    (ms < 0 ? '引拍' : ms < 8 ? '触球' : ms < 215 ? '随挥' : '还原') +
-    '　' +
-    (ms > 0 ? '+' : '') +
-    Math.round(ms) +
-    ' ms'
+  $('phase').value = stages[active].textContent + '　' + (ms > 0 ? '+' : '') + Math.round(ms) + ' ms'
 }
 function play(on) {
   running = on
@@ -178,10 +216,13 @@ for (const button of $('strokes').children)
   button.onclick = () => {
     mode = button.dataset.mode
     const labels = document.querySelectorAll('.labels b')
-    labels[0].textContent = mode === 'hook' ? '王楚钦骨架 · 无遮挡' : '原片蓝衣 · 默认我方'
-    labels[1].textContent = mode === 'hook' ? '王楚钦骨架 · 头部遮挡' : '原片黑衣 · 默认电脑'
+    labels[0].textContent = mode === 'hook' ? '小蓝 · 勾手无遮挡' : '小蓝 · 蓝方'
+    labels[1].textContent = mode === 'hook' ? '小橙 · 勾手遮挡' : '小橙 · 橙方'
     $('time').min = startMs()
     $('time').max = endMs()
+    stages[0].textContent = serveMode() ? '蓄力引拍' : '引拍'
+    stages[1].textContent = serveMode() ? '抛球' : '发力'
+    $('time').parentElement.style.setProperty('--impact', (-100 * startMs()) / (endMs() - startMs()) + '%')
     ms = startMs()
     for (const other of $('strokes').children) other.setAttribute('aria-pressed', String(other === button))
     $('focus').textContent = focus[mode]

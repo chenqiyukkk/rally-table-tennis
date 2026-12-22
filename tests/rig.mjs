@@ -29,13 +29,44 @@ try {
   assert.ok(report.footError < 0.0001)
   assert.ok(report.maxArmLength < 0.59)
   assert.ok(report.readyError < 0.01)
+  const draws = await page.evaluate(() => window.verifyDraw())
+  assert.equal(draws.length, 36)
+  for (const d of draws) {
+    assert.ok(d.drift < 0.001 && d.release < 0.001 && d.wristError < 0.0001, JSON.stringify(d))
+    assert.ok(d.turn < 0.3 && d.jump < 0.08 && d.contact < 0.0001, JSON.stringify(d))
+    if (d.kind === 2) {
+      assert.ok(d.sideOn > 0.92 && d.stagger > 0.68 && d.palmReach > 0.15, JSON.stringify(d))
+      if (d.top === 0) assert.ok(d.facing > 0.45 && d.leading > 0, JSON.stringify(d))
+    }
+    if (d.charge === 1) {
+      assert.ok(d.red > 0.5 && d.pinch > 0.4)
+      if (d.kind === 0) assert.ok(d.displacement > 0.25 && d.tip > 0.7)
+      else assert.ok(d.displacement > 0.38 && d.tip < -0.6)
+    }
+  }
+  console.log('Charge, release and rubber orientation checked:', draws.length)
   if (process.env.CAPTURE) await page.screenshot({ path: 'assets/stroke-preview.jpg', quality: 94 })
   const serves = await page.evaluate(() => window.verifyServes())
   console.log('Serve combinations checked:', serves.length)
-  assert.equal(serves.length, 32)
+  assert.equal(serves.length, 56)
   if (process.env.CAPTURE)
     await page.screenshot({ path: 'assets/serve-preview.jpg', fullPage: true, quality: 92 })
+  const peak = (name) => Math.max(...serves.map((r) => r[name])).toFixed(1)
+  console.log(
+    'Maximum mm per 10 ms (free elbow / wrist / knee / hip)',
+    ...['freeElbow', 'freeWrist', 'knee', 'hipJump'].map(peak),
+  )
   for (const r of serves) {
+    if (r.kind === 2 && r.hand === 1) {
+      assert.ok(r.drop > 0.07 && r.trail > 0.14, JSON.stringify(r))
+      assert.ok(r.elbowHeight > 0.015 && r.coil < -0.1 && r.arc > 0.12, JSON.stringify(r))
+      assert.ok(r.lean > 33 && r.lean < 59, JSON.stringify(r))
+      assert.ok(r.inward > 0.15 && r.forward > 0.34 && r.headToWrist > 0.22, JSON.stringify(r))
+    }
+    assert.ok(r.freeElbow < 55 && r.freeWrist < 42 && r.knee < 56 && r.hipJump < 35, JSON.stringify(r))
+    if (r.kind === 2)
+      assert.ok(r.hidden ? r.front > 0.12 && r.headGap < 0.05 : r.headGap > 0.15, JSON.stringify(r))
+    if (r.kind === 0 || r.kind === 2) assert.ok(r.transfer > 0.042, JSON.stringify(r))
     if (r.kind === 0) assert.ok(r.sideways > 0.99 && r.returned > 0.9, JSON.stringify(r))
     assert.ok(r.contact < 0.0001)
     assert.ok(r.bend < 90 && r.jump < 90 && r.length < 580, JSON.stringify(r))

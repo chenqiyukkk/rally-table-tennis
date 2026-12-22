@@ -1,4 +1,5 @@
-import { rallyPath } from './strokes.js'
+import { applyCycle } from './cycles.js'
+import { rallyPath, shortAndDefensivePath } from './strokes.js'
 import { technique } from './game.js'
 import * as T from 'three'
 import clips from '../assets/strokes.json' with { type: 'json' }
@@ -15,8 +16,13 @@ export function prepareStroke(game) {
   const s = game.receiver
   const cpu = s === -1
   const player = cpu ? game.ai : game.human
-  const input = cpu ? game.plan : game.held || game.queue
-  if (cpu && (!input || game.elapsed < input.delay)) return null
+  // Online snapshots expose the opponent's selected grip and loading,
+  // but do not contain the solo AI plan. Use only that visible windup.
+  const remote = cpu && game.online
+  const input = remote
+    ? (player.wind > .04 ? {hand:player.grip,power:player.wind} : null)
+    : cpu ? game.plan : game.held || game.queue
+  if (cpu && !remote && (!input || game.elapsed < input.delay)) return null
   const short = game.samples.at(-1).z * s < 1.45
   const depth = short ? 0.67 : cpu ? 0.49 : game.held ? 0.375 : 0.585
   const contact =
@@ -30,16 +36,19 @@ export function prepareStroke(game) {
   // hand stays back, never advancing the stroke to its contact frame.
   const hand = input?.hand ?? (lateral > 0.1 ? 1 : -1)
   if (!input && player.swing && game.time - player.swing.time < 0.31) return null
-  const power = cpu ? 0.63 : (input?.power ?? game.power)
-  const label = technique(
+  const motion = cpu ? game.plan?.motion : game.motion
+  const power = cpu && !remote ? .55 : clamp((input?.power ?? game.power ?? 0) + (motion?.speed ?? 0)*.38,0,1)
+  let label = technique(
     player.z * s,
     contact.z * s < 1.24,
     hand,
     power,
     contact.y > 1.39,
     contact.top,
-    cpu ? 0 : game.motion?.up,
+    motion?.up,
   )
+  if (hand===1 && /弧圈|拉下旋/.test(label) && motion?.speed>.22)
+    label = motion.up>.62 && motion.up>Math.abs(motion.across) ? '高调弧圈' : '前冲弧圈'
   return {
     ...contact,
     label,
@@ -191,15 +200,20 @@ export function strokePose(p, side, time, incoming, track = side) {
   // Wall drills are not serve, push, chop or smash captures. Use the
   // recorded weight shift but leave those specialist racket paths authored.
   const special = /拧拉|摆短|削球|劈长|搓球|扣杀|挑打|放高球|挡球/.test(hit.label ?? '')
-  pose.armWeight = pose.weight * (special ? 0.12 : incoming && Math.abs(hit.z) < 1.24 ? 0.25 : 1)
-  pose.weight *= special ? 0.4 : 1
   const dx = (hit.x - (hit.originX ?? p.x)) * side
-  rallyPath(pose, hit, age, dx, depth)
-  if (!special || hit.label?.includes('拧')) applyPractice(pose, track, hit, age)
+  if (special) {
+    shortAndDefensivePath(pose,hit,age,dx,depth,track)
+    if (hit.label.includes('拧')) applyPractice(pose,track,hit,age)
+  } else {
+    pose.armWeight = pose.weight
+    rallyPath(pose,hit,age,dx,depth)
+    applyPractice(pose,track,hit,age)
+    applyCycle(pose,track,hit,age)
+  }
   if (incoming) {
     const feasible = 1 - smooth(Math.abs(dx - (hit.hand === 1 ? 0.4 : -0.15)), 0.43, 0.62)
-    pose.armWeight *= feasible * (hit.tracking ? 0.27 : 1)
-    pose.weight *= feasible * (hit.tracking ? 0.44 : 1)
+    pose.armWeight *= feasible * (hit.tracking ? 0.41 : 1)
+    pose.weight *= feasible * (hit.tracking ? 0.61 : 1)
   }
   // Sink into low balls, step into short ones and let the shoulder follow
   // the wrist. Fade the correction as the racket comes back up.
@@ -217,6 +231,25 @@ export function strokePose(p, side, time, incoming, track = side) {
     const load = smooth(-age, 0, 0.11)
     const outside = pose.shift.x + 0.445 + (hit.power ?? 0.45) * 0.08
     pose.target.x += Math.max(0, outside - pose.target.x) * load
+  }
+  if (!special && age > 0) {
+    // Register the finish to the player, not the impact point. A wide
+    // contact must not pull the finished racket out beyond the shoulder.
+    const fore = hit.hand === 1
+    const loop = /弧圈|拉|扑正手|爆冲/.test(hit.label ?? '')
+    const finish = smooth(age,0,fore ? .127 : .112) *
+      (1-smooth(age,fore ? .184 : .14,fore ? .323 : .294))
+    const centre = track>0 ? .086 : -.105
+    const end = fore
+      ? new T.Vector3(centre + .32*pose.shift.x, (track>0?1.46:1.36)-(loop?0:.136), -.574)
+      : new T.Vector3(track>0 ? .174 : .235,track>0?1.138:1.25,track>0?-.681:-.579)
+    const reach = smooth(Math.abs(dx-(fore?.42:-.17)),.06,.325)
+    pose.target.lerp(end,finish*(.56+.36*reach))
+    if (fore) {
+      pose.shoulders += finish*(track>0?.24:.09)
+      pose.hips += finish*.08
+      pose.elbow.lerp(new T.Vector3(.49,-.36,-.86),finish*.79).normalize()
+    }
   }
   return pose
 }

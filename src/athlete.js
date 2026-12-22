@@ -1,5 +1,8 @@
+import { createFootwork } from './footwork.js'
+import { portrait } from './portrait.js'
+import { anatomy, spine } from './anatomy.js'
 import { strokePose, practiceFrame, stanceWidth } from './capture.js'
-import { jersey } from './jersey.js'
+import { serviceBeat, serviceDraw, serveEyes, hookTransfer, hookRacket } from './service-motion.js'
 import { attachAthlete } from './rocket.js'
 import * as T from 'three'
 import { bladeCenter, wristOffset, shakehand, trainer, openPalm } from './details.js'
@@ -10,7 +13,7 @@ import { mesh, material, shadow, PI } from './arena.js'
 import { clamp, mix, R } from './physics.js'
 
 const v = (...args) => new T.Vector3(...args)
-const contactRadius = R + .007 // Ball radius plus blade and rubber half-thickness
+const contactRadius = R + 0.007 // Ball radius plus blade and rubber half-thickness
 const smooth = T.MathUtils.smoothstep
 const up = v(0, 1, 0)
 const sphere = new T.SphereGeometry(1, 24, 16)
@@ -54,64 +57,33 @@ export function makeAthlete(scene, cpu) {
   const root = group(scene),
     body = group(root),
     head = group(body, 0, 0.685, -0.036)
-  const dark = material(0x141f35),
+  const dark = material(0x151929),
     white = material(0xf6fbff)
-  const base = material(cpu ? 0x149dff : 0xfa3938)
-  const accent = material(cpu ? 0x61e9ff : 0xff984e)
-  const glove = material(0xe1ebfa)
-  const ink = material(0x0a1220)
-  const node = (m, r) => oval(root, m, 0, 0, 0, r, r, r)
-  const dress = jersey(root, base, accent)
-  const neck = rod(root, dark, 0.037)
-  const pelvis = oval(root, dark, 0, 0, 0, 0.172, 0.113, 0.122)
-  // The small, plain head leaves the shoulders and racket readable.
-  const edge = new T.MeshBasicMaterial({ side: T.BackSide, color: 0x0a101c })
-  oval(head, edge, 0, 0, 0, 0.111, 0.138, 0.119)
-  oval(head, white, 0, 0, 0, 0.103, 0.13, 0.111)
-  for (const s of [-1, 1]) oval(head, ink, s * 0.037, -0.012, -0.103, 0.007, 0.017, 0.006)
+  const base = material(0x078cb0),
+    accent = material(0x8beff8)
+  const skin = material(0xecf6ff)
+  const dress = spine(root, base, accent, dark)
+  const neck = rod(root, dark, 0.027, 0, 0.95, 1.1)
+  const pelvis = oval(root, dark, 0, 0, 0, 0.188, 0.122, 0.135)
+  const faces = [portrait(true), portrait(false)]
+  head.add(...faces)
+  head.name = 'HeadCentre'
+  let lastTrack
   const bat = group(root)
   bat.name = 'Racket'
-  shakehand(bat, glove, dark)
+  const pinch = shakehand(bat, skin)
   const limbs = [-1, 1].map((s) => {
     const shoe = group(root)
-    trainer(shoe, base, dark, white, s)
+    trainer(shoe, material(0x1a4163), dark, white, s)
     const shade = shadow(root, 0.39, 0.58, 0.71)
-    const thigh = rod(root, dark, 0.028),
-      calf = rod(root, dark, 0.026)
-    const shorts = rod(root, dark, 0.099, -0.08, 0.435, 1.07)
-    const hem = rod(root, base, 0.108, 0.393, 0.42)
-    const knee = node(dark, 0.029),
-      sock = rod(root, white, 0.029, 0.8, 1)
-    const shoulder = node(base, 0.063),
-      upper = rod(root, dark, 0.023)
-    const sleeve = rod(root, base, 0.066, 0, 0.32, 0.89)
-    const elbow = node(dark, 0.024),
-      forearm = rod(root, dark, 0.022)
-    const cuff = rod(root, accent, 0.026, 0.76, 0.91)
     const hand = group(root)
     if (s < 0) {
-      openPalm(group(hand), glove)
-      openPalm(group(hand), glove, true)
+      openPalm(group(hand), skin)
+      openPalm(group(hand), skin, true)
     }
-    function drawLeg(hip, k) {
-      shorts(hip, k)
-      hem(hip, k)
-      knee.position.copy(k)
-
-      thigh(hip, k)
-      calf(k, shoe.position)
-      sock(k, shoe.position)
-    }
-    function drawArm(a, e, h) {
-      shoulder.position.copy(a)
-      elbow.position.copy(e)
-      sleeve(a, e)
-      upper(a, e)
-      forearm(e, h)
-      cuff(e, h)
-    }
-    return { s, shoe, shade, hand, shoulder, forearm, cuff, drawLeg, drawArm }
+    return { s, shoe, shade, hand, ...anatomy(root, s, shoe, skin, base, accent, dark, white) }
   })
+  const stride = createFootwork()
   const chest = v()
   shadow(root, 1.35, 1.12, 0.39)
   const lastOrientation = new T.Quaternion()
@@ -133,8 +105,9 @@ export function makeAthlete(scene, cpu) {
     root.rotation.y = cpu ? PI : 0
     const speed = Math.min(1, Math.hypot(p.vx, p.vz) / 2.2),
       phase = p.phase
-    const crossing = p.cross && !cpu ? Math.sin(PI * (p.crossPhase % 1)) ** 2 : 0
-    const bob = Math.sin(t * 3) * 0.006 + speed * 0.026 * Math.sin(phase * 2)
+
+    const bob =
+      Math.sin(t * 3 + (track < 0 ? 1.5 : 0)) * 0.006 + speed * (0.018 * Math.sin(phase * 2) - 0.022)
     const swing = p.swing,
       age = swing ? t - swing.time : 2,
       fh = swing?.hand ?? 1
@@ -155,24 +128,27 @@ export function makeAthlete(scene, cpu) {
     const push = label === '上步拧拉' ? reach + 0.48 * follow : 0
     const pivoting = label === '侧身抢拉' ? reach : 0
     const smash = label === '扣杀'
-    const wind = serving ? clamp((p.wind || 0) + charge * 0.62, 0, 1) : p.wind || 0
+    const wind = serving ? clamp(charge * 0.62 + (p.wind || 0) * smooth(toss, 0, 0.48), 0, 1) : p.wind || 0
     const serve = serving
       ? servicePose(kind, plan, wind, ball, toss, null, 0)
       : service
         ? servicePose(swing.kind, null, 0, ball, 0, swing, age)
         : null
     const capture = serving
-      ? capturedServe(kind,plan,wind,ball,toss,null,0,track)
-      : service ? capturedServe(swing.kind,null,wind,ball,0,swing,age,track) : null
+      ? capturedServe(kind, plan, wind, ball, toss, null, 0, track)
+      : service
+        ? capturedServe(swing.kind, null, wind, ball, 0, swing, age, track)
+        : null
     // A recorded preparation frame can contain a folded wrist partly
     // inside the torso after retargeting. Register the static ball hold
     // first, then blend into the filmed toss and swing as the ball rises.
-    const hookPrep = serving && kind===2
-      ? plan?.phase==='ready' ? 1 : ball.vy>=0 ? 1-T.MathUtils.smoothstep(toss,0,.42) : 0
-      : 0
+    const hookPrep =
+      serving && kind === 2 ? (plan?.phase === 'ready' ? 1 : ball.vy >= 0 ? 1 - smooth(toss, 0, 0.78) : 0) : 0
     const guided = capture?.guided
     const hookStroke = guided && (serving ? kind : swing.kind) === 2
     const strikeTime = capture?.strikeTime
+    const stanceId = serving ? kind : swing?.kind
+    const beat = capture ? serviceBeat(capture, serving, ball, toss, stanceId, track < 0, wind) : null
     const stand = capture?.recovery ?? serve?.stand ?? 0
     const distance = (p.z - ball.z) * side
     const approaching = ball.vz * side > 0 && distance > 0 && !serving
@@ -185,6 +161,19 @@ export function makeAthlete(scene, cpu) {
       0.34 * pivoting -
       0.26 * extension
     const compact = track < 0
+    const draw =
+      serving && guided && serve.hand === 1 ? serviceDraw(stanceId, compact, charge, beat, strikeTime) : null
+    const loose = guided && serve?.hand === 1 ? (hookStroke ? 0.48 : 1) : 0
+    pinch(loose ? loose * (1 - smooth(strikeTime, -0.067, 0.198)) * (0.78 + 0.22 * (draw?.load ?? 1)) : 0)
+    if (track !== lastTrack) {
+      faces[0].visible = !compact
+      faces[1].visible = compact
+      base.color.setHex(compact ? 0xff6238 : 0x099df8)
+      accent.color.setHex(compact ? 0xffca63 : 0x97fbff)
+      pelvis.scale.set(compact ? 0.066 : 0.058, 0.057, 0.055)
+      for (const limb of limbs) limb.setBuild(compact)
+      lastTrack = track
+    }
     const bend = (!serve ? wind * 0.06 : 0) + (service ? 0 : reach * (swing?.short ? 0.32 : 0.11))
     body.position.set(
       -turn * 0.054 + 0.138 * extension + 0.012 * p.vx,
@@ -204,6 +193,7 @@ export function makeAthlete(scene, cpu) {
     )
     const pose = serving ? null : strokePose(p, side, t, incoming, track)
     let hipYaw = body.rotation.y * 0.6
+    let lumbarYaw
     const elbowPole = v(0.59, -1, 0.42).normalize()
     if (serve && !capture) {
       // Align the filmed opening beat with the user's variable toss. Keep
@@ -233,78 +223,149 @@ export function makeAthlete(scene, cpu) {
     if (capture) {
       const stance = serving ? kind : swing.kind
       const style = serving ? plan : swing
-      const hand = serving ? serve?.hand ?? 1 : swing.hand
+      const hand = serving ? (serve?.hand ?? 1) : swing.hand
       const impact = v(styles[stance].offset, serving ? 1.135 : swing.y, -0.46)
-      const measured = stance === 2 || stance === 0 ? 1 : stance === 3 ? .52 : .82
+      const measured = stance === 2 || stance === 0 ? 1 : stance === 3 ? 0.52 : 0.82
       const blend = capture.recovery * measured
-      captureArm = (stance === 3 || (stance === 1) !== (hand === -1)) ? blend*.24 : blend
+      captureArm = stance === 3 || (stance === 1) !== (hand === -1) ? blend * 0.24 : blend
       // Register the recorded wrist to the simulated contact, preserving
       // the displacement of all joints around that frame.
-      const trackRacket = hand===1 && (stance===2 || stance===0)
-      if(trackRacket) {
+      const trackRacket = hand === 1 && (stance === 2 || stance === 0)
+      if (trackRacket && hookStroke) {
+        capturedOrientation = hookRacket(strikeTime, style?.top ?? 0, style?.side ?? 0)
+      } else if (trackRacket) {
         // Fingers alone can flip through the palm in the side camera.
         // Keep the recorded variation inside a forearm-aligned swing plane.
-        const axis = hookStroke ? v(-.76,.15,-.65) : v(.68,.03,-.74)
-        const pull = 1-smooth(strikeTime,-.18,0)
-        axis.lerp(hookStroke ? v(.06,-.42,-.91) : v(.78,.37,-.50),pull)
-        if(capture.axis) axis.lerp(capture.axis,.19).normalize()
-        if(hookStroke) axis.y -= .11*capture.nearContact
-        capturedOrientation=measuredRacket(axis,style?.top??0,style?.side??0)
+        const axis = v(0.68, 0.03, -0.74)
+        const pull = 1 - smooth(strikeTime, -0.18, 0)
+        axis.lerp(v(0.78, 0.37, -0.5), pull)
+        if (capture.axis) axis.lerp(capture.axis, 0.19).normalize()
+        capturedOrientation = measuredRacket(axis, style?.top ?? 0, style?.side ?? 0)
       }
       if (!guided) {
-        const q = racket(hand,faceAngle(style?.top ?? 0),hand*.82,hand<0?.26:.015)
-        captureShift.copy(impact).sub(v(0,bladeCenter,-hand*contactRadius).applyQuaternion(q))
-          .add(wristOffset.clone().applyQuaternion(q)).sub(capture.contactWrist)
-        captureShift.clamp(v(-.18,-.045,-.22),v(.18,.025,.22))
+        const q = racket(hand, faceAngle(style?.top ?? 0), hand * 0.82, hand < 0 ? 0.26 : 0.015)
+        captureShift
+          .copy(impact)
+          .sub(v(0, bladeCenter, -hand * contactRadius).applyQuaternion(q))
+          .add(wristOffset.clone().applyQuaternion(q))
+          .sub(capture.contactWrist)
+        captureShift.clamp(v(-0.18, -0.045, -0.22), v(0.18, 0.025, 0.22))
       }
       if (guided) {
         // Keep the base under the player. Monocular wrist depth is too
         // noisy to translate the pelvis or both planted shoes with it.
-        const release = hookStroke ? smooth(strikeTime,-.043,.16) : smooth(strikeTime,-.105,.145)
-        const yaw = hookStroke ? -.73+.92*release : -PI/2+1.46*release
-        const rawTurn = clamp(capture.shoulderYaw-yaw,-.32,.32)
-        capture.shoulderYaw = yaw+rawTurn*(hookStroke?.55:.45*release)
-        capture.hipYaw = mix(hookStroke?-.61:-PI/2, -.06, smooth(strikeTime,-.125,.175))
-        capture.lean = clamp(capture.lean,hookStroke?-.79:-.68,hookStroke?-.38:-.35)
-        capture.roll = clamp(capture.roll,-.14,.14)
-        capture.hip.x = clamp(capture.hip.x,-.085,.095)+.035-.075*release
-        capture.hip.z = clamp(capture.hip.z,-.055,.07)
-        capture.hip.y = clamp(capture.hip.y,.655,.79)-.025*capture.nearContact
-        capture.rightPole.lerp(v(.72,-.68,.34),.48).normalize()
-        if(hookStroke) capture.rightPole.lerp(hand<0 ? v(1,-.48,0) : v(.82,-.55,.16+.85*(1-smooth(strikeTime,-.13,-.025))),1-smooth(Math.abs(strikeTime),.12,.26)).normalize()
+        const release = hookStroke ? smooth(strikeTime, -0.049, 0.165) : smooth(strikeTime, -0.105, 0.145)
+        const cover = hookStroke && style?.hidden ? 1 - smooth(Math.abs(strikeTime), 0.029, 0.302) : 0
+        // Profile on the palm hold. Show the back on the toss, unwind
+        // the belt first and bring the hitting shoulder through last.
+        const unwind = smooth(strikeTime, hand > 0 ? -0.244 : -0.32, hand > 0 ? 0.024 : -0.066)
+        const coil = smooth(beat.progress, 0.04, 0.82)
+        const windupYaw = -PI / 2 - (hand > 0 ? 0.905 : 0.27) * coil
+        const throughYaw =
+          hand > 0
+            ? -1.14 * (1 - release) - 0.07 * cover
+            : -0.89 - 0.2 * cover + (style?.hidden ? 0.4 : 0.91) * release
+        const yaw = hookStroke ? mix(windupYaw, throughYaw, unwind) : -PI / 2 + 1.46 * release
+        const rawTurn = clamp(capture.shoulderYaw - yaw, -0.32, 0.32)
+        capture.shoulderYaw = yaw + rawTurn * (hookStroke ? 0.27 * release : 0.45 * release)
+        if (hookStroke) {
+          // Turn through the waist while the pelvis stays aligned
+          // with the planted shoes until the rear foot comes around.
+          const lead = mix(-PI / 2, -0.62, smooth(strikeTime, -0.35, -0.1))
+          lumbarYaw = mix(hipYaw, lead + 0.56 * smooth(strikeTime, -0.125, 0.175), blend)
+        }
+        capture.hipYaw = hookStroke
+          ? mix(-PI / 2, -0.06, smooth(strikeTime, -0.015, 0.259))
+          : mix(-PI / 2, -0.06, smooth(strikeTime, -0.125, 0.175))
+        capture.lean = clamp(capture.lean, hookStroke ? -0.79 : -0.68, hookStroke ? -0.38 : -0.35)
+        capture.roll = clamp(capture.roll, -0.14, 0.14)
+        if (!hookStroke) {
+          // A side-on torso also needs lateral flexion towards the end
+          // line. Pure local pitch sends the head towards the sideline.
+          capture.roll = mix(compact ? 0.06 : 0.095, capture.roll, release)
+          capture.lean = mix(compact ? -0.405 : -0.43, capture.lean, release)
+        }
+        capture.hip.x = clamp(capture.hip.x, -0.085, 0.095) + 0.035 - 0.075 * release
+        capture.hip.z = clamp(capture.hip.z, -0.055, 0.07)
+        capture.hip.y = clamp(capture.hip.y, 0.655, 0.79) - 0.025 * capture.nearContact
+        capture.rightPole.lerp(v(0.72, -0.68, 0.34), 0.48).normalize()
+        if (hookStroke)
+          capture.rightPole
+            .lerp(
+              hand < 0
+                ? v(1, -0.48, 0)
+                : v(-0.16, -0.77, 1.2).lerp(v(0.63, -1.05, 0.04), smooth(strikeTime, -0.012, 0.13)),
+              1 - smooth(Math.abs(strikeTime), 0.142, 0.26),
+            )
+            .normalize()
       }
       const hip = capture.hip.clone().add(captureShift)
-      if (stance===1 && hand===1) {
-        // Bring the playing shoulder forward without sliding both feet.
-        const reachWeight = serving ? capture.nearContact : 1-smooth(age,.045,.235)
-        hip.x -= .18*reachWeight
-        hip.z -= .14*reachWeight
+      if (stance === 3) {
+        // The chop template is a moving practice opener. Subtract the
+        // walk into position while retaining the measured turn and dip.
+        const carry = smooth(Math.abs(strikeTime), 0.13, 0.247)
+        hip.x = mix(hip.x, clamp(hip.x, -0.076, 0.076), carry)
+        hip.z = mix(hip.z, clamp(hip.z, -0.052, 0.076), carry)
+        capture.hipYaw = mix(capture.hipYaw, -0.56, 0.43 * carry)
       }
-      const conceal = stance===2 && style?.headGap != null
-      if(conceal && !style.hidden) {
+      if (stance === 1 && hand === 1) {
+        // Bring the playing shoulder forward without sliding both feet.
+        const reachWeight = serving ? capture.nearContact : 1 - smooth(age, 0.045, 0.235)
+        hip.x -= 0.18 * reachWeight
+        hip.z -= 0.14 * reachWeight
+      }
+      const conceal = stance === 2 && style?.headGap != null
+      if (conceal && !style.hidden) {
         // Preserve the filmed crouch; the final visibility constraint is
         // resolved using the actual collar and neck after skeleton solving.
-        hip.z += capture.nearContact*.045
+        hip.z += capture.nearContact * 0.045
       }
-      hip.y = clamp(hip.y, .49, stance === 0 ? .80 : .89)
-      body.position.lerp(hip,blend)
-      body.rotation.x = mix(body.rotation.x, stance === 0 ? clamp(capture.lean, -.82, -.20) : capture.lean, blend)
-      body.rotation.y = mix(body.rotation.y,capture.shoulderYaw,blend)
-      body.rotation.z = mix(body.rotation.z,capture.roll,blend)
-      hipYaw = mix(hipYaw,capture.hipYaw,blend)
-      elbowPole.lerp(capture.rightPole,hookStroke ? mix(captureArm,blend,1-smooth(Math.abs(strikeTime),.125,.21)) : captureArm).normalize()
+      hip.y = clamp(hip.y, 0.49, stance === 0 ? 0.8 : 0.89)
+      body.position.lerp(hip, blend)
+      body.rotation.x = mix(
+        body.rotation.x,
+        stance === 0 ? clamp(capture.lean, -0.82, -0.2) : capture.lean,
+        blend,
+      )
+      body.rotation.y = mix(body.rotation.y, capture.shoulderYaw, blend)
+      body.rotation.z = mix(body.rotation.z, capture.roll, blend)
+      hipYaw = mix(hipYaw, capture.hipYaw, blend)
+      elbowPole
+        .lerp(
+          capture.rightPole,
+          hookStroke ? mix(captureArm, blend, 1 - smooth(Math.abs(strikeTime), 0.125, 0.21)) : captureArm,
+        )
+        .normalize()
     }
     if (hookPrep) {
-      body.position.lerp(v(-.07,.74-.035*wind,.09),hookPrep)
-      body.rotation.x = mix(body.rotation.x,-.36-.10*wind,hookPrep)
-      body.rotation.y = mix(body.rotation.y,-.68-.09*wind,hookPrep)
-      body.rotation.z = mix(body.rotation.z,-.045,hookPrep)
-      hipYaw = mix(hipYaw,-.48,hookPrep)
-      elbowPole.lerp(v(.78,-.62,.25).normalize(),hookPrep).normalize()
-      const readyRacket = measuredRacket(v(.36,.35,-.86).normalize(),plan?.top??0,plan?.side??0)
-      capturedOrientation = capturedOrientation
-        ? capturedOrientation.slerp(readyRacket,hookPrep)
-        : readyRacket
+      body.position.lerp(v(-0.07, 0.74 - 0.035 * wind, 0.09), hookPrep)
+      body.rotation.x = mix(body.rotation.x, -0.774 + 0.156 * wind, hookPrep)
+      body.rotation.z = mix(body.rotation.z, -0.045, hookPrep)
+      elbowPole.lerp(v(0.78, -0.62, 0.25).normalize(), hookPrep).normalize()
+    }
+    if (draw) {
+      const load = draw.load * draw.weight
+      body.position.z += (hookStroke ? 0.035 : 0.041) * load * (1 - beat.lift)
+      elbowPole.lerp(draw.pole, draw.weight).normalize()
+      capturedOrientation.slerp(draw.orientation, draw.weight)
+    }
+    if (beat) {
+      const { sink, lift, push, drive, relax } = beat
+      const influence = capture.recovery * (guided ? 1 : 0.54 * smooth(Math.abs(strikeTime), 0.108, 0.281))
+      // The filmed pelvis controls the residual movement. Weight travels
+      // from the rear foot to the lead foot, then back to the centre.
+      const y = (compact ? 0.771 : 0.794) - sink - 0.069 * push * (1 - relax)
+      const y0 = hookStroke ? -0.029 : stanceId === 1 ? -0.052 : 0
+      body.position.y = mix(body.position.y, y + y0, influence * 0.78)
+      const z = stanceId === 0 ? 0.066 - 0.151 * drive : 0.028 - 0.092 * drive
+      body.position.z = mix(body.position.z, z, influence * (guided ? 0.65 : 0.46))
+      body.position.x += influence * (stanceId === 0 ? 0.014 : 0.043) * (1 - 2 * drive) * (1 - relax)
+      body.rotation.x += influence * (0.06 * lift - 0.089 * drive)
+      if (hookStroke && serve?.hand === 1) hookTransfer(body, beat, strikeTime, compact)
+      if (!guided) {
+        body.rotation.x = mix(body.rotation.x, stanceId === 1 ? -0.57 : -0.495, influence * 0.53)
+        body.rotation.z = mix(body.rotation.z, clamp(body.rotation.z, -0.19, 0.19), influence)
+      }
     }
     if (pose) {
       body.position.addScaledVector(pose.shift, pose.weight)
@@ -317,46 +378,72 @@ export function makeAthlete(scene, cpu) {
     if (fall) {
       body.position.y -= 0.37 * fall
       body.position.x -= 0.16 * fall
-      body.rotation.z += 0.70 * fall
+      body.rotation.z += 0.7 * fall
       body.rotation.x -= 0.32 * fall
+    }
+    // Leave room to accelerate the racket in front of the chest on a
+    // close ball. The contact location stays in the physics frame.
+    const activeStroke = incoming ?? swing
+    const backhand = activeStroke?.hand < 0
+    if (pose && activeStroke) {
+      const depth = ((activeStroke.originZ ?? p.z) - activeStroke.z) * side
+      const offset = (activeStroke.x - (activeStroke.originX ?? p.x)) * side
+      const centred = 1 - smooth(Math.abs(offset - (backhand ? -0.15 : 0.4)), 0.13, 0.36)
+      const room =
+        clamp((backhand ? 0.64 : 0.595) - depth, 0, 0.215) * pose.weight * centred * (pose.knees ? 1 : 0.22)
+      body.position.z += room * 0.75
+      if (backhand) {
+        elbowPole.lerp(v(0.74, -0.27, -0.86), pose.armWeight).normalize()
+      } else {
+        body.position.x -= room * 0.25
+      }
+    }
+    // Remain active over the forefeet while reading the opponent.
+    // Independent timing prevents mirror-synchronised idle animation.
+    const wait = serving
+      ? 0
+      : (1 - speed) * (1 - clamp(wind * 4, 0, 1)) * (1 - (pose?.weight ?? 0)) * smooth(age, 0.35, 0.66)
+    if (wait) {
+      const beat = t * (compact ? 11.8 : 9.9) + (compact ? 1.7 : 0)
+      body.position.y -= wait * (compact ? 0.022 : 0.016) * (0.5 + 0.5 * Math.cos(beat))
+      body.position.x += wait * 0.016 * Math.sin(0.5 * beat)
     }
     const neutral = serving ? 0 : T.MathUtils.smoothstep(age, 0.08, 0.33) * (1 - clamp(wind * 3, 0, 1))
     const gaze = clamp(Math.atan2(ball.y - 1.43, Math.max(0.53, distance)) * 0.62, -0.37, 0.49)
-    const tracking = clamp((p.x - ball.x) * side * 0.54 - body.rotation.y, -1.1, 1.1)
-    const profile = serve?.profile ? stand : 0
-    head.rotation.set(
-      -body.rotation.x + gaze * 0.77 - profile * (1 - toss) * 0.15,
-      mix(tracking, 0.19 + toss * 0.37, profile),
-      -0.48 * body.rotation.z,
-      'YXZ',
-    )
+    const gazeTarget = Math.atan2((p.x - ball.x) * side, Math.max(0.58, distance))
+    const tracking = clamp(gazeTarget * 0.76 - body.rotation.y, -1.27, 1.27)
+    const profile = serve?.profile || hookStroke ? stand : 0
+    // Stabilise the gaze in court space. Counter-rotating local Euler
+    // angles caused the head to tilt sideways during a deep hip turn.
+    const neckYaw =
+      body.rotation.y + mix(tracking, hookStroke ? 0.85 + 0.78 * toss : 0.75 + 0.22 * toss, profile)
+    const neckPitch = gaze * 0.73 - profile * (1 - toss) * 0.18 - 0.065
+    head.quaternion
+      .copy(body.quaternion)
+      .invert()
+      .multiply(
+        new T.Quaternion().setFromEuler(new T.Euler(neckPitch, neckYaw, 0.24 * body.rotation.z, 'YXZ')),
+      )
     for (const o of standard) o.visible = !first
     pelvis.position.copy(body.position)
-    pelvis.position.y -= 0.045
+    pelvis.position.y -= 0.005
     pelvis.rotation.y = hipYaw
+    const feet = stride(
+      p,
+      side,
+      t,
+      track,
+      stanceWidth(track) / 2 + (compact ? 0.042 : 0.032),
+      (compact ? 0.046 : 0.093) - 0.17 * shortStep,
+      serving || (service && age < 0.34),
+    )
     for (const l of limbs) {
-      const s = l.s,
-        cycle = Math.sin(phase) * s * speed,
-        lift = Math.max(0, Math.cos(phase) * s) * speed
-      const lateral = clamp(p.vx * side, -1, 1),
-        forward = clamp(p.vz * side, -1, 1)
-      const ax =
-        s * (stanceWidth(track) / 2 - 0.402 * crossing) +
-        cycle * (p.cross ? 0.12 : 0.138) * lateral * (1 - crossing) +
-        extension * (s === 1 ? 0.225 : -0.087)
-      const ankle = v(
-        ax,
-        0.108 +
-          0.112 * lift * (1 - crossing) +
-          0.125 * crossing * (s * lateral < 0 ? 1 : 0) +
-          (s < 0 ? 0.089 * extension : 0),
-        s * ((serving ? [0.178, -0.084, 0.08, 0.14][kind] : compact ? 0.064 : 0.121) - 0.235 * shortStep) +
-          cycle * (0.206 * forward + 0.105 * Math.abs(lateral)) * (1 - crossing) +
-          0.17 * s * lateral * crossing -
-          0.114 * s * push +
-          0.11 * pivoting * s,
-      )
-      if (serve) {
+      const s = l.s
+      const ankle = feet[s > 0 ? 1 : 0].local
+      ankle.x += extension * (s === 1 ? 0.225 : -0.087)
+      ankle.z += s * (0.11 * pivoting - 0.114 * push)
+      if (s < 0) ankle.y += 0.089 * extension
+      if (serve && !guided) {
         const plant = 1 - T.MathUtils.smoothstep(age - (s > 0 ? 0.043 : 0), 0, 0.241)
         const w = serving ? 1 : plant
         ankle.x = mix(ankle.x, s * serve.width * Math.cos(serve.stance), w)
@@ -367,39 +454,84 @@ export function makeAthlete(scene, cpu) {
         // Left shoe leads, rear foot steps out first after contact.
         // The filmed hook continues into a turn away from the table.
         // Stop following those feet once the player starts recovering.
-        const step = smooth(strikeTime-(s<0?.063:0),.048,.28)
-        const width = hookStroke ? .30 : .035
-        const foot = v(s*width,.108,s*(hookStroke?.195:.283))
-        ankle.lerp(foot,1-step)
-        ankle.y += .049*Math.sin(PI*step)
-        const turn = (hookStroke?-.52:-1.21)*(1-step)
-        l.kneePole = v(.38*s,0,-1).applyAxisAngle(up,turn)
+        const step =
+          hookStroke && s > 0
+            ? smooth(strikeTime, (serving ? plan : swing)?.hidden ? -0.128 : -0.012, 0.29)
+            : smooth(strikeTime - (s < 0 ? 0.063 : 0), 0.048, 0.28)
+        const foot = v(s * 0.032, 0.108, s * 0.335)
+        if (hookStroke) {
+          // Diagonal base: left foot towards the centre of the table,
+          // right foot back towards the corner. Step around the planted
+          // shoe in an arc rather than sliding straight through it.
+          foot.x = s < 0 ? 0.025 : compact ? -0.406 : -0.386
+          foot.z = s < 0 ? -0.302 : compact ? 0.212 : 0.193
+          if (s < 0) foot.x += 0.034 * smooth(strikeTime, -0.24, -0.056)
+          else foot.z += 0.106 * Math.sin(Math.PI * step)
+        }
+        ankle.lerp(foot, 1 - step)
+        ankle.y += (hookStroke && s > 0 ? 0.103 : 0.049) * Math.sin(PI * step)
+        if (hookStroke && serve?.hand === 1) {
+          // Unweight the lead foot on the descent, plant it first and
+          // unload the trailing heel as the shoulder comes through.
+          const plant = smooth(strikeTime, -0.19, -0.02)
+          ankle.y +=
+            s < 0
+              ? 0.031 * smooth(beat.progress, 0.78, 1.33) * (1 - plant)
+              : 0.076 * smooth(strikeTime, -0.085, 0.085) * (1 - step)
+        }
+        const turn = (hookStroke ? -1.69 : -1.21) * (1 - step)
+        l.kneePole = v(0.38 * s, 0, -1).applyAxisAngle(up, turn)
       } else if (capture) {
-        const foot = capture.legs[s===1?1:0].foot.clone().add(v(captureShift.x, 0, captureShift.z))
-        foot.y = Math.max(.108,foot.y)
-        ankle.lerp(foot,capture.recovery)
-        l.kneePole = capture.legs[s===1?1:0].pole.clone()
+        const angle = stanceId === 1 ? 0.16 : -0.52
+        const w = 1 - smooth(strikeTime - (s < 0 ? 0.04 : 0), 0.04, 0.254)
+        ankle.lerp(v(s * 0.334 * Math.cos(angle), 0.108, -s * 0.334 * Math.sin(angle)), w)
+        l.kneePole = v(0.4 * s, 0, -1).applyAxisAngle(up, angle * w)
       } else l.kneePole = null
-      if(hookPrep) {
-        ankle.lerp(v(s*.32,.108,s===1?.17:-.14),hookPrep)
-        const pole=v(s*.24,0,-1).normalize()
-        l.kneePole=(l.kneePole??pole).clone().lerp(pole,hookPrep)
+      if (pose?.knees && !capture) {
+        const load = pose.weight
+        l.kneePole = v(0.38 * s, 0, -1).lerp(pose.knees[s === 1 ? 1 : 0], load * 0.74)
       }
       const footTurn = (serve?.stance ?? 0) * stand
       const hip = v(0.105 * s, 0.015, 0)
         .applyAxisAngle(up, hipYaw)
         .add(body.position)
-      const k = joint(hip, ankle, 0.455, 0.439, l.kneePole?.clone() ?? v(0.31 * s, 0, -1).applyAxisAngle(up, footTurn))
+      const k = joint(
+        hip,
+        ankle,
+        0.455,
+        0.439,
+        l.kneePole?.clone() ?? v(0.31 * s, 0, -1).applyAxisAngle(up, footTurn),
+      )
       l.shoe.position.copy(ankle)
       l.shoe.rotation.y = -s * 0.27 + footTurn
-      if(guided) l.shoe.rotation.y = -s*.27+(hookStroke?-.52:-1.21)*(1-smooth(strikeTime,.06,.3))
-      else if(capture) l.shoe.rotation.y = mix(l.shoe.rotation.y,capture.legs[s===1?1:0].yaw,capture.recovery*.82)
+      if (guided)
+        l.shoe.rotation.y = -s * 0.27 + (hookStroke ? -1.69 : -1.21) * (1 - smooth(strikeTime, 0.06, 0.3))
+      else if (capture)
+        l.shoe.rotation.y =
+          -s * 0.27 + (stanceId === 1 ? 0.16 : -0.52) * (1 - smooth(strikeTime, 0.04, 0.254))
 
+      // Pivot on the ball of the foot as the weight transfers. Keep
+      // the supporting foot still during a planted drive.
+      const drive = (pose?.drive ?? 0) * (pose?.weight ?? 0)
+      l.shoe.rotation.y += (s > 0 ? 0.34 : 0.09) * drive * (backhand ? 0.3 : 1)
+      l.shoe.rotation.x = -0.13 * smooth(ankle.y, 0.108, 0.193)
+      l.shade.material.opacity = mix(0.77, 0.21, smooth(ankle.y, 0.108, 0.207))
       l.shade.position.set(ankle.x, 0.004, ankle.z)
       if (!rig && !first) l.drawLeg(hip, k)
       const a = v(s * 0.195, 0.438, 0)
         .applyEuler(body.rotation)
         .add(body.position)
+      if (first) {
+        // For the eye camera the shoulder must sit under and slightly
+        // behind the eye. Otherwise the near plane cuts both arms in half
+        // as the head turns along the end line. The wrist stays in court space.
+        const eyes = serveEyes(stanceId)
+        const origin = beat ? 1 - smooth(strikeTime, 0, eyes.duration) : 0
+        a.set(0.194 * s, 0, 0.055).applyAxisAngle(up, -eyes.yaw * origin)
+        a.x += origin * eyes.x
+        a.z += mix(0.059, eyes.z, origin)
+        a.y = mix(1.245, body.position.y + 0.35, origin)
+      }
       let h =
         s === 1
           ? v(0.286 + 0.145 * wind, 1.04 - 0.13 * wind, -0.472 + 0.294 * wind)
@@ -410,27 +542,21 @@ export function makeAthlete(scene, cpu) {
             )
       if (s < 0) l.pole = v(-0.58, -1, 0.36)
       if (serve && s < 0) h.lerp(serve.free, serve.weight)
-      if (capture && s < 0) {
-        const free = capture.free.clone().add(captureShift)
-        if(guided) {
-          // Withdraw the tossing hand clear of the forward swing.
-          const clear = smooth(capture.elapsed,hookStroke?-.40:-.21,.015)
-          const guide = v(styles[hookStroke?2:0].offset,1.27,-.46)
-            .lerp(v(hookStroke?-.34:.01,1.04,-.43),clear)
-          free.sub(guide).clampLength(0,.24).multiplyScalar(.52).add(guide)
+      if (beat && s < 0) {
+        const palm = beat.palm.clone()
+        // Permit a small residual from the measured free wrist, with
+        // zero drift while the ball is resting on the open palm.
+        const delta = capture.free.clone().sub(palm).clampLength(0, 0.055)
+        palm.addScaledVector(delta, 0.43 * beat.clear)
+        const elbow = v(stanceId === 0 ? -0.45 : -0.87, -1.22, stanceId === 0 ? -0.72 : 0.04)
+        elbow.lerp(v(-0.63, -1.13, 0.08), beat.clear)
+        if (hookStroke && (serving ? plan : swing)?.hidden) {
+          const reach = 1 - smooth(Math.abs(strikeTime), 0.073, 0.285)
+          palm.z -= 0.167 * reach
+          palm.x += 0.14 * reach
         }
-        h.lerp(free,capture.recovery)
-        // The ball starts in the open palm, then follows independent physics.
-        if(serving && (ball.vy>=0 && toss<.22)) {
-          const release = 1-T.MathUtils.smoothstep(toss,0,.22)
-          h.lerp(v((ball.x-p.x)*side,ball.y-.041,(ball.z-p.z)*side),release)
-        }
-        l.pole.lerp(capture.leftPole,capture.recovery).normalize()
-      }
-      if(hookPrep && s<0) {
-        const palm = v((ball.x-p.x)*side,ball.y-.041,(ball.z-p.z)*side)
-        h.lerp(palm,hookPrep)
-        l.pole.lerp(v(-.76,-.58,-.32).normalize(),hookPrep).normalize()
+        h.lerp(palm, capture.recovery)
+        l.pole.lerp(elbow.normalize(), capture.recovery).normalize()
       }
       if (!serving && s === 1 && p.grip === -1)
         h = v(-0.11 - 0.055 * wind, 1.09 - wind * 0.13, -0.49 + 0.186 * wind)
@@ -442,6 +568,7 @@ export function makeAthlete(scene, cpu) {
           const blend = pose.weight * pose.balanceWeight
           h.lerp(pose.balance.clone().add(body.position), blend)
           l.pole.addScaledVector(pose.freePole, blend)
+          if (backhand) h.x = mix(h.x, Math.min(-0.32, h.x), blend)
         }
       }
       if (first && s === 1 && !serve) h.z -= 0.055
@@ -464,11 +591,14 @@ export function makeAthlete(scene, cpu) {
           bat.quaternion.slerp(new T.Quaternion().setFromEuler(new T.Euler(-0.23, 1.32, -0.92)), neutral)
         }
         if (serve) bat.quaternion.slerp(serve.orientation, serve.weight)
-        if (serve && (serving ? kind : swing.kind)===1 && hand>0) {
+        if (serve && (serving ? kind : swing.kind) === 1 && hand > 0) {
           const style = serving ? plan : swing
-          bat.quaternion.slerp(racket(1,faceAngle(style?.top??0),1.92,.02),serve.approach*serve.weight)
+          bat.quaternion.slerp(
+            racket(1, faceAngle(style?.top ?? 0), 1.92, 0.02),
+            serve.approach * serve.weight,
+          )
         }
-        if (capturedOrientation) bat.quaternion.slerp(capturedOrientation,capture.recovery)
+        if (capturedOrientation) bat.quaternion.slerp(capturedOrientation, capture.recovery)
         if (pose) bat.quaternion.slerp(pose.orientation, pose.armWeight)
         // The vibration lives in the handle, leaving aim and camera steady.
         const kick =
@@ -493,7 +623,7 @@ export function makeAthlete(scene, cpu) {
           bat.rotateOnWorldAxis(v(1, 0, 0), -y * 0.22)
         }
         const blend =
-          meeting > .94 || p !== lastPlayer || previousView !== first || age < 0.046
+          meeting > 0.94 || p !== lastPlayer || previousView !== first || age < 0.046
             ? 1
             : 1 -
               Math.exp(-(34 + 150 * (serve?.approach ?? 0) + 85 * anticipation) * Math.max(0, t - lastTime))
@@ -535,35 +665,64 @@ export function makeAthlete(scene, cpu) {
         }
         if (serve) h.lerp(serve.centre.clone().sub(off), serve.weight)
         if (capture) {
-          const wrist = capture.wrist.clone().add(captureShift).sub(wristOffset.clone().applyQuaternion(bat.quaternion))
-          if(guided && serve && hand>0) {
+          const wrist = capture.wrist
+            .clone()
+            .add(captureShift)
+            .sub(wristOffset.clone().applyQuaternion(bat.quaternion))
+          if (guided && serve && hand > 0) {
             // Register a single continuous arc to the actual contact.
             // In the mirrored hook, the elbow stays out while the hand
             // sweeps from the right hip across the front of the body.
-            const pull = 1-smooth(strikeTime,-.19,.012)
-            const finish = smooth(strikeTime,-.012,hookStroke?.17:.14)
-            const guide = v(styles[hookStroke?2:0].offset,serving?1.135:swing.y,-.46)
-            guide.addScaledVector(hookStroke?v(.37,-.12,.29):v(.12,.11,.52),pull)
-            guide.addScaledVector(hookStroke?v(-.39,.08,-.12):v(-.24,-.035,-.14),finish)
+            const pull = 1 - smooth(strikeTime, hookStroke ? -0.219 : -0.19, 0.012)
+            const finish = smooth(strikeTime, -0.012, hookStroke ? 0.17 : 0.14)
+            const guide = v(styles[hookStroke ? 2 : 0].offset, serving ? 1.135 : swing.y, -0.46)
+            guide.addScaledVector(hookStroke ? v(0.244, -0.17, 0.191) : v(0.12, 0.11, 0.52), pull)
+            guide.addScaledVector(hookStroke ? v(0.225, 0.146, -0.22) : v(-0.24, -0.035, -0.14), finish)
             guide.sub(off)
-            wrist.sub(guide).clampLength(0,.21).multiplyScalar(hookStroke?.48:.64).add(guide)
+            wrist
+              .sub(guide)
+              .clampLength(0, 0.21)
+              .multiplyScalar(hookStroke ? 0.16 : compact ? 0.36 : 0.64)
+              .add(guide)
           }
-          h.lerp(wrist,captureArm)
+          h.lerp(wrist, captureArm)
           if (serve) {
             const point = serve.centre.clone()
-            if(guided && hand>0) {
-              point.set(styles[hookStroke?2:0].offset,serving?1.135:swing.y,-.46)
-              point.x += (hookStroke?-2.10:-1.65)*strikeTime
-              point.z -= (hookStroke?.72:1.3)*strikeTime
-              point.y += clamp((serving?plan:swing)?.top/160 || 0,-1,1)*strikeTime
+            if (guided && hand > 0) {
+              point.set(styles[hookStroke ? 2 : 0].offset, serving ? 1.135 : swing.y, -0.46)
+              point.x += (hookStroke ? 0.48 : -1.65) * strikeTime
+              point.z -= (hookStroke ? 2.2 : 1.3) * strikeTime
+              point.y += clamp((serving ? plan : swing)?.top / 160 || 0, -1, 1) * strikeTime
             }
-            h.lerp(point.sub(off).sub(v(0,0,-hand*contactRadius).applyQuaternion(bat.quaternion)),capture.nearContact*serve.weight)
+            h.lerp(
+              point.sub(off).sub(v(0, 0, -hand * contactRadius).applyQuaternion(bat.quaternion)),
+              capture.nearContact * serve.weight,
+            )
           }
         }
-        if(hookPrep) {
-          const readyWrist=v(.50+.045*wind,.97+.025*wind,.035+.105*wind)
-            .sub(wristOffset.clone().applyQuaternion(bat.quaternion))
-          h.lerp(readyWrist,hookPrep)
+        if (hookStroke && hand < 0) {
+          // Keep a backhand load in front of the chest even if the
+          // player swaps grips late during the concealed shoulder turn.
+          const prepare = smooth(strikeTime, -0.34, -0.156) * (1 - smooth(strikeTime, -0.12, 0))
+          h.z -= 0.134 * prepare
+          h.y -= 0.054 * prepare
+        }
+        if (draw && draw.weight > 0) {
+          const anchor = wristOffset.clone().applyQuaternion(bat.quaternion)
+          // Keep a little of the recorded movement at the apex. It must
+          // never displace the set position or the moment of contact.
+          const residual = capture.wrist.clone().sub(draw.wrist).clampLength(0, 0.024)
+          draw.wrist.addScaledVector(residual, beat.lift)
+          h.lerp(draw.wrist.sub(anchor), draw.weight)
+        } else if (serving && !guided && capture) {
+          const load = charge * (1 - smooth(beat.progress, 0, 0.95))
+          h.addScaledVector(kind === 1 ? v(-0.062, 0.054, 0.086) : v(0.045, 0.104, 0.053), load)
+        }
+        if (hookStroke && !serving && hand > 0) {
+          // Wrap the forearm up after the brush before returning to guard.
+          const sweep = smooth(age, 0.054, 0.156) * (1 - smooth(age, 0.156, 0.276))
+          h.y += 0.042 * sweep
+          h.z -= 0.107 * smooth(age, 0, 0.086) * (1 - smooth(age, 0.109, 0.264))
         }
         if (pose) h.lerp(pose.target.clone().sub(off), pose.armWeight)
         h.z += 0.024 * kick
@@ -580,33 +739,72 @@ export function makeAthlete(scene, cpu) {
         if (!serve && (pose || (swing && !service))) {
           const hit = incoming ?? swing
           const time = incoming ? incoming.age : age
-          const seat = hit && !hit.tracking ? 1-smooth(Math.abs(time),0,.075) : 0
-          if (seat) h.addScaledVector(v(0,0,hit.hand).applyQuaternion(bat.quaternion),contactRadius*seat)
+          const seat = hit && !hit.tracking ? 1 - smooth(Math.abs(time), 0, 0.075) : 0
+          if (seat) h.addScaledVector(v(0, 0, hit.hand).applyQuaternion(bat.quaternion), contactRadius * seat)
+        }
+        if (!serve && pose?.knees && backhand) {
+          const phase = incoming ? incoming.age : age
+          const clear = smooth(Math.abs(phase), 0.008, 0.074) * pose.weight
+          h.z -= Math.max(0, h.z - body.position.z + 0.395) * clear
+        }
+        if (pose && !serve) {
+          // Limit the free swing before the elbow straightens. During the
+          // impact window the collision point remains the hard constraint.
+          const relativeTime = incoming ? incoming.age : age
+          const free = smooth(Math.abs(relativeTime), 0.014, 0.07)
+          const gripOffset = wristOffset.clone().applyQuaternion(bat.quaternion)
+          const arm = h.clone().add(gripOffset).sub(a)
+          if (arm.lengthSq() > 0.592 ** 2) {
+            h.lerp(arm.setLength(0.592).add(a).sub(gripOffset), free)
+          }
         }
         h.copy(lastGrip.lerp(h, blend))
         bat.position.copy(h)
         h.add(wristOffset.clone().applyQuaternion(bat.quaternion))
       }
-      if (s < 0)
-        h.add(v(0, 0, 0.04).applyEuler(new T.Euler(0, serving ? (kind === 1 ? 0.32 : -0.94) : -0.32, 0)))
-      const measuredPole = capture ? (s===1?elbowPole:l.pole).clone() : v(s*.59,-1,.42)
-      const e = first && !capture ? v(0.3 * s, 0.885, 0.07) : joint(a, h, 0.303, 0.274, measuredPole)
-      if (first) l.forearm.mesh.visible = l.cuff.mesh.visible = s > 0 || serving
+      if (s < 0) {
+        const k = capture?.recovery ?? 0
+        const open = beat?.open ?? 0
+        l.hand.rotation.set(
+          0.14 * (1 - open),
+          mix(-0.32, beat?.rotY ?? -0.32, k),
+          mix(-1.58, beat?.rotZ ?? -1.58, k),
+          'YXZ',
+        )
+        h.add(v(0, 0, 0.04).applyQuaternion(l.hand.quaternion))
+      }
+      // Bias the elbow towards the extension of the handle, without
+      // twisting the blade normal or changing the simulated contact.
+      if (s === 1 && capture) {
+        const shaft = v(0, bladeCenter, 0).sub(wristOffset).applyQuaternion(bat.quaternion).normalize()
+        elbowPole.addScaledVector(shaft, -0.39 * capture.recovery).normalize()
+      }
+      // Retract the playing shoulder while the elbow leads. Reserve space
+      // for the forearm to pass between the shoulder and the rubber.
+      l.retraction =
+        s === 1 && hookStroke && serve?.hand === 1
+          ? smooth(strikeTime, -0.285, -0.081) * (1 - smooth(strikeTime, 0.06, 0.205))
+          : 0
+      const measuredPole = (s === 1 ? elbowPole : l.pole).clone()
+      if (s < 0 && first) {
+        const axis = h.clone().sub(a).normalize()
+        measuredPole
+          .setZ(0)
+          .normalize()
+          .applyQuaternion(new T.Quaternion().setFromUnitVectors(v(0, 0, -1), axis))
+      }
+      const e = joint(a, h, 0.303, 0.274, measuredPole)
+      if (first) l.showArm(s > 0 || !!beat)
       if (!rig || first) l.drawArm(a, e, h)
       l.hand.position.copy(h)
       if (s < 0) {
-        l.hand.children[0].visible = serving
-        l.hand.children[1].visible = !serving
-        l.hand.rotation.set(
-          serving ? 0 : 0.14,
-          serving ? (kind === 1 ? 0.32 : -0.94) : -0.32,
-          serving ? 0 : -1.58,
-        )
+        l.hand.children[0].visible = (beat?.open ?? 0) > 0.4
+        l.hand.children[1].visible = !l.hand.children[0].visible
         l.hand.position.sub(v(0, 0, 0.04).applyEuler(l.hand.rotation))
       }
-      if (first && s < 0) l.hand.visible = serving
+      if (first && s < 0) l.hand.visible = !!beat
     }
-    rig?.(body, head, limbs, hipYaw, elbowPole, first)
+    rig?.(body, head, limbs, hipYaw, elbowPole, first, lumbarYaw)
     if (!first) {
       const left = limbs[0].shoulder.position,
         right = limbs[1].shoulder.position
@@ -615,47 +813,58 @@ export function makeAthlete(scene, cpu) {
       // The receiver's line of sight is along the player's -Z axis.
       const meta = serving ? plan : swing
       const hook = capture && (serving ? kind : swing.kind) === 2
-      const defaultNeck = v(0,compact?.186:.206,-.04).applyQuaternion(body.quaternion)
-      const neckOffset = capture ? defaultNeck.clone().lerp(
-        capture.neck.clone().multiplyScalar(defaultNeck.length()),capture.recovery*(1-hookPrep)
-      ).setLength(defaultNeck.length()) : defaultNeck
-      if (rig && hook && meta?.headGap != null && Math.abs(strikeTime)<.22) {
-        const collar = left.clone().lerp(right,.5)
+      const defaultNeck = v(0, compact ? 0.186 : 0.206, -0.04).applyQuaternion(body.quaternion)
+      const neckOffset = capture
+        ? defaultNeck
+            .clone()
+            .lerp(
+              capture.neck.clone().multiplyScalar(defaultNeck.length()),
+              capture.recovery * (1 - hookPrep),
+            )
+            .setLength(defaultNeck.length())
+        : defaultNeck
+      if (pose?.neck) {
+        const length = neckOffset.length()
+        neckOffset.lerp(pose.neck.clone().multiplyScalar(length), pose.weight * 0.44).setLength(length)
+      }
+      if (rig && hook && meta?.headGap != null && Math.abs(strikeTime) < 0.303) {
+        const cover = 1 - smooth(Math.abs(strikeTime), 0.019, 0.303)
+        const collar = left.clone().lerp(right, 0.5)
+        const contact = v(styles[2].offset, serving ? 1.135 : swing.y, -0.46)
+        // Keep the ball outside the skull in both cases. On a hidden
+        // contact the head must be in FRONT of the ball along -Z.
+        const length = mix(neckOffset.length(), 0.211, cover)
+        // At the widest visible toss let the neck point more down the
+        // table. Moving the entire shoulder line left would take the
+        // wrist past its bend limit on a heavy underspin serve.
+        const neckX = meta.hidden ? 0.44 : 0.44 - 0.31 * smooth(meta.headGap, 0.25, 0.33)
+        neckOffset
+          .lerp(v(neckX, 0.115, -0.9).normalize().multiplyScalar(length), cover * 0.9)
+          .setLength(length)
         const actual = collar.clone().add(neckOffset)
-        const contact = v(styles[2].offset,serving ? 1.135 : swing.y,-.46)
-        let correction
-        if(meta.hidden) {
-          // The front of the head covers the ball, leaving the shoulder
-          // behind the wrist so the elbow cannot collapse or invert.
-          correction = contact.clone().sub(actual)
-          correction.z = contact.z+.19-collar.z
-        } else {
-          // Leave a visual gap and keep the torso on the player's side of
-          // the ball so the open forehand contact is visible to the receiver.
-          correction = v(Math.max(0,contact.x+Math.max(.14,meta.headGap)-actual.x),0,
-            Math.max(0,contact.z+.13-collar.z))
-        }
-        body.position.addScaledVector(correction.clampLength(0,.25),1-smooth(Math.abs(strikeTime),.025,.22))
-        body.position.y = Math.max(.52,body.position.y)
+        const correction = meta.hidden
+          ? contact
+              .clone()
+              .add(v(0, 0.029, -0.16))
+              .sub(actual)
+          : v(
+              contact.x - Math.max(0.19, meta.headGap) - actual.x,
+              0,
+              Math.max(0, contact.z + 0.08 - collar.z),
+            )
+        body.position.addScaledVector(correction.clampLength(0, 0.37), cover)
+        body.position.y = Math.max(0.52, body.position.y)
         pelvis.position.copy(body.position)
-        pelvis.position.y -= .045
-        rig(body,head,limbs,hipYaw,elbowPole,first)
+        pelvis.position.y -= 0.005
+        rig(body, head, limbs, hipYaw, elbowPole, first, lumbarYaw)
       }
       dress(body, hipYaw, left, right, track)
       // Anchor the neck at the actual collar, including shoulder protraction.
       chest.lerpVectors(left, right, 0.5)
-      if(pose) neckOffset.x+=(pose.headOffset??0)*(pose.weight??0)*.54
+      if (pose) neckOffset.x += (pose.headOffset ?? 0) * (pose.weight ?? 0) * 0.3
       const headCentre = neckOffset.add(chest)
-      neck(chest,headCentre)
+      neck(chest, headCentre)
       head.position.copy(headCentre).sub(body.position).applyQuaternion(body.quaternion.clone().invert())
-    }
-    // First-person serving uses the same filmed torso and neck, while
-    // keeping a forward-facing camera rather than inheriting rapid head yaw.
-    if(capture && first) {
-      const collar = v(0,.438,0).applyQuaternion(body.quaternion).add(body.position)
-      const direction = capture.neck.clone().lerp(v(0,1,-.16).normalize(),hookPrep).normalize()
-      const eyes = collar.addScaledVector(direction,.19).add(v(0,0,-.045))
-      return {eyes:eyes.applyQuaternion(root.quaternion).add(root.position), blend:capture.recovery}
     }
   }
 }

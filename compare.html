@@ -118,11 +118,11 @@
         width: 5px;
         height: 13px;
         margin-right: 8px;
-        background: #ff5047;
+        background: #41d6f1;
         border-radius: 2px;
       }
       .labels b + b:before {
-        background: #3dbaff;
+        background: #ffac61;
       }
       .scrub {
         margin: 18px 0;
@@ -142,7 +142,7 @@
       .track:after {
         content: '';
         position: absolute;
-        left: calc(37.5% + 2px);
+        left: var(--impact,37.5%);
         bottom: 100%;
         height: 8px;
         border-left: 2px solid white;
@@ -181,6 +181,17 @@
           gap: 8px;
         }
       }
+      .beats{display:flex;gap:4px;margin:14px 0 0}
+      .beats button{border-radius:3px;flex:1;border:0;border-bottom:3px solid #32516d;background:#172c44;color:#bbcfe4;font-size:14px;font-weight:700}
+      .beats button[aria-pressed=true]{border-bottom-color:#d6ff4a;color:#d6ff4a;background:#263e4d}
+      .beats button:hover{background:#30517c}
+      .beats #markers{flex:1.25;margin-left:10px;color:#ffe083}
+      #stage{border-radius:5px}main{margin-top:2.5vh}
+      #focus{border-left:3px solid #b8eb45;padding-left:14px}
+      #court{height:clamp(295px,49vh,650px)}
+      nav{margin-top:12px}h1{font-style:italic}
+      .scrub{margin:13px 0}
+      @media(max-width:600px){.beats button{padding:8px 2px;font-size:11px}.beats #markers{margin:0}}
     </style>
   </head>
   <body>
@@ -208,7 +219,12 @@
       </nav>
       <div id="stage">
         <canvas id="court" aria-label="两套球员动作同步播放，可左右拖动旋转"></canvas>
-        <div class="labels"><b>原片蓝衣 · 默认我方</b><b>原片黑衣 · 默认电脑</b></div>
+        <div class="labels"><b>小蓝 · 蓝方</b><b>小橙 · 橙方</b></div>
+      </div>
+      <div class="beats" aria-label="定位动作阶段">
+        <button data-step="0">引拍</button><button data-step="1">发力</button>
+        <button data-step="2">触球</button><button data-step="3">随挥</button><button data-step="4">还原</button>
+        <button id="markers" aria-pressed="false" title="显示髋部投影与支撑脚之间的位置">髋部投影</button>
       </div>
       <div class="scrub">
         <button id="play">暂停</button>
@@ -240,6 +256,6 @@
       </footer>
       <p id="focus"></p>
     </main>
-    <script src="rally.js?v=motion9"></script>
+    <script src="rally.js?v=motion13"></script>
   </body>
 </html>

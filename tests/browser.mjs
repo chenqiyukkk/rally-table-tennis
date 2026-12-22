@@ -12,6 +12,13 @@ try {
   page.on('pageerror', (e) => errors.push(e))
   await page.addInitScript(() => {
     const callbacks = []
+    const start = AudioBufferSourceNode.prototype.start
+    window.contacts = []
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      const samples = this.buffer.getChannelData(0)
+      window.contacts.push(samples.some((s) => Math.abs(s) > 0.1) ? this.buffer : null)
+      return start.apply(this, args)
+    }
     window.requestAnimationFrame = (cb) => callbacks.push(cb)
     window.step = (n) => {
       window.now ??= performance.now() + 200
@@ -55,6 +62,10 @@ try {
     }
   }
   await page.locator('#homeSolo').click()
+  await page.locator('[data-athlete-id="fan"]').click()
+  assert.equal(await page.locator('#myAthlete').textContent(), '小橙')
+  await page.locator('[data-athlete-id="ma"]').click()
+  assert.equal(await page.locator('#myAthlete').textContent(), '小蓝')
   await page.locator('#soloPractice').click()
   await step(1)
   const until = async (fn, n = 45) => {
@@ -98,6 +109,7 @@ try {
   await checkLock(true)
   await step(9)
   assert.ok(parseInt(await text('percent')) > 50)
+  assert.match(await text('stage'), /引拍/)
   await page.keyboard.up('Space')
   await step(9)
   await capture('high')
@@ -122,6 +134,7 @@ try {
   await capture('settings')
   await page.locator('#swapMotion').check()
   assert.ok(await page.locator('#swapMotion').isChecked())
+  assert.equal(await text('myAthlete'), '小橙')
   await page.locator('#restart').click()
   await key('q')
   await key('v')
@@ -141,6 +154,8 @@ try {
   await page.mouse.down()
   await until(() => shot(3))
   await page.mouse.up()
+  // Two distinct bounce samples and at least one bat sample must play.
+  assert.ok(await page.evaluate(() => window.contacts.every(Boolean) && new Set(window.contacts).size >= 3))
   assert.match(await text('hint'), /km\/h/)
   await key('h')
   assert.ok(await page.locator('#guide dd').first().isVisible())
@@ -158,7 +173,10 @@ try {
   await step(4)
   assert.ok(await page.locator('#readServe').isVisible())
   assert.match(await text('spinSpeed'), /转/)
-  assert.ok(await page.locator('#closeup').isVisible())
+  // Local CPU serves use the full-screen receiving camera. The inset
+  // is reserved for online opponents, whose clock cannot be slowed.
+  assert.equal(await page.locator('#court canvas').getAttribute('data-view'), 'receive')
+  assert.ok(await page.locator('#closeup').isHidden())
   await capture('receive')
   await key('d')
   await key('d')
@@ -220,7 +238,13 @@ try {
   await page.locator('#hit').click()
   assert.match(await text('phase'), /触球/)
   await page.locator('#prev').click()
+  assert.match(await text('phase'), /发力/)
+  await page.locator('#markers').click()
+  assert.equal(await page.locator('#markers').getAttribute('aria-pressed'),'true')
+  await page.locator('[data-step="0"]').click()
   assert.match(await text('phase'), /引拍/)
+  await page.locator('#hit').click()
+  await page.locator('#prev').click()
   await page.locator('#next').click()
   await page.locator('#time').press('Home')
   for (let i = 0; i < 5; i++) await page.locator('#next').click()
@@ -237,6 +261,7 @@ try {
   assert.equal(await page.locator('#angle').inputValue(), 'custom')
   await page.locator('#speed').selectOption('.125')
   await page.locator('[data-mode="serve"]').click()
+  await page.locator('#hit').click()
   await page.locator('#play').click()
   await step(10)
   assert.match(await text('phase'), /随挥/)

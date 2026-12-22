@@ -109,11 +109,8 @@ export function servicePose(kind, plan, wind, ball, toss, swing, age) {
 // compact drive in front of the chest. A loop loads lower and finishes higher.
 export function rallyPath(pose, hit, age, dx, depth) {
   const { hand, power = 0.45, label = '' } = hit
-  const cut = /削球|搓球|劈长|摆短/.test(label)
   const drive = label === '正手攻球'
   const loop = /拉|弧圈|扑正手|倒地爆冲/.test(label) && !label.includes('拧')
-  const flick = label.includes('拧')
-  if (!cut && !loop && !drive && !flick && label !== '反手快拨') return
   const fore = hand === 1
   const load = 1 - clamp(1 + age / 0.157, 0, 1) ** 2
   const hip = smooth(age, -0.16, 0.054)
@@ -123,15 +120,7 @@ export function rallyPath(pose, hit, age, dx, depth) {
   const point = v(dx, hit.y, -depth)
   const base = point.clone().add(pose.path)
   let back, finish
-  if (cut) {
-    const long = label === '削球'
-    back = v(fore ? 0.46 : -0.16, hit.y + (long ? 0.34 : 0.135), -0.28)
-    finish = v(
-      dx - hand * 0.084,
-      Math.max(0.823, hit.y - (long ? 0.183 : 0.072)),
-      -Math.min(0.567, depth + 0.108),
-    )
-  } else if (fore) {
+  if (fore) {
     back = v(
       0.5 + power * 0.139,
       Math.max(0.68, hit.y - (loop ? 0.16 + 0.16 * power : 0.075)),
@@ -139,23 +128,16 @@ export function rallyPath(pose, hit, age, dx, depth) {
     )
     finish = v(loop ? -0.028 : 0.059, clamp(hit.y + (loop ? 0.427 : 0.268), loop ? 1.31 : 1.19, 1.59), -0.542)
   } else {
-    back = v(-0.1 - 0.096 * power, Math.max(0.755, hit.y - (flick ? 0.059 : 0.164)), -0.423 + 0.124 * power)
+    back = v(-0.1 - 0.096 * power, Math.max(0.755, hit.y - 0.164), -0.423 + 0.124 * power)
     finish = v(0.221, hit.y + (loop ? 0.34 : 0.196), -0.605)
   }
   const curve = age < 0 ? point.lerp(back, load) : point.lerp(finish, end)
   curve.z -= Math.sin(pi * end) * 0.078
-  pose.path.copy(curve.lerp(base, cut ? 0.03 : 0.19)).sub(v(dx, hit.y, -depth))
+  pose.path.copy(curve.lerp(base, 0.19)).sub(v(dx, hit.y, -depth))
   const recover = smooth(age, loop ? 0.181 : 0.146, loop ? 0.351 : 0.318)
   pose.path.lerp(ready.sub(v(dx, hit.y, -depth)), recover)
   pose.armWeight = pose.weight
-  if (cut) {
-    pose.shift.x += clamp(dx - (fore ? 0.38 : -0.13), -0.28, 0.28) * 0.26
-    pose.shift.z -= 0.083 * end
-    pose.shift.y -= 0.112 * end
-    pose.lean -= 0.19 * end
-    pose.shoulders = fore ? -0.21 + 0.35 * torso : 0.3 - 0.07 * torso
-  }
-  if (fore && !cut) {
+  if (fore) {
     const amplitude = loop ? 1.16 : 1
     pose.hips = mix(pose.hips, (-0.47 + 0.74 * hip) * amplitude, 0.84)
     pose.shoulders = mix(pose.shoulders, (-0.69 + 1.17 * torso) * amplitude, 0.86)
@@ -164,8 +146,69 @@ export function rallyPath(pose, hit, age, dx, depth) {
     pose.shift.z -= 0.032 * hip
     pose.elbow.lerp(v(0.235, -0.95, 0.245), 0.65)
   }
-  const opening = cut ? 0.81 : loop ? -0.315 : drive ? -0.184 : -0.105
+  const opening = loop ? -0.315 : drive ? -0.184 : -0.105
   const angle = hand * (0.28 + 0.41 * load + 0.54 * end)
-  const tip = (cut ? 0.12 : -0.25) * load + (cut ? -0.24 : loop ? 0.64 : 0.42) * end
-  pose.orientation.slerp(racket(hand, opening, angle, tip), cut ? 0.99 : 0.84)
+  const tip = -0.25 * load + (loop ? 0.64 : 0.42) * end
+  pose.orientation.slerp(racket(hand, opening, angle, tip), 0.84)
+}
+
+// Specialist strokes keep the filmed stance but have their own racket
+// path. The training video does not provide isolated samples of these.
+export function shortAndDefensivePath(pose, hit, age, dx, depth, track) {
+  const { hand, label, y } = hit
+  const fore = hand===1, compact = track<0
+  const chop = label==='削球'
+  const push = /摆短|劈长|搓球/.test(label)
+  const flick = /拧拉|挑打/.test(label)
+  const smash = label==='扣杀'
+  const lob = label==='放高球'
+  const block = label.includes('挡球')
+  const brush = label==='摆短' ? .055 : label==='劈长' ? .215 : .13
+  const rise = flick ? .24 : lob ? .4 : block ? .065 : 0
+  const point = v(dx,y,-depth)
+  const load = 1-clamp(1+age/(block?.096:chop?.195:.145),0,1)**2
+  const follow = 1-(1-clamp(age/(block?.103:chop?.204:.148),0,1))**2
+  const recover = smooth(age,block?.08:.155,block?.255:.343)
+  const end = follow*(1-recover)
+  const reach = smooth(depth,.46,.78)
+  const back = v(
+    fore ? .42 : -.15,
+    y+(chop?.34:push?.085:smash?.16:lob?-.24:flick?-.095:-.04),
+    -Math.max(fore?.19:.37,depth-(block?.095:push?.19:.35))
+  )
+  if (flick) back.x -= .08*hand
+  if (block) back.x = mix(back.x,dx,.69)
+  if (smash) {
+    // On the backhand the elbow stays in front and the wrist loads by
+    // the left shoulder, not behind the right side of the torso.
+    if (fore) back.set(.55,Math.min(1.73,y+.22),.04)
+    else back.set(-.235,Math.min(1.61,y+.128),-.345)
+  }
+  const finish = v(
+    clamp(dx + (flick?.29:smash?-.38:chop?-.15:-.045)*hand,-.46,.57),
+    chop ? Math.max(.634,y-.26) : y+(push?-.042:smash?-.38:rise),
+    -Math.min(.725,depth+(push?brush:chop?.19:block?.055:.155))
+  )
+  if(depth>.62) {
+    finish.y = Math.max(.851,finish.y)
+    back.y = Math.max(.855,back.y)
+  }
+  const center=age<0 ? point.clone().lerp(back,load) : point.clone().lerp(finish,follow)
+  center.lerp(v(compact?.095:.145,compact?.99:1.04,-.53),recover)
+  pose.path.copy(center.sub(point))
+  const pitch = chop?.73:push?.89:flick?-.22:lob?.58:smash?-.36:-.11
+  const tip = flick ? -.73*load+.59*end : (chop?.27:-.16)*load+(chop?-.38:.12)*end
+  const yaw = .29+(fore?.44:.27)*load+(flick?1.13:.41)*end
+  pose.orientation.copy(racket(hand,pitch+(flick?.45*load-.185*end:0),hand*yaw,tip))
+  const turn = (fore?-1:1)*(load-end)
+  pose.shoulders = turn*(smash?(fore?.86:.45):chop?.58:flick?.34:.18)-.075
+  pose.hips = pose.shoulders*.58
+  pose.roll = hand*(load-.45*end)*.09
+  pose.shift.x = clamp(dx-(fore?.38:-.14),-.35,.35)*.32 + (load-end)*hand*(smash?.12:.043)
+  pose.shift.y = -(chop?.105*end:smash?-.07:.036) - .058*reach
+  pose.shift.z = -.12*reach-.052*end
+  pose.lean = (compact?-.51:-.45) - .19*reach - .12*end + (smash?.19:0)
+  pose.elbow.copy(fore?v(.47,-.94,.21):v(.92,-.39,-.46)).normalize()
+  pose.free.clampLength(0,.13)
+  pose.armWeight = pose.weight
 }

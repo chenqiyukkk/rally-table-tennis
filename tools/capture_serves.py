@@ -81,7 +81,7 @@ def export(rows, first, last, contact, toss, apex, axis, mirror, turn=0):
 if __name__ == '__main__':
     parser=argparse.ArgumentParser()
     parser.add_argument('video', type=Path)
-    parser.add_argument('--practice', type=Path, help='original Ma Long / Fan Zhendong practice video')
+    parser.add_argument('--practice', type=Path, help='original two-player practice video')
     args=parser.parse_args()
     first,last,contact=835,900,878
     samples=capture(args.video,first,last,(1050,190,810,885))
