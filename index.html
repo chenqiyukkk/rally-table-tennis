@@ -8,7 +8,7 @@
       rel="icon"
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='15' fill='%230d262c'/%3E%3Ccircle cx='16' cy='16' r='13' fill='white'/%3E%3Cpath d='M5.61 23.81A13 13 0 0 0 26.39 8.19Z' fill='%23ffda36'/%3E%3C/svg%3E"
     />
-    <link rel="stylesheet" href="style.css?v=momentum1" />
+    <link rel="stylesheet" href="style.css?v=air1-roster6" />
   </head>
   <body>
     <main id="court" aria-label="乒乓球比赛场地"></main>
@@ -104,23 +104,32 @@
             <h2 id="characterName"></h2><b id="characterType"></b>
             <p id="characterStyle"></p>
             <p id="characterTrait"></p>
+            <p class="rating-hint">正反手影响落点和旋转<br>力量影响进攻球速</p>
           </div>
           <figure class="ratings">
-            <svg viewBox="0 0 200 154" role="img" id="attributeChart">
-              <g class="rating-grid">
-                <polygon points="100,24 40,129 160,129"/>
-                <polygon points="100,41.5 55,120.25 145,120.25"/>
-                <polygon points="100,59 70,111.5 130,111.5"/>
-                <polygon points="100,76.5 85,102.75 115,102.75"/>
-                <path d="M100 24V94L40 129M100 94L160 129"/>
+            <svg viewBox="0 0 248 194" role="img" id="attributeChart">
+              <g transform="translate(124 97)">
+                <g class="rating-grid">
+                  <polygon id="ratingRing" points="0,-70 60.62,-35 60.62,35 0,70 -60.62,35 -60.62,-35"/>
+                  <use href="#ratingRing" transform="scale(.75)" />
+                  <use href="#ratingRing" transform="scale(.5)" />
+                  <use href="#ratingRing" transform="scale(.25)" />
+                  <path d="M0 -70V70 M-60.62 -35L60.62 35 M-60.62 35L60.62 -35"/>
+                </g>
+                <polygon id="attributeShape"/>
+                <g id="ratingDots">
+                  <circle r="3.5"/><circle r="3.5"/><circle r="3.5"/>
+                  <circle r="3.5"/><circle r="3.5"/><circle r="3.5"/>
+                </g>
               </g>
-              <polygon id="attributeShape"/>
-              <g id="ratingDots"><circle r="3.5"/><circle r="3.5"/><circle r="3.5"/></g>
-              <text x="100" y="15">速度 <tspan id="ratingSpeed"></tspan></text>
-              <text x="40" y="148">体力 <tspan id="ratingStamina"></tspan></text>
-              <text x="160" y="148">士气 <tspan id="ratingMorale"></tspan></text>
+              <text x="124" y="16">速度 <tspan id="ratingSpeed"></tspan></text>
+              <text x="216" y="55">正手<tspan x="216" dy="21" id="ratingForehand"></tspan></text>
+              <text x="216" y="125">反手<tspan x="216" dy="21" id="ratingBackhand"></tspan></text>
+              <text x="124" y="190">力量 <tspan id="ratingPower"></tspan></text>
+              <text x="32" y="125">士气<tspan x="32" dy="21" id="ratingMorale"></tspan></text>
+              <text x="32" y="55">体力<tspan x="32" dy="21" id="ratingStamina"></tspan></text>
             </svg>
-            <figcaption>初始属性　/　满分 100</figcaption>
+            <figcaption>六维总分 <b id="ratingTotal"></b>　·　单项上限 100</figcaption>
           </figure>
         </div>
         <div class="skill-details">
@@ -162,9 +171,10 @@
       <div id="machineOptions">
         <h3>来球旋转</h3>
         <div id="campSpins" class="camp-options" role="group" aria-label="来球旋转"></div>
-        <h3>球速</h3>
-        <div id="campSpeed" class="camp-options" role="group" aria-label="球速">
+        <h3>来球方式</h3>
+        <div id="campSpeed" class="camp-options" role="group" aria-label="来球方式">
           <button data-value="0">慢速</button><button data-value="1">标准</button><button data-value="2">快速</button>
+          <button data-value="3">高球</button>
         </div>
         <h3>送球间隔 <small>从上一球结束时算起</small></h3>
         <div id="campInterval" class="camp-options" role="group" aria-label="送球间隔">
@@ -333,6 +343,10 @@
       <div id="brush"></div>
     </div>
     <div id="closeup" hidden><span>对手拍面</span></div>
+    <div id="smashCue" role="status" hidden>
+      <b id="smashTitle"></b><span id="smashAction"></span>
+      <i id="smashFill" aria-hidden="true"></i>
+    </div>
     <div id="readServe" hidden>
       <div id="spinIcon"></div>
       <div>
@@ -452,6 +466,10 @@
           <dd>右手持拍，左键正手，右键反手。让正手球在身体右侧，反手球在身前偏左。左右移动鼠标瞄准。</dd>
           <dt>外协 · 高额韧性（被动）</dt>
           <dd>正反手收拍时间缩短 65%。接球按错键时，按另一键就能保留蓄力切换正反手。刚松开原键、还没触球时也能换。倒地爆冲仍需起身。</dd>
+          <dt>大心脏（同名被动）</dt>
+          <dd>以 55 点士气为基准。士气越低，换向越快、松键容错越长、落点越稳。士气超过 55 点时效果反转。比分栏会显示实际影响。</dd>
+          <dt>削站 · 削球手（被动）</dt>
+          <dd>出台球下切达到 35% 力度即可削球。远台平挥时，28% 至不足 70% 力度也能削球。削球的下旋增强 40%，体力消耗减少 70%。台内下切仍是搓球。</dd>
           <dt>蓄力与时机</dt>
           <dd>
             来球落台前后按键，球到身前时松开。可短暂预输入，持续按住会在球到位时自动挥拍。约 0.6
@@ -459,6 +477,10 @@
           </dd>
           <dt>台内短球</dt>
           <dd>先 W 上步。右键上刷拧拉，左键上刷挑打，向下切搓球。鼠标平稳时轻点摆短，中等力度劈长。</dd>
+          <dt>接长发球</dt>
+          <dd>球落在靠近端线的长球区，贴台强拧会冒高。按 S 让出空间，等球出台再拉，或轻挡、下切。冒高后尽快退台防扣杀。</dd>
+          <dt>空格 · 跳跃进攻</dt>
+          <dd>开球后按空格起跳。看到「扣杀机会」先调整站位，出现「现在起跳」时按空格，再按左键大力扣杀，或用右键打反手弧圈。球必须先落台。低球不能强扣，落地后稍等才能再跳。训练营可选「高球」练习。</dd>
           <dt>出台与远台</dt>
           <dd>
             按住引拍，触球时上刷拉弧圈，下切搓球或加力削球。中等力度平挥攻球。离端线约 1.1
@@ -470,6 +492,6 @@
       </details>
       <div id="actions"><button id="restart">重新开局</button><button id="resume">继续比赛</button></div>
     </dialog>
-    <script src="rally.js?v=momentum1"></script>
+    <script src="rally.js?v=air1-roster6"></script>
   </body>
 </html>

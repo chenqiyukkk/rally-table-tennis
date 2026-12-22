@@ -8,7 +8,7 @@ const types={'.webp':'image/webp','.html':'text/html; charset=utf-8','.js':'text
 const web=live?null:createServer(async(req,res)=>{
  const p=new URL(req.url,'http://localhost').pathname
  const rel=p==='/'?'index.html':p.slice(1)
- if(!['index.html','rally.js','style.css','assets/ma.webp','assets/fan.webp','assets/captain.webp','assets/captain-shot.webp','assets/waixie.webp','assets/ma-shot.webp','assets/fan-shot.webp'].includes(rel)){res.writeHead(404).end();return}
+ if(!/^(index\.html|rally\.js|style\.css|assets\/[a-z-]+\.webp)$/.test(rel)){res.writeHead(404).end();return}
  res.setHeader('Content-Type',types[extname(rel)])
  try{res.end(await readFile(resolve(rel)))}catch{res.writeHead(404).end()}
 })

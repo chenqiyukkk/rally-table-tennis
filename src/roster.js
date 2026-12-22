@@ -1,10 +1,13 @@
 import * as T from 'three'
 import { makeAthlete } from './athlete.js'
-import { athlete, athletes, opponentOf, resilienceSkill } from './characters.js'
+import { athlete, athletes, chopSkill, heartSkill, opponentOf, resilienceSkill } from './characters.js'
+import { form } from './condition.js'
 
 const $ = (id) => document.getElementById(id)
 const key = 'rally.athlete'
 const players = Object.values(athletes)
+const pct = (n) => Math.round(100 * n) + '%'
+const chopBonus = '下旋 +' + pct(chopSkill.backspinScale - 1) + '　体耗 −' + pct(1 - chopSkill.costScale)
 const skillText = {
   captain: {
     summary: 'C  藏锋 · 抛球前发动，勾手遮挡判罚概率降低 80%',
@@ -13,6 +16,14 @@ const skillText = {
   waixie: {
     summary: '被动 · 高额韧性　换手保留蓄力',
     detail: `正反手后摇缩短 ${Math.round(100 * (1 - resilienceSkill.recoveryScale))}%。接球按错键时，触球前按另一键即可换手并保留蓄力。刚松开原键也能补救。`,
+  },
+  heart: {
+    summary: '被动 · 大心脏　士气越低，换向越快，落点越稳',
+    detail: '士气越低，换向和刹车越快，提前松键的容错时间越长，落点越准。55 点时手感正常，超过 55 点后效果反转。',
+  },
+  xiaozhan: {
+    summary: '被动 · 削球手　削球更易触发，' + chopBonus,
+    detail: `出台球下切力度达到 ${pct(chopSkill.cutPower)} 即可削球。远台平挥从 ${pct(chopSkill.farMin)} 到不足 ${pct(chopSkill.farMax)} 也能削。削球下旋增强 ${pct(chopSkill.backspinScale - 1)}，体力消耗减少 ${pct(1 - chopSkill.costScale)}。`,
   },
 }
 
@@ -96,7 +107,8 @@ export function setupRoster(onSelect) {
     selected = profile
     $('homePortrait').src = 'assets/' + selected.id + '.webp'
     $('homeCharacterName').textContent = selected.name
-    document.querySelector('.blue-shot').src = selected.id === 'captain' ? 'assets/captain-shot.webp' : 'assets/ma-shot.webp'
+    const poster = ['captain', 'heart', 'xiaozhan'].includes(selected.id) ? selected.id : 'ma'
+    document.querySelector('.blue-shot').src = 'assets/' + poster + '-shot.webp'
     $('roomCharacters').textContent = '出场角色　' + selected.name + '　›'
     $('soloTrait').textContent = skillText[selected.id]?.summary ?? selected.type + '　/　' + selected.style
     for (const button of choices.children)
@@ -156,14 +168,22 @@ export function setupRoster(onSelect) {
   }
 }
 
-function showRatings({ speed, stamina, morale }) {
-  $('ratingSpeed').textContent = speed
-  $('ratingStamina').textContent = stamina
-  $('ratingMorale').textContent = morale
-  $('attributeChart').setAttribute('aria-label', `基础速度 ${speed}，体力上限 ${stamina}，初始士气 ${morale}，满分 100`)
-  // Linear interpolation from the centroid to each vertex of the 100 ring.
-  const points = [[0, -70, speed], [-60, 35, stamina], [60, 35, morale]].map(([dx, dy, value], i) => {
-    const x = 100 + dx * value / 100, y = 94 + dy * value / 100
+// Clockwise from the top. The outer ring also defines the 100-point axes.
+const axes = [
+  ['speed', '基础速度'], ['forehand', '正手'], ['backhand', '反手'],
+  ['power', '力量'], ['morale', '初始士气'], ['stamina', '体力上限'],
+]
+function showRatings(profile) {
+  const chart = $('attributeChart')
+  const vertices = $('ratingRing').points
+  const labels = chart.querySelectorAll('tspan')
+  chart.setAttribute('aria-label', axes.map(([key, title]) => title + ' ' + profile[key]).join('，') + '，单项满分 100')
+  $('ratingTotal').textContent = axes.reduce((sum, [key]) => sum + profile[key], 0)
+  const points = axes.map(([key], i) => {
+    const value = profile[key]
+    labels[i].textContent = value
+    const vertex = vertices.getItem(i)
+    const x = vertex.x * value / 100, y = vertex.y * value / 100
     const circle = $('ratingDots').children[i]
     circle.setAttribute('cx', x)
     circle.setAttribute('cy', y)
@@ -194,7 +214,18 @@ export function skillHud(game, set) {
   button.classList.toggle('active', game.skillActive)
   button.classList.toggle('passive', !!skill.passive)
   set('skillLabel', skill.name)
-  if (skill.passive) {
+  if (skill === heartSkill) {
+    const state = form(game.conditions[0])
+    const delta = (value) => (Math.round(value * 100) > 0 ? '+' : '') + pct(value)
+    set('skillStatus', '响应 ' + delta(state.response - 1) + '　偏差 ' + delta(state.spread - 1))
+    return
+  }
+  if (skill === chopSkill) {
+    const chopped = game.human.swing?.label === '削球' && game.time - game.human.swing.time < 0.85
+    set('skillStatus', chopped ? (game.training ? '重削 · 下旋增强' : chopBonus) : '出台下切 ≥ ' + pct(chopSkill.cutPower))
+    return
+  }
+  if (skill === resilienceSkill) {
     const hand = game.phase === 'play' && game.receiver === 1 && (game.held ?? game.queue)?.hand
     set('skillStatus', hand ? (hand === 1 ? '右键换反手' : '左键换正手') : '被动常驻')
     return

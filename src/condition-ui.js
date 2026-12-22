@@ -1,4 +1,4 @@
-import { athlete } from './characters.js'
+import { athlete, heartSkill } from './characters.js'
 import { breakSeconds, canTakeTimeout, nextLoopSurcharge } from './condition.js'
 
 const $ = (id) => document.getElementById(id)
@@ -23,7 +23,7 @@ function createMeters(prefix) {
     const number = row.querySelector('b')
     const pop = row.querySelector('output')
     let last, previous, start
-    return (target, max, low, state, progress, delta, gain, from) => {
+    return (target, max, low, state, progress, delta, gain, from, inverse = false) => {
       if (state !== 'live' || delta || gain) pop.getAnimations().forEach((a) => a.cancel())
       if ((delta || gain) && state !== 'reset') {
         pop.replaceChildren()
@@ -31,7 +31,7 @@ function createMeters(prefix) {
           if (!value) continue
           const badge = document.createElement('span')
           badge.textContent = change(value)
-          badge.classList.toggle('positive', value > 0)
+          badge.classList.toggle('positive', inverse ? value < 0 : value > 0)
           pop.append(badge)
         }
         pop.animate([{ opacity: 1 }, { opacity: 1, offset: 0.72 }, { opacity: 0 }], {
@@ -53,8 +53,9 @@ function createMeters(prefix) {
       previous = value
       row.setAttribute('aria-valuenow', current)
       row.setAttribute('aria-valuemax', max)
-      row.title = label + ' ' + current + '/' + max
-      row.classList.toggle('low', current / max <= low)
+      row.title = label + ' ' + current + '/' + max + (inverse ? ' · 大心脏，士气越低越稳' : '')
+      row.classList.toggle('low', inverse ? current >= 80 : current / max <= low)
+      row.classList.toggle('clutch', inverse && current <= 35)
       fill.style.transform = 'scaleX(' + value / max + ')'
       number.textContent = current
     }
@@ -107,6 +108,7 @@ function createMeters(prefix) {
       morale,
       gain?.morale,
       scored && gain?.morale ? Math.max(0, c.morale - gain.morale) : undefined,
+      athlete(c.id).skill === heartSkill,
     )
     if (scored) {
       const { spent, recovered, rest, rallyMorale } = c.lastPoint
@@ -140,6 +142,10 @@ function effortTip([c, rival]) {
   if (rival.smashes >= 2 && rival.stalled) return '连救扣杀　·　稳住，伺机反攻'
   if (c.loops) return '下板强拉体耗 +' + Math.round(100 * nextLoopSurcharge(c)) + '%　·　轻挡可重置'
   if (c.stamina / athlete(c.id).stamina <= 0.3) return '体力偏低　·　站稳后轻挡省力'
+  if (athlete(c.id).skill === heartSkill) {
+    if (c.morale <= 35) return '大心脏　·　换向更快，落点更稳'
+    return c.morale >= 80 ? '高士气　·　偏差增大，瞄准台内' : ''
+  }
   if (rival.morale - c.morale >= 25) return '士气落后　·　赢下关键分可加速追赶'
   return c.morale <= 35 ? '士气偏低　·　提前站位，瞄准台内' : ''
 }

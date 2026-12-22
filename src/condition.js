@@ -1,5 +1,5 @@
 import { clamp } from './physics.js'
-import { athlete } from './characters.js'
+import { athlete, chopSkill, heartSkill } from './characters.js'
 
 export const breakSeconds = 6
 export const longRally = 6
@@ -36,8 +36,11 @@ export function form(c, power = 0) {
   const energy = c.stamina / a.stamina
   // Smooth fatigue, no sudden penalty at a colour threshold.
   const fatigue = (1 - energy) ** 2
-  // Keep the upside of high morale, but leave room to fight back at zero.
-  const mood = (c.morale - 55) / (c.morale > 55 ? 45 : 80)
+  // Invert the control curve, never the stored score or point awards.
+  // The shifted reciprocal stays finite at zero and crosses neutral at 55.
+  const mood = a.skill === heartSkill
+    ? (55 - c.morale) / (55 * (1 + c.morale / 100))
+    : (c.morale - 55) / (c.morale > 55 ? 45 : 80)
   const control = mood * a.sensitivity
   const drive = c.id === 'captain' ? mood : 0
   const burst = c.id === 'fan' ? clamp((energy - 0.45) / 0.45, 0, 1) * power ** 2 : 0
@@ -48,6 +51,24 @@ export function form(c, power = 0) {
     strength: (1 - 0.21 * fatigue) * (1 + 0.12 * drive + 0.105 * burst),
     quality: 0.075 * drive - 0.18 * fatigue,
     cost: a.cost * (1 - 0.18 * drive),
+  }
+}
+
+// Use the hand that actually met the ball, including a late grip change.
+// Technique affects placement and spin. Power adds pace only to attacks
+// and scales with the player's input, leaving touch shots predictable.
+export function returnForm(c, hand, power, label) {
+  const base = form(c, power)
+  if (!c) return { ...base, spin: 1 }
+  const a = athlete(c.id)
+  const technique = (hand === 1 ? a.forehand : a.backhand) - 85
+  const attack = !/摆短|劈长|搓球|削球|挡球|放高球/.test(label)
+  const pace = attack ? (a.power - 85) * 0.0045 * power ** 2 : 0
+  return {
+    quality: base.quality + 0.002 * technique,
+    spread: base.spread * (1 - 0.0075 * technique),
+    spin: base.strength * (1 + 0.003 * technique),
+    strength: base.strength * (1 + pace),
   }
 }
 
@@ -70,6 +91,12 @@ export function exert(c, dt, speed, cost) {
 
 export const nextLoopSurcharge = (c) => 0.22 * c.loops
 
+export function spendJump(c) {
+  const paid = Math.min(c.stamina, 1.35 * form(c).cost)
+  c.stamina -= paid
+  c.spent += paid
+}
+
 export function spendStroke(c, label, power, quality, service = false) {
   const loop = /弧圈|拉下旋|反拉|抢拉|拧拉|爆冲|扑正手/.test(label)
   const strong = loop && power >= 0.65 && quality >= 0.65
@@ -82,8 +109,9 @@ export function spendStroke(c, label, power, quality, service = false) {
     effort = 4.4 + power * (3 + 2.8 * quality)
     if (strong) effort *= 1 + nextLoopSurcharge(c)
     if (label === '倒地爆冲') effort += 5
-  } else if (label === '扣杀') effort = 5 + 5 * power
+  } else if (label.includes('扣杀')) effort = 5 + 5 * power
   else effort = 2.6 + 3.4 * power
+  if (!service && label === '削球' && athlete(c.id).skill === chopSkill) effort *= chopSkill.costScale
   c.loops = strong ? Math.min(3, c.loops + 1) : 0
   const paid = Math.min(c.stamina, effort * 0.6 * form(c).cost)
   c.stamina -= paid
@@ -100,7 +128,7 @@ function shiftMorale(c, amount) {
 // Called once per legal return, on the opponent's half of the table.
 // Mere contact, a return into the net or a smash winner cannot count as a save.
 export function landedReturn(striker, receiver, label) {
-  striker.smashes = label === '扣杀' ? striker.smashes + 1 : 0
+  striker.smashes = label.includes('扣杀') ? striker.smashes + 1 : 0
   if (receiver.smashes < 2 || receiver.stalled >= 3) return
   const pressure = ++receiver.stalled
   receiver.rallyMorale += shiftMorale(receiver, -(2 + pressure))

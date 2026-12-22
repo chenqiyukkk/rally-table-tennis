@@ -11,8 +11,7 @@ try {
   page.on('pageerror', e => errors.push(e.message))
   await page.route('http://localhost/**', async route => {
     const name = new URL(route.request().url()).pathname.slice(1)
-    if (['index.html','style.css','rally.js','assets/ma-shot.webp','assets/fan-shot.webp',
-      'assets/ma.webp','assets/fan.webp','assets/captain.webp','assets/captain-shot.webp','assets/waixie.webp'].includes(name)) await route.fulfill({ path: name })
+    if (/^(index\.html|rally\.js|style\.css|assets\/[a-z-]+\.webp)$/.test(name)) await route.fulfill({ path: name })
     else await route.fulfill({ status: 404 })
   })
   const match = new Match()

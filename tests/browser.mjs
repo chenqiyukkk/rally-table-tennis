@@ -162,7 +162,8 @@ try {
   await page.locator('#difficulty button').first().click()
   await page.locator('#resume').click()
   await checkLock(true)
-  await step(45)
+  // A deep defensive lob may still be airborne after 45 slow frames.
+  await until(async () => Number(await text('me')) + Number(await text('them')) > 0, 90)
   assert.equal(Number(await text('me')) + Number(await text('them')), 1)
   // Complete the second point with an unhit toss to rotate service to the AI.
   await until(async () => await page.locator('#start').isVisible())

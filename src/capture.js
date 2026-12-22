@@ -2,6 +2,8 @@ import { applyCycle } from './cycles.js'
 import { bananaFlickPath, rallyPath, shortAndDefensivePath } from './strokes.js'
 import { diveTiming, swingAge } from './motion.js'
 import { technique } from './game.js'
+import { airDepth, airShot, jumpAge, jumpTiming, shortContact } from './tactics.js'
+import { opponentOf } from './characters.js'
 import * as T from 'three'
 import clips from '../assets/strokes.json' with { type: 'json' }
 import practice from '../assets/training.json' with { type: 'json' }
@@ -26,7 +28,8 @@ export function prepareStroke(game) {
     : cpu ? game.plan : game.held || game.queue
   if (cpu && !remote && (!input || game.elapsed < input.delay)) return null
   const short = game.samples.at(-1).z * s < 1.45
-  const depth = short ? 0.67 : cpu ? 0.49 : game.held ? 0.375 : 0.585
+  const jumping = jumpAge(player, game.time) < jumpTiming.land
+  const depth = short ? shortContact : jumping ? airDepth : cpu ? 0.49 : game.held ? 0.375 : 0.585
   const contact =
     game.samples.find((k) => (player.z - k.z) * s <= depth || k.y <= 0.65 || (short && k.vy < -0.75)) ??
     game.samples.at(-1)
@@ -55,16 +58,20 @@ export function prepareStroke(game) {
     contact.y > 1.39,
     contact.top,
     motion?.up,
+    cpu ? opponentOf(game).skill : game.skill,
   )
   if (hand===1 && /弧圈|拉下旋/.test(label) && motion?.speed>.22)
     label = motion.up>.62 && motion.up>Math.abs(motion.across) ? '高调弧圈' : '前冲弧圈'
   if (!cpu && label === '反手拧拉' && game.chain?.z === -1 && game.chain.until >= game.time - age)
     label = '上步拧拉'
+  const air = airShot(jumpAge(player, game.time - age), hand, contact.y)
+  if (air) label = air
+  else if (cpu && input?.lob && player.z * s > 2.23) label = '放高球'
   return {
     ...contact,
     label,
     hand,
-    power,
+    power: air ? Math.max(power, 0.92) : power,
     tracking: !input,
     age: Math.min(input ? 0 : -0.16, age),
   }

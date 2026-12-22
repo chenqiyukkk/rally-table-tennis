@@ -50,18 +50,27 @@ try {
   await host.click('#homeCharacters')
   const shapes = new Set()
   for (const [id, ratings] of [
-    ['ma', [82, 88, 72]],
-    ['fan', [100, 72, 78]],
-    ['captain', [84, 80, 65]],
-    ['waixie', [64, 100, 60]],
+    ['ma', [82, 97, 81, 75, 72, 88]],
+    ['fan', [100, 65, 86, 94, 78, 72]],
+    ['captain', [84, 94, 85, 92, 65, 80]],
+    ['waixie', [64, 93, 99, 84, 60, 100]],
+    ['heart', [91, 96, 74, 89, 68, 82]],
+    ['xiaozhan', [87, 84, 95, 68, 70, 96]],
   ]) {
     await host.click('[data-profile="' + id + '"]')
     const chart = host.locator('#attributeChart')
     assert.ok(await chart.isVisible())
     assert.deepEqual((await chart.locator('tspan').allTextContents()).map(Number), ratings)
+    assert.equal(Number(await host.innerText('#ratingTotal')), ratings.reduce((a, b) => a + b))
+    const plotted = await chart.evaluate(svg => {
+      const shape = svg.querySelector('#attributeShape').points
+      const ring = svg.querySelector('#ratingRing').points
+      return Array.from(shape, ({ x, y }, i) => Math.round(100 * Math.hypot(x, y) / Math.hypot(ring[i].x, ring[i].y)))
+    })
+    assert.deepEqual(plotted, ratings)
     shapes.add(await host.getAttribute('#attributeShape', 'points'))
   }
-  assert.equal(shapes.size, 4)
+  assert.equal(shapes.size, 6)
   await host.click('[data-profile="captain"]')
   await host.click('#rotateRight')
   await host.click('#useCharacter')
@@ -143,6 +152,28 @@ try {
   await guest.keyboard.press('q')
   await guest.waitForSelector('#hookOption')
   assert.equal(await guest.isChecked('#hideServe'), false)
+  // Re-enter a fresh room with both passive specialists and verify each view.
+  await Promise.all(pages.map((page) => page.reload()))
+  for (const [page, id, name] of [[host, 'heart', '大心脏'], [guest, 'xiaozhan', '削球手']]) {
+    await page.click('#homePvp')
+    await page.click('#roomCharacters')
+    await page.click('[data-profile="' + id + '"]')
+    assert.equal(await page.innerText('#skillName'), name)
+    assert.ok(await page.isHidden('#skillKey'))
+    await page.click('#useCharacter')
+    await page.locator('#homePortrait, .blue-shot').evaluateAll(images => Promise.all(images.map(img => img.decode())))
+  }
+  await host.click('#createRoom')
+  await host.waitForSelector('#shareCode')
+  await guest.fill('#roomCode', await host.innerText('#shareCode'))
+  await guest.click('#joinRoom button')
+  await host.waitForFunction(() => document.getElementById('theirAthlete').textContent === '削站')
+  await guest.waitForFunction(() => document.getElementById('theirAthlete').textContent === '大心脏')
+  assert.deepEqual(await stats(host, 'their'), [96, 70])
+  assert.deepEqual(await stats(guest, 'their'), [82, 68])
+  assert.match(await host.innerText('#skillStatus'), /响应 -4%.*偏差 \+6%/)
+  assert.match(await guest.innerText('#skillStatus'), /出台下切.*35%/)
+  for (const page of pages) assert.ok(await page.isDisabled('#skillButton'))
   assert.deepEqual(errors, [])
   console.log(
     'Roster, persistence, two live local seats, challenge, warning, penalty, skill and service rotation passed.',

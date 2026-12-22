@@ -3,6 +3,7 @@ import { serveCamera } from './service-motion.js'
 import { playContact } from './contacts.js'
 import * as T from 'three'
 import { Game, isMoveKey, technique } from './game.js'
+import { airShot, jumpAge, jumpLift, longDepth, shortDepth, smashCue } from './tactics.js'
 import { multiplayer } from './online.js'
 import { Tutorial, lessons } from './tutorial.js'
 import { Camp } from './camp.js'
@@ -225,6 +226,7 @@ function control(op, v) {
   if (game.online) return net.input(op, v)
   if (activeLesson() && !['charge','press','release','toss'].includes(op)) return
   if (op === 'charge') game.beginToss()
+  if (op === 'jump') game.jump()
   if (op === 'timeout') game.requestTimeout()
   if (op === 'toss') game.releaseToss()
   if (op === 'press') game.press(v)
@@ -363,6 +365,7 @@ function hud() {
   $('readServe').hidden = !serveRead
   if (serveRead) {
     const { top, side, depth } = g.launch.stroke
+    const length = g.landing ? Math.abs(g.landing.z) : depth
     const down = top < -19,
       up = top > 19
     const lateral = Math.abs(side) > 23
@@ -391,11 +394,23 @@ function hud() {
     set('spinSpeed', rps + ' 转/秒')
     set(
       'counter',
-      (depth < 0.65 ? '短球 · 上步　' : '长球　') +
+      (length < shortDepth ? '短球 · 上步　' : length < longDepth ? '半长球　' : '长球 · 别贴台拧　') +
         (down ? '向上提拉' : up ? '压拍挡回' : '稳定拍面') +
         (lateral ? (side > 0 ? ' · 向左修正' : ' · 向右修正') : ''),
     )
     $('readServe').dataset.spin = down ? 'down' : up ? 'up' : 'side'
+  }
+  const cue = activeLesson() ? null : smashCue(g)
+  const banner = $('smashCue')
+  banner.hidden = !cue
+  if (cue) {
+    banner.dataset.phase = cue.airborne ? 'air' : cue.now ? 'go' : 'prepare'
+    set('smashTitle', cue.airborne ? '空中击球' : cue.now ? '现在起跳' : '扣杀机会')
+    const action = cue.backhand ? '右键弧圈' : '左键扣杀'
+    set('smashAction', cue.airborne ? action :
+      cue.move ? cue.move + ' · 调整站位' : cue.now ? '空格 → ' + action :
+      cue.backhand ? 'A 侧身或准备反手' : '准备按空格')
+    $('smashFill').style.transform = 'scaleX(' + clamp(1 - cue.left / 1.25, 0, 1) + ')'
   }
   $('rally').hidden = !['toss', 'play'].includes(g.phase)
   if (!$('rally').hidden) {
@@ -408,7 +423,8 @@ function hud() {
           const short = future.z < L - 0.13 && Math.abs(future.x) < W
           set(
             'powerText',
-            technique(p.z, short, g.held.hand, pct / 100, future.y > 1.39, future.top, g.motion.up),
+            airShot(jumpAge(p, g.time), g.held.hand, future.y) ||
+              technique(p.z, short, g.held.hand, pct / 100, future.y > 1.39, future.top, g.motion.up, g.skill),
           )
         }
         hint =
@@ -423,6 +439,8 @@ function hud() {
     } else {
       set('shot', g.rally + ' 拍  ·  ' + g.last + (!hookRead && !serveRead && $('assist').checked ? ' · ' + g.spin : ''))
       if (hookRead) hint = g.canChallenge ? '观察拍面和球路 · J 质疑遮挡' : '观察拍面和球路'
+      if (cue) hint = '空格起跳 · 左键大力扣杀 / 右键反手弧圈'
+      if (g.receiver === 1 && g.last === '大力扣杀') hint = '快速退台 · 对准来球轻挡'
       set('hint', g.recovering ? '倒地爆冲 · 起身后才能再次击球' : g.note || hint)
     }
   }
@@ -547,10 +565,12 @@ function draw(elapsed = 0) {
   )
   const narrow = Math.max(0, 1.31 - camera.aspect)
   const drop = g.recovering ? divePose(g.diveAge).drop : 0
+  const lift = jumpLift(jumpAge(p, poseTime))
+  const highTrack = g.phase === 'play' ? Math.max(0, b.y - 1.82) : 0
   if (first) {
     camera.fov = 67 + narrow * 24
-    camera.position.set(p.x - 0.14 * drop, 1.553 - 0.44 * drop, p.z + 0.059)
-    camera.lookAt(mix(0, p.x, 0.33), 0.74, p.z - 2.39)
+    camera.position.set(p.x - 0.14 * drop, 1.553 - 0.44 * drop + lift, p.z + 0.059)
+    camera.lookAt(mix(0, p.x, 0.33), 0.74 + 0.6 * lift + 0.82 * highTrack, p.z - 2.39)
     camera.rotation.reorder('YXZ')
     if (g.server===1 && (setup || p.swing?.kind!=null)) {
       serveCamera(camera,p,b,setup?style:p.swing.kind,toss,setup?0:g.time-p.swing.time,setup)
@@ -573,7 +593,7 @@ function draw(elapsed = 0) {
     const serveKind = g.phase === 'point' ? g.kind : style
     const armSide = serveKind === 1 ? -1.88 : 0.38
     const shift = g.server === 1 ? (1 - k) * armSide : 0
-    const track = serving ? Math.max(0, b.y - 1.95) * 0.48 : 0
+    const track = serving ? Math.max(0, b.y - 1.95) * 0.48 : 0.52 * highTrack
     camera.position.set(
       p.x * 0.38 + 0.224 + shift,
       2.48 + 1.03 * k + (armSide < 0 ? 0.35 * (1 - k) : 0) + (camp && !feeding ? 0.64 : 0),
@@ -796,7 +816,7 @@ window.addEventListener('keydown', (e) => {
     case 'Space':
       pointer.enter()
       unlock()
-      control('charge')
+      control(game.phase === 'play' ? 'jump' : 'charge')
       break
     case 'KeyC':
       if (game.canUseSkill) control('skill')

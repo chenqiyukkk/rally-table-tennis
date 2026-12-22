@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { athlete } from './characters.js'
+import { athlete, heartSkill } from './characters.js'
 import { clamp } from './physics.js'
 
 // A thin court-level pulse keeps the flight path unobstructed. All geometry
@@ -32,8 +32,9 @@ export function playerEffects(scene) {
       const c = g.conditions[side === 1 ? 0 : 1]
       const profile = athlete(c.id)
       const tired = c.stamina <= 0.3 * profile.stamina
-      const high = c.morale >= 80
-      const low = c.morale <= 35
+      const inverse = profile.skill === heartSkill
+      const high = inverse ? c.morale <= 35 : c.morale >= 80
+      const low = inverse ? c.morale >= 80 : c.morale <= 35
       const win = reaction?.side === side && reaction.age < reaction.duration
       const t = win ? reaction.age / reaction.duration : 0
       const restoring =
@@ -53,7 +54,7 @@ export function playerEffects(scene) {
           : tired
             ? 0xff785d
             : high
-              ? 0xffce54
+              ? inverse ? 0xff5138 : 0xffce54
               : low
                 ? 0x91afff
                 : profile.color

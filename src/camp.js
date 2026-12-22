@@ -1,9 +1,10 @@
 import { Game } from './game.js'
 import { blank, drive, predict, L, W } from './physics.js'
 import { spinName } from './motion.js'
+import { shortDepth, longDepth } from './tactics.js'
 
 // Rows are measured from the net on either side. Left/right always refer to the player.
-const edges = [0, 0.6, 0.95, L]
+const edges = [0, shortDepth, longDepth, L]
 export const zones = Array.from({ length: 9 }, (_, id) => {
   const row = Math.floor(id / 3),
     col = id % 3
@@ -37,7 +38,7 @@ export function machineBall(zone, spin, speed) {
   const { x, row } = zones[zone]
   const { top, side } = spins[spin]
   // Leave extra flight time for the rising force of backspin on a short ball.
-  const time = top < 0 && row === 0 ? [0.67, 0.57, 0.42][speed] : [0.58, 0.455, 0.33][speed]
+  const time = speed === 3 ? 1.12 : top < 0 && row === 0 ? [0.67, 0.57, 0.42][speed] : [0.58, 0.455, 0.33][speed]
   return drive(outlet, x * 0.85, [0.33, 0.78, 1.14][row], time, top, side, 0.028)
 }
 
@@ -69,6 +70,7 @@ export class Camp extends Game {
     // Keep footwork continuous, even when a new ball is loaded.
     if (this.attempts) this.human = player
     else this.human.z = 1.92
+    this.human.jumpAt = null
     const { zone, spin, speed } = this.settings
     this.feedZone =
       zone === -2

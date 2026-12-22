@@ -552,6 +552,34 @@ footer b {
 #readServe[data-spin='up'] {
   --spin: #80e0ff;
 }
+#smashCue {
+  --cue: #ffcf71;
+  position: fixed;
+  z-index: 4;
+  left: 76%;
+  bottom: 34%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  padding: 12px 18px 14px;
+  border-radius: 5px;
+  color: #f1f8ff;
+  font: 700 15px/1.3 'Microsoft YaHei',sans-serif;
+  white-space: nowrap;
+  background: #07172bf5;
+  box-shadow: 0 5px 20px #03091366;
+  pointer-events: none;
+  overflow: hidden;
+}
+#smashTitle { font-size: 18px; font-style: italic; color: var(--cue) }
+#smashCue[data-phase='go'] { --cue: var(--lime); box-shadow: 0 0 0 2px var(--cue),0 0 22px #c8ff4452 }
+#smashCue[data-phase='air'] { --cue: #80e0ff }
+#smashFill { position: absolute; inset: auto 0 0; height: 3px; background: var(--cue); transform-origin: left }
+@media (max-width: 920px) {
+  #smashCue { left: 50%; bottom: 78px; font-size: 13px; padding: 8px 12px 10px; gap: 9px }
+  #smashTitle { font-size: 15px }
+}
 #spinIcon {
   font:
     700 32px/46px 'Segoe UI Symbol',
@@ -809,6 +837,10 @@ nav #view { width:auto; white-space:nowrap; padding:0 12px }
 .athlete-choice button[data-athlete-id=captain]::before { background-image:url('assets/captain.webp') }
 .athlete-choice button[data-athlete-id=waixie] { background:linear-gradient(125deg,#231c41,#604397) }
 .athlete-choice button[data-athlete-id=waixie]::before { background-image:url('assets/waixie.webp') }
+.athlete-choice button[data-athlete-id=heart] { background:linear-gradient(125deg,#4a1926,#bf3a23) }
+.athlete-choice button[data-athlete-id=heart]::before { background-image:url('assets/heart.webp') }
+.athlete-choice button[data-athlete-id=xiaozhan] { background:linear-gradient(125deg,#20113c,#923dc7) }
+.athlete-choice button[data-athlete-id=xiaozhan]::before { background-image:url('assets/xiaozhan.webp') }
 .athlete-choice button::before {
   content:"";position:absolute;inset:0 0 0 auto;width:49%;z-index:-1;
   background: url('assets/ma.webp') no-repeat right bottom / contain;
@@ -904,10 +936,10 @@ dialog button{background:#ffffff0d;border:1px solid var(--line)}
 .solo-grid section{min-width:0}
 #soloMenu h3, #soloMenu legend{font-size:14px;margin:0 0 12px;letter-spacing:.14em;color:#c0d4f1}
 #soloMenu fieldset{padding:0 0 1rem;border:none;margin:0}
-#soloMenu .athlete-choice button{height:clamp(132px,22vh,202px);justify-content:flex-end;padding:14px;border-radius:4px}
-#soloMenu .athlete-choice button:before{width:100%;height:100%;background-size:cover;background-position:center top;mask-image:linear-gradient(#000 47%,transparent 92%)}
-#soloMenu .athlete-choice b{font-size:1.4rem;text-shadow:0 1px 8px #000;white-space:nowrap}
-#soloMenu .athlete-choice{margin:0}
+#soloMenu .athlete-choice button{height:clamp(88px,11.6vw,122px);justify-content:flex-end;align-items:center;padding:8px 0;border-radius:4px;min-width:0}
+#soloMenu .athlete-choice button:before{width:100%;height:100%;background-size:135% auto;background-position:center top;mask-image:linear-gradient(#000 50%,transparent 88%)}
+#soloMenu .athlete-choice b{font-size:clamp(14px,1.65vw,18px);letter-spacing:0;text-shadow:0 1px 8px #000;white-space:nowrap}
+#soloMenu .athlete-choice{margin:0;gap:6px}
 #soloMenu #soloTrait{font-size:13px;color:#ccddfa;margin:8px 0 20px}
 #soloCharacters{float:right;padding:0 1px;background:none;color:var(--lime);font-size:13px;height:19px;border:0}
 #soloLevels,#rankBoard .menu-row{display:flex;gap:6px}
@@ -929,7 +961,9 @@ dialog button{background:#ffffff0d;border:1px solid var(--line)}
 #soloMenu #soloMenuStatus:empty{display:none}
 @media(max-width:760px){.solo-grid{grid-template-columns:1fr}.athlete-choice button::before{background-size:contain}#soloMenu .athlete-choice button{height:127px}}
 @media(max-width:480px){
-  #soloMenu .athlete-choice button{height:clamp(94px,29vw,126px);align-items:center;padding:8px 2px}
+  #soloMenu .athlete-choice{grid-auto-flow:row;grid-template-columns:repeat(3,1fr)}
+  #soloMenu .athlete-choice button{height:clamp(76px,23vw,105px);padding:6px 0}
+  #soloMenu .athlete-choice button:before{background-size:contain}
   #soloMenu .athlete-choice b{font-size:clamp(16px,4.6vw,20px)}
   #soloBack{white-space:nowrap;padding-inline:10px}
 }
@@ -1025,6 +1059,7 @@ nav button{border-color:var(--line);background:var(--glass)}
 }
 .resources div + div { --meter: #ffce75 }
 .resources div.low { --meter: #ff887d }
+.resources div.clutch { --meter: #83ffda }
 .resources b { font: 750 12px/1 'Segoe UI', sans-serif; text-align: right; color: var(--meter) }
 .resources i, .break-track { background: #e9f6ff20; border-radius: 1px; height: 6px; overflow: hidden }
 .resources em, .break-track i {
@@ -1123,7 +1158,7 @@ nav button{border-color:var(--line);background:var(--glass)}
 }
 @media (min-width: 761px) and (max-height: 760px) {
   #soloMenu { padding: 18px 28px }
-  #soloMenu .athlete-choice button { height: clamp(105px, 19vh, 140px) }
+  #soloMenu .athlete-choice button { height: clamp(88px, 16vh, 115px) }
   #soloMenu .solo-heading { margin-bottom: 12px }
   #soloMenu h3 { margin-bottom: 7px }
   #soloMenu #soloTrait { margin-bottom: 12px }
@@ -1194,8 +1229,9 @@ nav button{border-color:var(--line);background:var(--glass)}
 }
 .character-stage button { padding: 0; width: 28px; height: 28px; font: 22px/1 Arial; color: white }
 .character-details { display: flex; flex-direction: column; gap: 18px; justify-content: space-between; min-width: 0 }
-#characterList { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0,1fr); gap: 8px }
+#characterList { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0,1fr); gap: 5px }
 #characterList button {
+  min-width: 0; font-size: clamp(12px, 1.5vw, 15px); white-space: nowrap;
   position: relative; flex-direction: column; height: auto; padding: 4px 0 8px;
   gap: 2px; background: linear-gradient(160deg, #354e6a, #122541);
 }
@@ -1206,7 +1242,7 @@ nav button{border-color:var(--line);background:var(--glass)}
   content: '出场'; position: absolute; left: 0; top: 0; background: var(--lime); color: var(--ink);
   padding: 1px 5px 2px; border-radius: 3px 0 4px; font-size: 11px;
 }
-.character-form { display: grid; grid-template-columns: 1fr 47%; align-items: center; gap: 8px; margin-bottom: 13px }
+.character-form { display: grid; grid-template-columns: 1fr 54%; align-items: center; gap: 8px; margin-bottom: 13px }
 #characters #characterName { display: inline-block; font-size: clamp(25px, 3.6vw, 35px); margin: 0; font-style: italic; line-height: 1.15 }
 #characterType {
   display: inline-block; margin-left: 12px; vertical-align: 4px; color: var(--player);
@@ -1215,13 +1251,15 @@ nav button{border-color:var(--line);background:var(--glass)}
 #characters #characterStyle { display: block; color: #b9cee6; margin: 6px 0 12px; font-size: 13px }
 #characters #characterTrait { margin: 0; color: #e1edfa; font-size: 14px; line-height: 1.65 }
 .ratings { margin: 0; text-align: center; color: var(--player) }
-#attributeChart { width: 100%; max-height: 161px; height: auto; display: block; stroke: none; overflow: visible }
+#characters .rating-hint { font-size: 12px; color: #a9bfd9; line-height: 1.6; margin: 11px 0 0; padding-top: 9px; border-top: 1px solid var(--line) }
+#attributeChart { width: 100%; max-height: 202px; height: auto; display: block; stroke: none; overflow: visible }
 #attributeChart .rating-grid { stroke: #b2d4fc48; stroke-width: 1; fill: #8cbfff07 }
 #attributeShape { stroke: currentColor; stroke-width: 2; fill: currentColor; fill-opacity: .23 }
 #ratingDots { fill: currentColor; stroke: #101e32; stroke-width: 1.2 }
-#attributeChart text { font: 600 14px 'Microsoft YaHei',sans-serif; fill: #e1ecf9; text-anchor: middle }
-#attributeChart tspan { fill: var(--player); font: 800 16px 'Segoe UI',sans-serif }
-.ratings figcaption { color: #a2b5d0; font-size: 11px; margin-top: 4px }
+#attributeChart text { font: 600 15px 'Microsoft YaHei',sans-serif; fill: #e1ecf9; text-anchor: middle }
+#attributeChart tspan { fill: var(--player); font: 800 19px 'Segoe UI',sans-serif }
+.ratings figcaption { color: #a2b5d0; font-size: 12px; margin-top: 7px }
+#ratingTotal { font: 800 15px 'Segoe UI',sans-serif; color: var(--player) }
 .skill-details { background: #0512259e; border-left: 3px solid var(--player); padding: 15px 16px }
 .skill-details > div { display: flex; align-items: center; gap: 10px; font-size: 18px }
 .skill-details kbd, #skillButton kbd { font: 800 15px 'Segoe UI'; background: var(--lime); color: var(--ink); border: none; padding: 2px 7px; border-radius: 3px }
@@ -1244,26 +1282,50 @@ nav button{border-color:var(--line);background:var(--glass)}
 #hookOption input { margin: 0 4px 0 0; vertical-align: middle }
 #serveCards { text-align: center; margin-top: 5px }
 #challengeServe { margin-inline: auto }
+@media (min-width: 701px) and (max-height: 760px) {
+  #characters { padding-block: 16px }
+  #characters .solo-heading { margin-bottom: 12px }
+  .character-details { gap: 12px }
+  #characters .skill-details p { min-height: 3.5em }
+  .skill-details { padding-block: 11px }
+}
+@media (min-width: 701px) and (max-height: 660px) {
+  #characters .menu-eyebrow { display: none }
+  #characterList img { height: 49px }
+  #characters #characterTrait, #characters .skill-details p { font-size: 13px }
+  #characters .rating-hint { margin-top: 6px; padding-top: 6px }
+  #attributeChart { max-height: 171px }
+  .character-form { margin-bottom: 9px }
+  .character-details { gap: 9px }
+}
 @media (max-width: 700px) {
   .character-grid { grid-template-columns: 1fr; gap: 10px }
-  .character-stage { min-height: 0; height: clamp(180px, 32dvh, 300px) }
+  .character-stage { min-height: 0; height: clamp(132px, 96dvh - 580px, 300px) }
   .character-stage::before { inset: 80% 20% 4% }
   .character-stage > div { width: 100%; padding-inline: 12px; justify-content: space-between; font-size: 0; bottom: 42% }
   #characters .solo-heading { margin-bottom: 10px }
   #characters .menu-eyebrow { display: none }
-  #characterList button { flex-flow: row; font-size: 14px; gap: 0; padding: 2px 0 }
+  #characterList { grid-auto-flow: row; grid-template-columns: repeat(3, 1fr) }
+  #characterList button { flex-flow: row; font-size: 14px; gap: 0; padding: 1px 0 }
   #characterList img { height: 41px; width: 43% }
   #characterList .equipped::after { content: '✓'; font-size: 10px; padding: 0 3px }
-  .character-details { gap: 12px }
+  .character-details { gap: 9px }
   #characters #characterName { display: inline-block; font-size: 23px }
   #characters #characterStyle { margin: 6px 0; font-size: 12px }
   #characters #characterTrait { font-size: 12px; line-height: 1.5 }
   #characterType { font-size: 11px; vertical-align: 2px; padding: 1px 4px; margin-left: 6px }
   .character-form { margin-bottom: 8px }
+  #characters .rating-hint { font-size: 11px; margin-top: 6px; padding-top: 6px }
   .ratings figcaption { font-size: 10px }
-  .skill-details { margin-top: 8px; padding: 10px 12px }
+  .skill-details { padding: 10px 12px }
   #characters .skill-details p { font-size: 13px; min-height: 0; margin: 6px 0 0 }
   #useCharacter { height: 41px }
+}
+@media (max-width: 700px) and (max-height: 749px) {
+  #characters .rating-hint { display: none }
+  #characterList img { height: 34px }
+  #characters .skill-details p { line-height: 1.5 }
+  #characters .character-details { gap: 7px }
 }
 @media (max-width: 390px) {
   .home-rail div { gap: 5px }

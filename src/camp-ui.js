@@ -68,7 +68,7 @@ export function campMenu(start, back) {
         }
       }
     }
-    const type = machine ? (spins[settings.spin]?.label ?? '随机旋转') : styles[settings.kind].name
+    const type = machine ? (settings.speed === 3 ? '高球 · ' : '') + (spins[settings.spin]?.label ?? '随机旋转') : styles[settings.kind].name
     $('campSummary').textContent = [
       zoneName(machine, zone),
       type,
@@ -130,6 +130,7 @@ export function campHud(g, set) {
     ? [goal, spin, interval ? '间隔 ' + interval + ' 秒' : '手动'].join(' · ')
     : '目标 · ' + goal
   if (incoming && g.assist) task = zones[g.feedZone].name + ' · ' + spins[g.feedSpin].label
+  if (g.machine && g.settings.speed === 3 && ready) task = '高球练习 · 看提示起跳，左键扣杀或右键拉弧圈'
   if (next) task = '下一球　' + Math.max(0, interval - g.clock / g.rate).toFixed(1) + ' 秒'
   set('campTask', task)
   if (g.machine && ready) set('action', interval ? '开始送球' : '送一球')

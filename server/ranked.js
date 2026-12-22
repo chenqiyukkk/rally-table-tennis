@@ -31,6 +31,7 @@ export class RankedGame {
       if(op==='up') g.keyUp(v)
     }
     if(op==='charge') g.beginToss()
+    if(op==='jump') g.jump()
     if(op==='toss') g.releaseToss()
     if(op==='cancel') {g.held=null;g.charging=null;g.queue=null}
     if(v===1||v===-1){

@@ -1,6 +1,6 @@
 import { createFootwork, serviceFeet } from './footwork.js'
 import { celebrationPose } from './celebration.js'
-import { portrait, captainPortrait, waixiePortrait } from './portrait.js'
+import { looks } from './portrait.js'
 import { anatomy, spine } from './anatomy.js'
 import { strokePose, practiceFrame, stanceWidth } from './capture.js'
 import { serviceBeat, serviceDraw, serveEyes, hookTransfer, hookRacket } from './service-motion.js'
@@ -9,6 +9,7 @@ import * as T from 'three'
 import { bladeCenter, wristOffset, shakehand, trainer, openPalm, closedFist } from './details.js'
 import { racket, servicePose, faceAngle } from './strokes.js'
 import { styles, divePose, swingAge } from './motion.js'
+import { jumpAge, jumpLift, jumpTiming } from './tactics.js'
 import { capturedServe, measuredRacket } from './serve-capture.js'
 import { mesh, material, shadow, PI } from './arena.js'
 import { clamp, mix, R } from './physics.js'
@@ -67,10 +68,9 @@ export function makeAthlete(scene, cpu) {
   const dress = spine(root, base, accent, dark)
   const neck = rod(root, dark, 0.027, 0, 0.95, 1.1)
   const pelvis = oval(root, dark, 0, 0, 0, 0.188, 0.122, 0.135)
-  const faces = [portrait(true), portrait(false)]
-  head.add(...faces)
+  const faces = new Map()
   head.name = 'HeadCentre'
-  let lastTrack, lastId, captainFace, waixieFace
+  let lastTrack, lastId
   const bat = group(root)
   bat.name = 'Racket'
   const pinch = shakehand(bat, skin)
@@ -142,7 +142,14 @@ export function makeAthlete(scene, cpu) {
       ? smooth(incoming.age, -0.27, -0.032)
       : label === '上步拧拉' ? reach + 0.48 * follow : 0
     const pivoting = label === '侧身抢拉' ? reach : 0
-    const smash = label === '扣杀'
+    const smash = label.includes('扣杀')
+    const jump = jumpAge(p, t)
+    const lift = jumpLift(jump)
+    const airborne = lift / 0.26
+    const loadLegs = jump < jumpTiming.lift
+      ? Math.sin(PI * Math.max(0, jump) / jumpTiming.lift)
+      : jump > jumpTiming.land && jump < jumpTiming.ready
+        ? Math.sin(PI * (jump - jumpTiming.land) / (jumpTiming.ready - jumpTiming.land)) : 0
     const wind = serving ? clamp(charge * 0.62 + (p.wind || 0) * smooth(toss, 0, 0.48), 0, 1) : p.wind || 0
     const serve = serving
       ? servicePose(kind, plan, wind, ball, toss, null, 0)
@@ -180,25 +187,19 @@ export function makeAthlete(scene, cpu) {
       serving && guided && serve.hand === 1 ? serviceDraw(stanceId, compact, charge, beat, strikeTime) : null
     const loose = guided && serve?.hand === 1 ? (hookStroke ? 0.48 : 1) : 0
     pinch(loose ? loose * (1 - smooth(strikeTime, -0.067, 0.198)) * (0.78 + 0.22 * (draw?.load ?? 1)) : 0)
-    const captain = id === 'captain'
     const waixie = id === 'waixie'
     if (track !== lastTrack || id !== lastId) {
-      if (captain && !captainFace) {
-        captainFace = captainPortrait()
-        head.add(captainFace)
+      const look = Object.hasOwn(looks, id) ? looks[id] : compact ? looks.fan : looks.ma
+      if (!faces.has(look)) {
+        const face = look.head()
+        faces.set(look, face)
+        head.add(face)
       }
-      if (waixie && !waixieFace) {
-        waixieFace = waixiePortrait()
-        head.add(waixieFace)
-      }
-      if (captainFace) captainFace.visible = captain
-      if (waixieFace) waixieFace.visible = waixie
-      faces[0].visible = !captain && !waixie && !compact
-      faces[1].visible = !captain && !waixie && compact
-      base.color.setHex(waixie ? 0x8245f8 : captain ? 0xe5143e : compact ? 0xff6238 : 0x099df8)
-      accent.color.setHex(waixie ? 0x43ffd2 : captain ? 0xffc948 : compact ? 0xffca63 : 0x97fbff)
-      limbs[0].cuff.mesh.material = captain || waixie ? accent : skin
-      limbs[1].cuff.mesh.material = waixie ? accent : base
+      for (const [profile, face] of faces) face.visible = profile === look
+      base.color.setHex(look.kit)
+      accent.color.setHex(look.trim)
+      limbs[0].cuff.mesh.material = look.leftBand ? accent : skin
+      limbs[1].cuff.mesh.material = look.rightBand ? accent : base
       pelvis.scale.set(compact ? 0.066 : 0.058, 0.057, 0.055)
       for (const limb of limbs) limb.setBuild(compact)
       lastTrack = track
@@ -460,8 +461,12 @@ export function makeAthlete(scene, cpu) {
       hipYaw = mix(hipYaw, twist * 0.38, weight)
       lumbarYaw = mix(lumbarYaw ?? hipYaw, twist * 0.7, weight)
     }
+    // Raise the hips before solving the limbs. The racket still targets
+    // the ball in court space and the two shadows stay on the floor.
+    body.position.y += lift - 0.059 * loadLegs
+    body.rotation.x += 0.09 * airborne - 0.086 * loadLegs
     const neutral = serving ? 0 : T.MathUtils.smoothstep(age, 0.08, 0.33) * (1 - clamp(wind * 3, 0, 1))
-    const gaze = clamp(Math.atan2(ball.y - 1.43, Math.max(0.53, distance)) * 0.62, -0.37, 0.49)
+    const gaze = clamp(Math.atan2(ball.y - 1.43 - lift, Math.max(0.53, distance)) * 0.62, -0.37, 0.49)
     const gazeTarget = Math.atan2((p.x - ball.x) * side, Math.max(0.58, distance))
     const tracking = clamp(gazeTarget * 0.76 - body.rotation.y, -1.27, 1.27)
     const profile = serve?.profile || hookStroke ? stand : 0
@@ -568,6 +573,11 @@ export function makeAthlete(scene, cpu) {
         pole.lerp(v(s * 0.55, 0.77, -0.86), dive.tuck)
         l.kneePole = (l.kneePole ?? v(s * 0.38, 0, -1)).lerp(pole, spread)
       }
+      if (lift) {
+        ankle.x = mix(ankle.x, s * 0.225, airborne)
+        ankle.z = mix(ankle.z, s > 0 ? 0.215 : -0.07, airborne)
+        ankle.y += lift + (s > 0 ? 0.093 : 0.04) * airborne
+      }
       const footTurn = (serve?.stance ?? 0) * stand
       const hip = v(0.105 * s, 0.015, 0)
         .applyAxisAngle(up, hipYaw)
@@ -608,7 +618,7 @@ export function makeAthlete(scene, cpu) {
         a.set(0.194 * s, 0, 0.055).applyAxisAngle(up, -eyes.yaw * origin)
         a.x += origin * eyes.x
         a.z += mix(0.059, eyes.z, origin)
-        a.y = mix(1.245 - 0.44 * fall, body.position.y + 0.35, origin)
+        a.y = mix(1.245 - 0.44 * fall + lift, body.position.y + 0.35, origin)
       }
       let h =
         s === 1
@@ -638,6 +648,12 @@ export function makeAthlete(scene, cpu) {
       }
       if (!serving && s === 1 && p.grip === -1)
         h = v(-0.11 - 0.055 * wind, 1.09 - wind * 0.13, -0.49 + 0.186 * wind)
+      h.y += lift
+      if (s < 0) {
+        h.x -= 0.11 * airborne
+        h.y += 0.13 * airborne
+      }
+
       if (pose && s < 0) {
         h.addScaledVector(pose.free, pose.weight)
         h.x -= 0.13 * pose.shoulders * pose.weight

@@ -210,7 +210,8 @@ export function shortAndDefensivePath(pose, hit, age, dx, depth, track) {
   const chop = label==='削球'
   const push = /摆短|劈长|搓球/.test(label)
   const flick = label.includes('挑打')
-  const smash = label==='扣杀'
+  const smash = label.includes('扣杀')
+  const jumpSmash = label === '大力扣杀'
   const lob = label==='放高球'
   const block = label.includes('挡球')
   const brush = label==='摆短' ? .055 : label==='劈长' ? .215 : .13
@@ -231,7 +232,8 @@ export function shortAndDefensivePath(pose, hit, age, dx, depth, track) {
   if (smash) {
     // On the backhand the elbow stays in front and the wrist loads by
     // the left shoulder, not behind the right side of the torso.
-    if (fore) back.set(.55,Math.min(1.73,y+.22),.04)
+    if (jumpSmash) back.set(.59, Math.min(2.01, y + .36), .095)
+    else if (fore) back.set(.55,Math.min(1.73,y+.22),.04)
     else back.set(-.235,Math.min(1.61,y+.128),-.345)
   }
   const finish = v(
@@ -239,6 +241,10 @@ export function shortAndDefensivePath(pose, hit, age, dx, depth, track) {
     chop ? Math.max(.634,y-.26) : y+(push?-.042:smash?-.38:rise),
     -Math.min(.725,depth+(push?brush:chop?.19:block?.055:.155))
   )
+  if (jumpSmash) {
+    finish.x -= .12
+    finish.y -= .14
+  }
   if(depth>.62) {
     finish.y = Math.max(.851,finish.y)
     back.y = Math.max(.855,back.y)

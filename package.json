@@ -13,6 +13,7 @@
     "test:characters": "node tests/characters.mjs",
     "test:waixie": "node tests/waixie.mjs",
     "test:camp": "node tests/camp.mjs",
+    "test:air": "node tests/air.mjs",
     "test:series": "node tests/series.mjs",
     "format": "prettier --write --single-quote --no-semi --print-width 110 src tests index.html style.css"
   },

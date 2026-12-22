@@ -128,6 +128,7 @@ export class Match {
       if (op === 'down') p.keyDown(v, performance.now())
       if (op === 'up') p.keyUp(v)
     }
+    if (op === 'jump' && this.current.phase === 'play') p.jump()
     if (this.active !== i) return
     if (op === 'skill') p.useSkill()
     if (op === 'conceal') p.setConcealment(v)
