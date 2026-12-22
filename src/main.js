@@ -442,7 +442,7 @@ function draw(elapsed = 0) {
           zone.ideal,
           g.motion,
           g.pendingServe?.hand ?? g.held?.hand,
-        ), hidden: g.launch?.hidden ?? g.hideServe, headGap: g.launch?.headGap ?? 0.25 }
+        ), phase: g.phase, hidden: g.launch?.hidden ?? g.hideServe, headGap: g.launch?.headGap ?? 0.25 }
       : null,
     g.receiver === 1 ? incoming : null,
     setup || g.phase === 'play' ? look.hand : null,
@@ -457,7 +457,7 @@ function draw(elapsed = 0) {
     toss,
     g.cpuStyle,
     0,
-    g.launch ? { ...g.launch.stroke, hidden: g.launch.hidden, headGap: g.launch.headGap } : null,
+    g.launch ? { ...g.launch.stroke, phase: g.phase, hidden: g.launch.hidden, headGap: g.launch.headGap } : {phase:g.phase},
     g.receiver === -1 ? incoming : null,
     null,
     -playerTrack,

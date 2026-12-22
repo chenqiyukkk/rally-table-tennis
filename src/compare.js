@@ -34,7 +34,14 @@ const focus = {
   fore: '观察右腿蓄力时的压肩、左手回收和随挥结束时拍头的位置。两边使用相同的触球点和力度。',
   back: '观察胸前引拍时的肩线、左右膝弯曲程度，以及击球后球拍回到身前的速度。',
   serve: '观察蓄力到触球时的躯干前倾和引拍。这里从抛球后开始慢放，两边均为正手侧身发球。',
+  hook: '王楚钦实拍关节轨迹（已镜像为右手）：左侧无遮挡，右侧头部遮挡。拖动进度查看抛球、引拍、触球和还原。',
+  backserve: '反手发球：参考训练开球关节轨迹，再按反手发球触点调整。',
+  axe: '砍式发球：参考训练开球重心与脚步，拍路根据砍式发球生成。',
 }
+const serveKinds = {serve:0,backserve:1,hook:2,axe:3}
+const serveMode = ()=>Object.hasOwn(serveKinds,mode)
+const startMs = ()=>serveMode() ? -1450 : -300
+const endMs = ()=>serveMode() ? 750 : 500
 function resize() {
   const w = canvas.clientWidth,
     h = canvas.clientHeight
@@ -51,21 +58,25 @@ new ResizeObserver(resize).observe(canvas)
 resize()
 function draw() {
   const age = ms / 1000,
-    serve = mode === 'serve',
-    hand = mode === 'back' ? -1 : 1
+    serve = serveMode(),
+    kind = serve ? serveKinds[mode] : 0,
+    hand = mode === 'back' || kind === 1 ? -1 : 1
   const angleRad = (angle * Math.PI) / 180
   const w = canvas.clientWidth / 2,
     h = canvas.clientHeight
   for (const { side, scene, update, ball } of players) {
     const hit = {
-      x: side * (serve ? styles[0].offset : hand === 1 ? 0.43 : -0.17),
+      x: side * (serve ? styles[kind].offset : hand === 1 ? 0.43 : -0.17),
       y: serve ? 1.135 : 1.04,
       z: side * (serve ? 1.54 : 1.55),
       hand,
-      kind: serve ? 0 : null,
+      kind: serve ? kind : null,
+      hidden: mode === 'hook' && side < 0,
+      headGap: .25,
+      previewAge: age,
       top: serve ? -95 : 72,
       side: serve ? -41 : 0,
-      label: serve ? '侧身发球' : hand === 1 ? '正手弧圈' : '反手快拨',
+      label: serve ? styles[kind].name : hand === 1 ? '正手弧圈' : '反手快拨',
       power: 0.78,
       time: 1,
       impact: 0.85,
@@ -87,7 +98,11 @@ function draw() {
       vz: toss ? 0 : side * (age < 0 ? 4 : -6),
     }
     const flight = Math.min(age, 0.14)
-    b.y += b.vy * flight + 4.905 * flight ** 2
+    if(toss) {
+      const progress = clamp((age+0.76)/0.76,0,1)
+      b.y = hit.y + Math.sin(Math.PI*progress)*.62
+      b.vy = Math.cos(Math.PI*progress)*2.5
+    } else b.y += b.vy * flight + 4.905 * flight ** 2
     b.z += b.vz * age
     ball.position.set(b.x, b.y, b.z - 0.021 * side)
     ball.visible = toss || Math.abs(age) < 0.135
@@ -100,7 +115,7 @@ function draw() {
       false,
       toss,
       clamp((b.y - 1.13) / 0.45, 0, 1),
-      0,
+      kind,
       0,
       hit,
       !serve && age < 0 ? { ...hit, age } : null,
@@ -128,13 +143,13 @@ function play(on) {
 }
 function seek(value) {
   play(false)
-  ms = clamp(value, -300, 500)
+  ms = clamp(value, startMs(), endMs())
   draw()
 }
 function loop(now) {
   if (running) {
     ms += Math.min(now - last, 100) * Number($('speed').value)
-    if (ms > 500) ms = -300
+    if (ms > endMs()) ms = startMs()
     draw()
   } else if (!loaded && document.documentElement.dataset.athlete && document.documentElement.dataset.opponent)
     draw()
@@ -154,6 +169,12 @@ $('angle').onchange = (e) => {
 for (const button of $('strokes').children)
   button.onclick = () => {
     mode = button.dataset.mode
+    const labels = document.querySelectorAll('.labels b')
+    labels[0].textContent = mode === 'hook' ? '王楚钦骨架 · 无遮挡' : '原片蓝衣 · 默认我方'
+    labels[1].textContent = mode === 'hook' ? '王楚钦骨架 · 头部遮挡' : '原片黑衣 · 默认电脑'
+    $('time').min = startMs()
+    $('time').max = endMs()
+    ms = startMs()
     for (const other of $('strokes').children) other.setAttribute('aria-pressed', String(other === button))
     $('focus').textContent = focus[mode]
     draw()

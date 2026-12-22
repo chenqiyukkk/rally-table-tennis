@@ -95,7 +95,7 @@ export async function attachAthlete(root) {
       const knee = solve(
         leg,
         shoe.position,
-        v(0.38 * s, 0, -1).applyAxisAngle(v(0, 1, 0), shoe.rotation.y + 0.27 * s),
+        limbs[i].kneePole?.clone() ?? v(0.38 * s, 0, -1).applyAxisAngle(v(0, 1, 0), shoe.rotation.y + 0.27 * s),
       )
       pose(leg[2], rotation(0, shoe.rotation.y + 0.18 * s, 0))
       const wrist = hand.position.clone()
