@@ -425,7 +425,7 @@ function draw(elapsed = 0) {
   const style = g.launch?.kind ?? g.kind
   const incoming = prepareStroke(g)
   const playerTrack = $('swapMotion').checked ? -1 : 1
-  human(
+  const serveView = human(
     p,
     b,
     g.time,
@@ -493,6 +493,11 @@ function draw(elapsed = 0) {
   if (first) {
     camera.fov = 67 + narrow * 24
     camera.position.set(p.x, 1.553, p.z + 0.059)
+    if (serveView && g.server === 1) {
+      const eyes = serveView.eyes.clone()
+      eyes.y = clamp(eyes.y,1.12,1.57)
+      camera.position.lerp(eyes,serveView.blend*.77)
+    }
     camera.lookAt(mix(0, p.x, 0.33), 0.74, p.z - 2.39)
     camera.rotation.reorder('YXZ')
     // Only tilt for high tosses, and only enough to keep the apex in view.
@@ -528,6 +533,8 @@ function draw(elapsed = 0) {
     if (profile) {
       camera.position.lerp(new T.Vector3(p.x + 1.3, 2.19, p.z + 3.54), profile)
     }
+    const hookProfile = g.server === 1 && style===2 && setup ? 1-k : 0
+    if(hookProfile) camera.position.lerp(new T.Vector3(p.x+1.32,2.18,p.z+2.75),hookProfile*.78)
     camera.lookAt(
       mix(p.x * 0.17 + 0.097, p.x + 1.27, profile),
       mix(1.087 - 0.68 * k, 0.79, profile) + track,

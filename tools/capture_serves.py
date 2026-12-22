@@ -58,7 +58,7 @@ def export(rows, first, last, contact, toss, apex, axis, mirror, turn=0):
     world = world @ rotation
     pads = np.pad(world,((1,1),(0,0),(0,0)),mode='edge')
     world = (pads[:-2]+2*world+pads[2:])/4
-    joints = [0,7,8,11,12,13,14,15,16,23,24,25,26,27,28,31,32]
+    joints = [0,7,8,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,31,32]
     result = []
     # Pelvis-centred world coordinates provide stable bone lengths. Rebuild
     # pelvis displacement relative to the feet and use a common court origin.
@@ -81,6 +81,7 @@ def export(rows, first, last, contact, toss, apex, axis, mirror, turn=0):
 if __name__ == '__main__':
     parser=argparse.ArgumentParser()
     parser.add_argument('video', type=Path)
+    parser.add_argument('--practice', type=Path, help='original Ma Long / Fan Zhendong practice video')
     args=parser.parse_args()
     first,last,contact=835,900,878
     samples=capture(args.video,first,last,(1050,190,810,885))
@@ -102,4 +103,19 @@ if __name__ == '__main__':
                 a[:,3:]/=1000
                 rows[int(key)]=a.tolist()
             profiles[name]=export(rows,first,last,contact,release,apex,axis,False)
+    if args.practice:
+        if 'side' in profiles:
+            profiles['axe']=profiles['side']
+        # The source cuts between frames 9012 and 9013. Never interpolate
+        # across that edit: use the continuous opening and recovery after it.
+        first,last,contact=9013,9037,9020
+        side=capture(args.practice,first,last,(1070,200,515,600))
+        print('Side detected',len(side),'of',last-first+1)
+        if len(side)<.85*(last-first+1): raise RuntimeError('Too many missing side poses')
+        profiles['sideBlack']=export(side,first,last,contact,9014,9016,[-.85,.53],False)
+        first,last,contact=8158,8187,8168
+        blue=capture(args.practice,first,last,(300,180,620,720))
+        print('Blue side detected',len(blue),'of',last-first+1)
+        if len(blue)<.85*(last-first+1): raise RuntimeError('Too many missing blue side poses')
+        profiles['side']=export(blue,first,last,contact,8159,8162,[.46,-.89],False)
     Path('assets/serves.json').write_text(json.dumps(profiles,separators=(',',':')))

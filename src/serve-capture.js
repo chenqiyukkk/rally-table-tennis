@@ -18,14 +18,37 @@ function frame(clip,index) {
 }
 const midpoint = (sample,a,b) => sample(a).lerp(sample(b),.5)
 
-export function serveRecording(kind) {
-  return recordings[kind===2?'hook':kind===1?'back':'side']
+export function serveRecording(kind,track=1) {
+  return recordings[kind===2?'hook':kind===1?'back':kind===3?'axe':track<0?'sideBlack':'side'] ?? recordings.side
+}
+
+// The fingers establish the direction of the hand and therefore the handle.
+// Pose landmarks estimate the finger positions; the racket face remains
+// controlled by the real-time spin input.
+function handleAxis(sample,clip){
+  if(![16,18,20,22].every(id=>clip.joints.includes(id)))return null
+  return sample(18).add(sample(20)).add(sample(22)).multiplyScalar(1/3)
+    .sub(sample(16)).normalize()
+}
+
+export function measuredRacket(axis,top,side,hand=1){
+  if(!axis || axis.lengthSq()<.5)return null
+  const y=axis.clone().normalize()
+  const opening=top<0 ? clamp(-top/115,0,.86) : -clamp(top/310,0,.3)
+  const face=new T.Vector3(.35+side*.003,opening,-Math.sqrt(Math.max(.15,1-opening*opening)))
+  if(hand<0)face.negate()
+  const z=face.addScaledVector(y,-face.dot(y))
+  if(z.lengthSq()<.025)z.set(0,1,0).addScaledVector(y,-y.y)
+  if(z.lengthSq()<.025)z.set(1,0,0).addScaledVector(y,-y.x)
+  z.normalize()
+  const x=y.clone().cross(z).normalize()
+  return new T.Quaternion().setFromRotationMatrix(new T.Matrix4().makeBasis(x,y,z))
 }
 
 // Independently retime the four observed phases around the actual ball apex
 // and contact. For a replay the exact frame interval is available directly.
-export function capturedServe(kind, plan, wind, ball, toss, swing, age) {
-  const clip = serveRecording(kind)
+export function capturedServe(kind, plan, wind, ball, toss, swing, age,track=1) {
+  const clip = serveRecording(kind,track)
   if(!clip || age > .72) return null
   let index
   if(Number.isFinite(plan?.previewAge)) index = clip.contact+plan.previewAge*clip.fps
@@ -36,7 +59,18 @@ export function capturedServe(kind, plan, wind, ball, toss, swing, age) {
     index = mix(clip.toss,clip.apex,1-Math.sqrt(1-toss))
   else index = mix(clip.apex,clip.contact,Math.sqrt(1-toss))
 
-  const sample = frame(clip,index), contact = frame(clip,clip.contact)
+  const original = frame(clip,index), contact = frame(clip,clip.contact)
+  let sample = original
+  if(kind===0) {
+    // Keep the starting left shoulder toward the opponent. Rotate the
+    // complete measured pose together, including feet and both wrists,
+    // then release that correction as the player turns into contact.
+    const turn = Math.atan2(Math.sin(-Math.PI/2-yaw(original(12).sub(original(11)))),
+      Math.cos(-Math.PI/2-yaw(original(12).sub(original(11)))))
+    const factor = 1-smooth(index,clip.toss,clip.contact)
+    const origin = midpoint(original,23,24)
+    sample = id=>original(id).sub(origin).applyAxisAngle(up,turn*factor).add(origin)
+  }
   const hip = midpoint(sample,23,24)
   const shoulders = midpoint(sample,11,12)
   const chest = shoulders.clone().sub(hip)
@@ -52,6 +86,16 @@ export function capturedServe(kind, plan, wind, ball, toss, swing, age) {
   })
   const armPole = side=>sample(side===1?14:13).sub(sample(side===1?12:11)).normalize()
   const recovery = swing ? 1 - smooth(age,.36,.73) : 1
+  const nearContact = 1-smooth(Math.abs(index-clip.contact),0,6)
+  let axis=handleAxis(sample,clip), contactAxis=handleAxis(contact,clip)
+  if(kind===2 && contactAxis) {
+    // The blade is slightly above the grip at frame 878 in the video.
+    // Pose estimates track fingers, so correct the blade's small upward
+    // angle at impact from the observed racket centre.
+    contactAxis.y=Math.max(contactAxis.y,.21)
+    contactAxis.normalize()
+    axis?.lerp(contactAxis,nearContact*.88).normalize()
+  }
   return {
     index, clip, recovery,
     hip, shoulderYaw, hipYaw,
@@ -60,9 +104,11 @@ export function capturedServe(kind, plan, wind, ball, toss, swing, age) {
     contactHip, contactHead,
     head:midpoint(sample,7,8),
     wrist:sample(16), contactWrist:contact(16),
+    axis, contactAxis,
+    neck:midpoint(sample,7,8).sub(shoulders).normalize(),
     free:sample(15), leftPole:armPole(-1), rightPole:armPole(1),
     legs,
     // Head is a child of the neck. Only the torso/hip may move to occlude.
-    nearContact:1-smooth(Math.abs(index-clip.contact),0,6)
+    nearContact
   }
 }
