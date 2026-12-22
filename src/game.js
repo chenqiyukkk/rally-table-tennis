@@ -360,7 +360,7 @@ export class Game {
       const x = optimal.x + (hand === 1 ? 0.39 : -0.155)
       const z = -clamp(-optimal.z + 0.4, 1.53, 3.15)
       const obscured = service && this.launch.hidden
-      const misread = service && (obscured || Math.random() < [0.48, 0.37, 0.18][this.level])
+      const misread = service && (obscured || Math.random() < [0.48, 0.15, 0.01][this.level])
       const guessed = misread ? [-0.72, -0.12, 0.55][Math.floor(Math.random() * 3)] : clamp(-b.top / 165, -0.45, 0.72)
       this.plan = { hand, x, z, delay: [0.34, 0.29, 0.21][this.level] + rand() * 0.055,
         misread, motion: service ? { ...neutral, up: guessed, across: obscured ? rand() * 0.4 : -b.side / 380 } : neutral }
@@ -555,12 +555,16 @@ export class Game {
     const error = (1 - quality) * (power + 0.24)
     this.ball.vy += rand() * 0.52 * error - 0.13 * error
     const effect = receiveEffect(b, power, motion, hit.fit, s)
-    this.ball.vx += rand() * 0.43 * error + effect.dx
-    this.ball.vy += effect.dy
+    // A clean read lets the receiver compensate for spin at contact.
+    // Concealed serves always enter the guessing branch at every level.
+    const cleanReceive = ai && this.rally === 1 && !this.plan.misread
+    const residual = cleanReceive ? [1, 0.55, 0.08][this.level] : 1
+    this.ball.vx += rand() * 0.43 * error + effect.dx * residual
+    this.ball.vy += effect.dy * residual
     if (ai && this.rally === 1 && this.plan.misread && Math.random() < clamp((Math.abs(b.top) + Math.abs(b.side)) / 145, 0.18, 0.88)) {
       this.ball.vy += b.top < -18 ? -1.6 : 0.95
       this.ball.vx += b.side * s * 0.013
-    } else if (ai && Math.random() < [0.15, 0.11, 0.06][this.level] + Math.max(0, 0.45 - quality) * 0.25)
+    } else if (ai && Math.random() < (cleanReceive ? [0.15, 0.055, 0.005] : [0.15, 0.11, 0.06])[this.level] + Math.max(0, 0.45 - quality) * 0.25)
       this.ball.vy -= 0.99
     this.strike(p, s, hand, combo || label, false, power)
     if (lateralLoop) this.note = lateralLoop
@@ -571,7 +575,7 @@ export class Game {
         this.step = combo
       }
     }
-    if (effect.dy < -0.22) this.spinFault = '下旋未托起'
+    if (effect.dy * residual < -0.22) this.spinFault = '下旋未托起'
     if (effect.dy > 0.16) this.spinFault = '上旋未压住'
     if (!ai)
       this.feedback =

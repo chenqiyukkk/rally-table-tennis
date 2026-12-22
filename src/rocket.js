@@ -61,7 +61,8 @@ export async function attachAthlete(root) {
     const l1 = first.length() * scale,
       l2 = second.length() * scale
     const along = T.MathUtils.clamp((distance * distance + l1 * l1 - l2 * l2) / (2 * distance), 0, l1)
-    pole.addScaledVector(axis, -pole.dot(axis)).normalize()
+    // The concealment pass solves the same arm again from a shifted shoulder.
+    pole = pole.clone().addScaledVector(axis, -pole.dot(axis)).normalize()
     const joint = a
       .clone()
       .addScaledVector(axis, along)

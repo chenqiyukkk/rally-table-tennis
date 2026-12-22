@@ -34,9 +34,9 @@ function handleAxis(sample,clip){
 export function measuredRacket(axis,top,side,hand=1){
   if(!axis || axis.lengthSq()<.5)return null
   const y=axis.clone().normalize()
-  const opening=top<0 ? clamp(-top/115,0,.86) : -clamp(top/310,0,.3)
-  const face=new T.Vector3(.35+side*.003,opening,-Math.sqrt(Math.max(.15,1-opening*opening)))
-  if(hand<0)face.negate()
+  const opening=top<0 ? clamp(-top/115,0,.992) : -clamp(top/310,0,.3)
+  const face=new T.Vector3((.35+side*.003)*(1-.65*Math.max(0,opening)),opening,-Math.sqrt(Math.max(.15,1-opening*opening)))
+  if(hand>0)face.negate() // Local -Z is the forehand rubber.
   const z=face.addScaledVector(y,-face.dot(y))
   if(z.lengthSq()<.025)z.set(0,1,0).addScaledVector(y,-y.y)
   if(z.lengthSq()<.025)z.set(1,0,0).addScaledVector(y,-y.x)
@@ -50,15 +50,25 @@ export function measuredRacket(axis,top,side,hand=1){
 export function capturedServe(kind, plan, wind, ball, toss, swing, age,track=1) {
   const clip = serveRecording(kind,track)
   if(!clip || age > .72) return null
+  const readyFrame = mix(0,clip.toss-1,clamp(wind*.8,0,1))
   let index
   if(Number.isFinite(plan?.previewAge)) index = clip.contact+plan.previewAge*clip.fps
   else if(swing) index = clip.contact + age*clip.fps
   else if(plan?.phase==='ready' || (ball.vy===0 && toss===0))
-    index = mix(0,clip.toss-1,clamp(wind*.8,0,1))
-  else if(ball.vy>=0)
-    index = mix(clip.toss,clip.apex,1-Math.sqrt(1-toss))
+    index = readyFrame
+  else if(ball.vy>=0) {
+    // Hook preparation already blends independently during the lift.
+    const release = kind===2 ? clip.toss : mix(readyFrame,clip.toss,smooth(toss,0,.31))
+    index = release + (clip.apex-clip.toss)*(1-Math.sqrt(1-toss))
+  }
   else index = mix(clip.apex,clip.contact,Math.sqrt(1-toss))
 
+  const guided = kind===0 || kind===2
+  // Map the recording to the current toss. A high toss should extend the
+  // windup, not leave the racket hovering on the ball for half a second.
+  const elapsed = (index-clip.contact)/clip.fps
+  const strikeTime = swing ? age : Number.isFinite(plan?.previewAge) ? plan.previewAge :
+    ball.vy<0 ? -Math.max(0,(ball.vy+Math.sqrt(Math.max(0,ball.vy**2+19.62*(ball.y-1.135))))/9.81) : -1
   const original = frame(clip,index), contact = frame(clip,clip.contact)
   let sample = original
   if(kind===0) {
@@ -85,8 +95,8 @@ export function capturedServe(kind, plan, wind, ball, toss, swing, age,track=1) 
     return {foot, pole, yaw:Math.atan2(-(sample(31+i).x-foot.x),-(sample(31+i).z-foot.z))}
   })
   const armPole = side=>sample(side===1?14:13).sub(sample(side===1?12:11)).normalize()
-  const recovery = swing ? 1 - smooth(age,.36,.73) : 1
-  const nearContact = 1-smooth(Math.abs(index-clip.contact),0,6)
+  const recovery = swing ? 1 - (guided ? smooth(age,.13,.395) : smooth(age,.36,.72)) : 1
+  const nearContact = guided ? 1-smooth(Math.abs(strikeTime),0,.145) : 1-smooth(Math.abs(index-clip.contact),0,6)
   let axis=handleAxis(sample,clip), contactAxis=handleAxis(contact,clip)
   if(kind===2 && contactAxis) {
     // The blade is slightly above the grip at frame 878 in the video.
@@ -97,7 +107,7 @@ export function capturedServe(kind, plan, wind, ball, toss, swing, age,track=1) 
     axis?.lerp(contactAxis,nearContact*.88).normalize()
   }
   return {
-    index, clip, recovery,
+    index, clip, recovery, guided, strikeTime, elapsed,
     hip, shoulderYaw, hipYaw,
     lean:clamp(Math.atan2(local.z,local.y),-1.22,.20),
     roll:clamp(-Math.atan2(local.x,local.y),-.48,.48),

@@ -163,7 +163,22 @@ function applyPractice(pose, side, hit, age) {
   // Shorten the measured arc on low-power drives and at the table.
   const scale = (0.58 + power * 0.42) * (hit.short ? 0.55 : 1)
   sample.wrist.multiplyScalar(scale).clampLength(0, fore ? 0.59 : 0.37)
-  pose.path.lerp(sample.wrist, arm * (fore ? 0.59 : 0.71))
+  // Occluded wrists can jump between two filmed samples. Preserve the
+  // contact tangent of the racket path while keeping the filmed windup.
+  const measured = smooth(Math.abs(age), 0, .085)
+  pose.path.lerp(sample.wrist, arm * measured * (fore ? .59 : .71))
+  // Keep the torso pitched toward the table through the finish. The hip
+  // leads the shoulder and unloads before the arm returns to guard.
+  const transfer = smooth(age, -.155, .075)
+  if (fore) {
+    pose.shift.x = mix(pose.shift.x, .12-.21*transfer, .32*drive)
+    pose.hips = mix(pose.hips, -.48+.76*smooth(age,-.17,.045), .26*drive)
+  } else {
+    pose.shoulders = mix(pose.shoulders, .32-.55*smooth(age,-.105,.11), .46*drive)
+    pose.shift.z -= .048*transfer*drive
+  }
+  pose.lean = clamp(pose.lean, -.82, -.37)
+  pose.shift.y = clamp(pose.shift.y, -.14, .012)
 }
 export function strokePose(p, side, time, incoming, track = side) {
   const hit = incoming ?? p.swing

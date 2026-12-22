@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { makeAthlete } from './athlete.js'
+import { serveRecording } from './serve-capture.js'
 import { trainingBall } from './feedback.js'
 import { clamp } from './physics.js'
 import { styles } from './motion.js'
@@ -98,13 +99,20 @@ function draw() {
       vz: toss ? 0 : side * (age < 0 ? 4 : -6),
     }
     const flight = Math.min(age, 0.14)
+    let progress = 0
     if(toss) {
-      const progress = clamp((age+0.76)/0.76,0,1)
-      b.y = hit.y + Math.sin(Math.PI*progress)*.62
-      b.vy = Math.cos(Math.PI*progress)*2.5
+      const clip = serveRecording(kind,side)
+      const frame = clip.contact + age*clip.fps
+      const rising = frame < clip.apex
+      const duration = rising ? clip.apex-clip.toss : clip.contact-clip.apex
+      const phase = clamp((frame-clip.apex)/duration,-1,1)
+      progress = 1-phase*phase
+      hit.phase = frame < clip.toss ? 'ready' : 'toss'
+      b.y = hit.y + progress*.62
+      b.vy = -phase*1.24*clip.fps/duration
     } else b.y += b.vy * flight + 4.905 * flight ** 2
     b.z += b.vz * age
-    ball.position.set(b.x, b.y, b.z - 0.021 * side)
+    ball.position.set(b.x, b.y, b.z)
     ball.visible = toss || Math.abs(age) < 0.135
     // A fresh input object skips temporal filtering so backwards seeking and
     // normal play land on the same pose, even at a different refresh rate.
@@ -114,7 +122,7 @@ function draw() {
       1 + age,
       false,
       toss,
-      clamp((b.y - 1.13) / 0.45, 0, 1),
+      progress,
       kind,
       0,
       hit,

@@ -433,7 +433,7 @@ function draw(elapsed = 0) {
     setup && g.server === 1,
     toss,
     style,
-    g.tossPower,
+    g.launch?.charge ?? g.tossPower,
     setup && g.server === 1
       ? { ...serviceStroke(
           style,
@@ -533,7 +533,7 @@ function draw(elapsed = 0) {
     if (profile) {
       camera.position.lerp(new T.Vector3(p.x + 1.3, 2.19, p.z + 3.54), profile)
     }
-    const hookProfile = g.server === 1 && style===2 && setup ? 1-k : 0
+    const hookProfile = g.server === 1 && style===2 && (setup || g.phase==='play') ? 1-k : 0
     if(hookProfile) {
       camera.position.lerp(new T.Vector3(p.x+2.68,2.26,p.z+1.93),hookProfile*.92)
       camera.fov = mix(camera.fov,52,hookProfile)

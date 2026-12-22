@@ -5,6 +5,9 @@ import { bladeCenter, wristOffset } from '../src/details.js'
 import { trainingBall } from '../src/feedback.js'
 
 const v = (...args) => new T.Vector3(...args)
+// Measure the centre of a 40 mm ball tangent to the rubber, not a
+// ball embedded halfway through the racket. Use world-space transforms.
+const contactPoint = (bat,hand) => bat.localToWorld(v(0,bladeCenter,-hand*(.020+.007)))
 const scene = new T.Scene()
 const player = makeAthlete(scene, false)
 const cpu = makeAthlete(scene, true)
@@ -42,7 +45,7 @@ function layout(serves = false) {
     camera.position.set(1.92 * side, 1.36, (2 - 2.67) * side)
     camera.lookAt(0, 0.83, side * 2)
     ball.visible = serves ? index !== 3 : index === 1
-    ball.position.set(hit.x, hit.y, hit.z - 0.021 * side)
+    ball.position.set(hit.x, hit.y, hit.z)
     renderer.setScissor(x, y, 319, 391)
     renderer.setViewport(x, y, 319, 391)
     renderer.render(scene, camera)
@@ -69,7 +72,7 @@ window.verifyAthletes = async () => {
         scene.updateMatrixWorld(true)
         const wrist = bone('R_Hand').getWorldPosition(v())
         measure('wristError', bat.localToWorld(wristOffset.clone()).distanceTo(wrist))
-        const center = bat.localToWorld(v(0, bladeCenter, 0))
+        const center = contactPoint(bat,1)
         if (age === 0) measure('contactError', center.distanceTo(v(ball.x, ball.y, ball.z)))
         return center
       }
@@ -126,7 +129,7 @@ window.verifyAthletes = async () => {
             foot ??= ankle
             measure('footError', ankle.distanceTo(foot))
             measure('maxArmLength', bone('R_Hand').position.length() + bone('R_Forearm').position.length())
-            const center = bat.localToWorld(v(0, bladeCenter, 0))
+            const center = j===0 ? contactPoint(bat,hand) : bat.localToWorld(v(0,bladeCenter,0))
             if (j === 0) {
               measure('contactError', center.distanceTo(v(hit.x, y, hit.z)))
               report.strikes++
@@ -161,6 +164,8 @@ window.verifyServes = () => {
             y: 1.135,
             z: 1.54,
             kind,
+            hidden: kind===2 && track<0,
+            headGap: .25,
             hand,
             top,
             side: kind === 2 ? 65 : -44,
@@ -196,9 +201,16 @@ window.verifyServes = () => {
               for (const joint of ['Clavicle', 'Thigh', 'Foot']) {
                 const left = root.getObjectByName('Bip01_L_' + joint).getWorldPosition(v())
                 const across = bone(joint).getWorldPosition(v()).sub(left).normalize()
-                if (j <= 0) r.sideways = Math.min(r.sideways ?? 1, across.z)
+                // Full profile during preparation. Rotation starts before contact.
+                if (j <= -14) r.sideways = Math.min(r.sideways ?? 1, across.z)
                 if (j === 32) r.returned = Math.min(r.returned ?? 1, across.x)
               }
+            }
+            if (kind===0 || kind===2) {
+              const across = bone('Foot').getWorldPosition(v()).sub(root.getObjectByName('Bip01_L_Foot').getWorldPosition(v()))
+              const knees = bone('Calf').getWorldPosition(v()).sub(root.getObjectByName('Bip01_L_Calf').getWorldPosition(v()))
+              if (across.length()<.35 || across.x<0 || knees.dot(across.normalize())<.09)
+                throw new Error('Crossed stance '+[track,kind,hand,top,j])
             }
             const wrist = bone('Hand').getWorldPosition(v())
             const elbow = bone('Forearm').getWorldPosition(v())
@@ -210,7 +222,7 @@ window.verifyServes = () => {
               }
             }
             prev = elbow
-            const center = bat.localToWorld(v(0, bladeCenter, 0))
+            const center = j===0 ? contactPoint(bat,hand) : bat.localToWorld(v(0,bladeCenter,0))
             const bend = (wrist.clone().sub(elbow).angleTo(center.clone().sub(wrist)) * 180) / Math.PI
             if (bend > r.bend) r.bj = j
             r.bend = Math.max(r.bend, Math.round(bend))
