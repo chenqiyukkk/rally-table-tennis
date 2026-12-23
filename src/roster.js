@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { makeAthlete } from './athlete.js'
-import { athlete, athletes, captainSkill, reachSkill, shoutSkill, chopSkill, heartSkill, jpenSkill, leftHandSkill, opponentOf, playableId, resilienceSkill, skillsOf } from './characters.js'
+import { athlete, athletes, captainSkill, reachSkill, shoutSkill, chopSkill, heartSkill, jpenSkill, leftHandSkill, playerModel, rivalModel, playableId, resilienceSkill, skillsOf } from './characters.js'
 import { skillColor, skillIcon } from './skill-icons.js'
 import { skillBinding } from './gojo-hud.js'
 import { conditionProfile, form, shoutBoost } from './condition.js'
@@ -355,13 +355,13 @@ function showRatings(profile) {
 }
 
 export function showPlayers(game) {
-  const mine = athlete(game.athleteId), rival = opponentOf(game)
+  const mine = playerModel(game), rival = rivalModel(game)
   $('myAthlete').textContent = mine.name
   $('theirAthlete').textContent = rival.name
   $('scoreboard').style.setProperty('--mine', mine.color)
   $('scoreboard').style.setProperty('--rival', rival.color)
   $('swapMotion').checked = mine.id === 'fan'
-  $('motionSetting').hidden = !!game.online || !!game.ranked || !!mine.skill
+  $('motionSetting').hidden = !!game.online || !!game.ranked || !!game.career || !!mine.skill
   $('motionSetting').querySelector('label').textContent = game.training ? '使用小橙动作' : '小橙出场（换角重开）'
   const settings = game.online && !game.ranked ? '设置 · 比赛继续' : '暂停'
   $('pause').title = document.documentElement.classList.contains('touch-play') ? settings : settings + ' (Esc)'

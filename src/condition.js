@@ -14,6 +14,7 @@ export function isKeyPoint([a, b]) {
 export function freshCondition(profile) {
   return {
     id: profile.id,
+    ...(profile.id === 'career' && { ratings: profile }),
     // Only equipment that changes the ratings needs to travel with the seat.
     ...(profile.blade && { blade: profile.blade }),
     stamina: profile.stamina,
@@ -32,7 +33,7 @@ export function freshCondition(profile) {
   }
 }
 
-export const conditionProfile = (c) => athlete(c.id, c)
+export const conditionProfile = (c) => c.ratings ?? athlete(c.id, c)
 
 const neutral = { speed: 1, response: 1, spread: 1, strength: 1, quality: 0, cost: 1 }
 export function form(c, power = 0) {

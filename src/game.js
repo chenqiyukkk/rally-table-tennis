@@ -1,7 +1,7 @@
 import { L, W, R, clamp, mix, placeServe, blank, advance, drive, predict } from './physics.js'
 import { athlete, handedness, extraReach, shoutSkill, captainSkill, chopSkill, heartSkill, jpenSkill, resilienceSkill, opponentOf, playableId, manongSkills, swapSkill } from './characters.js'
 import { newGojo, endGojoRally, canCast, requestCast, advanceGojo, fieldForce, sixEyesRate, timeToSample } from './gojo.js'
-import { HELL_LEVEL } from './difficulty.js'
+import { ADVANCED_LEVEL, HELL_LEVEL } from './difficulty.js'
 import { newManong, criticalDrive, settleManong } from './manong.js'
 import { advanceActions } from './emotes.js'
 import { canReview, challenge, judgeServe, advanceReview } from './review.js'
@@ -163,7 +163,7 @@ export class Game {
     this.ready()
   }
   get level() {
-    return this._level
+    return this.career ? ADVANCED_LEVEL : this._level
   }
   get hell() {
     return this.level === HELL_LEVEL && !this.isPvp && !this.training
@@ -200,10 +200,12 @@ export class Game {
     const previous = athlete(this.athleteId, this._equipment)
     this._equipment = kit
     const current = athlete(this.athleteId, kit)
-    if (this.conditions && previous !== current) this.conditions[0] = freshCondition(current)
+    if (!this.career && this.conditions && previous !== current) this.conditions[0] = freshCondition(current)
   }
   resetConditions() {
-    this.conditions = [freshCondition(athlete(this.athleteId, this.equipment)), freshCondition(opponentOf(this))]
+    this.conditions = this.career
+      ? this.career.profiles.map(freshCondition)
+      : [freshCondition(athlete(this.athleteId, this.equipment)), freshCondition(opponentOf(this))]
     this.timeout = null
   }
   requestTimeout(seat = 0) {
@@ -233,6 +235,7 @@ export class Game {
       (this.launch?.captainServe === true || (this.hookRules && this.launch?.kind === 2))
   }
   get skill() {
+    if (this.career) return undefined
     const skill = athlete(this.athleteId).skill
     if (this.training && (skill === heartSkill || (skill === chopSkill && !this.machine))) return undefined
     return skill?.passive || this.hookRules || (skill === shoutSkill && !this.training) ? skill : undefined

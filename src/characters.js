@@ -152,3 +152,7 @@ export const extraReach = (id) => athlete(id).skill?.extra ?? 0
 export function opponentOf(game) {
   return athlete(game.rivalId ?? (game.athleteId === 'fan' ? 'ma' : 'fan'), game.rivalEquipment)
 }
+
+// Career models keep their colours and animations without altering hitboxes or skills.
+export const playerModel = game => athlete(game.career?.athleteId ?? game.athleteId)
+export const rivalModel = game => game.career ? athlete(game.career.rivalId) : opponentOf(game)

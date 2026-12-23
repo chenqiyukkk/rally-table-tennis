@@ -52,7 +52,10 @@ export function courtPointer(court, look, { onAim, onEscape, touchMode, playable
       // Cancelling pointerdown would suppress mouse events needed for
       // relative motion and simultaneous left/right button changes.
       e.stopPropagation()
-      if (!document.pointerLockElement && e.isTrusted) court.setPointerCapture?.(e.pointerId)
+      // Chrome can reject capture after a serve requests pointer lock but
+      // before pointerlockchange exposes the new lock to the document.
+      if (!pending && !exiting && !document.pointerLockElement && e.isTrusted)
+        court.setPointerCapture?.(e.pointerId)
     }, true)
     window.addEventListener('mousedown', e => {
       if (alt || !playable() || !e.composedPath().includes(court)) return

@@ -19,7 +19,7 @@ try {
     assert.ok(
       modes.x >= 0 && modes.x + modes.width <= width && modes.y >= 0 && modes.y + modes.height <= height,
     )
-    assert.equal(await p.locator('#homeMenu .mode-tile').count(), 6)
+    assert.equal(await p.locator('#homeMenu .mode-tile').count(), 7)
     assert.equal(await p.locator('.mode-tile').last().getAttribute('id'), 'homeEquipment')
     const rail = await p.locator('.home-rail').boundingBox()
     const title = await p.locator('.mode-list').boundingBox()

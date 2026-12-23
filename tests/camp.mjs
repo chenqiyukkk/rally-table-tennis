@@ -22,9 +22,11 @@ try {
   await page.evaluate(() => {
     Math.random = () => 0.5
   })
-  // Wrap from tutorial to equipment, then move through the roster to camp.
+  // Wrap from tutorial to equipment, then move through the roster and career to camp.
   await key('ArrowUp')
   await key('ArrowUp')
+  await key('ArrowUp')
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'homeCareer')
   await key('ArrowUp')
   assert.equal(await page.evaluate(() => document.activeElement.id), 'homeCamp')
   await key('Enter')
