@@ -13,6 +13,49 @@ export const looks = {
   dazuo: { head: dazuoPortrait, kit: 0xffb61e, trim: 0x192d58, leftBand: true, rightBand: true },
   xiaozhan: { head: xiaozhanPortrait, kit: 0x6023bb, trim: 0xe085ff, leftBand: true, rightBand: true },
   liuge: { head: liugePortrait, kit: 0xc6ef54, trim: 0x075058, leftBand: true },
+  manong: { head: manongPortrait, kit: 0xbd1736, trim: 0xffac36, leftBand: true, rightBand: true },
+}
+
+function manongPortrait() {
+  const head = new T.Group()
+  const steel = 0x272538, coal = 0x0c0c19, scarlet = 0xe12629, fire = 0xffa324
+  form(head, 0xffebd9, [0, 0, 0], [0.108, 0.111, 0.102])
+  form(head, coal, [0, 0.055, 0.025], [0.12, 0.091, 0.117])
+  form(head, steel, [0, -0.009, 0.078], [0.101, 0.074, 0.065])
+  // A central flame and two swept ridges give the hair a sharp silhouette.
+  for (let i = -3; i <= 3; i++) {
+    const x = i * 0.031, h = 0.2 - Math.abs(i) * 0.018
+    sweep(head, i % 2 ? coal : steel, [
+      [x, 0.062, -0.058 + i * i * 0.004], [x, 0.104, -0.028],
+      [x * 1.22, h - 0.05, 0.057], [x * 1.56, h - 0.03, 0.145],
+    ], [0.025, 0.037, 0.032, 0.0005])
+    if (Math.abs(i) < 2) sweep(head, i ? scarlet : fire, [
+      [x, 0.051, -0.088], [x, 0.114, -0.07],
+      [x * 1.21, h - 0.017, -0.002], [x * 1.47, h, 0.073],
+    ], [0.018, 0.028, 0.017, 0.0005])
+  }
+  mesh(new T.CylinderGeometry(0.115, 0.118, 0.048, 48), coal, head, 0, 0.046, 0.001)
+  for (const s of [-1, 1]) {
+    // Gold brackets frame the centre of the black headband.
+    sweep(head, fire, [[s * 0.011, 0.06, -0.117], [s * 0.029, 0.046, -0.115],
+      [s * 0.011, 0.032, -0.118]], [0.003, 0.005, 0.003])
+    sweep(head, scarlet, [[s * 0.05, 0.046, -0.106], [s * 0.103, 0.047, -0.058],
+      [s * 0.117, 0.047, 0.011]], [0.001, 0.006, 0.007])
+    // Lowered brows and a split, armoured jaw remain readable at match scale.
+    form(head, coal, [s * 0.037, -0.009, -0.096], [0.035, 0.015, 0.006], [0, s * 0.34, s * 0.29])
+    form(head, scarlet, [s * 0.036, -0.012, -0.102], [0.023, 0.008, 0.005], [0, s * 0.34, s * 0.29])
+    form(head, fire, [s * 0.032, -0.013, -0.106], [0.005, 0.007, 0.002])
+    sweep(head, coal, [[s * 0.009, -0.008, -0.106], [s * 0.039, 0.005, -0.097],
+      [s * 0.082, 0.022, -0.069]], [0.007, 0.012, 0.002])
+    sweep(head, steel, [[s * 0.096, 0.019, -0.039], [s * 0.081, -0.047, -0.047],
+      [s * 0.044, -0.084, -0.057], [0, -0.102, -0.05]], [0.012, 0.024, 0.026, 0.016])
+    sweep(head, scarlet, [[s * 0.087, -0.019, -0.066], [s * 0.065, -0.042, -0.075],
+      [s * 0.039, -0.057, -0.083]], [0.007, 0.006, 0.001])
+  }
+  sweep(head, coal, [[-0.027, -0.063, -0.082], [0, -0.05, -0.094],
+    [0.027, -0.063, -0.082]], [0.002, 0.005, 0.002])
+  combine(head)
+  return head
 }
 
 function liugePortrait() {

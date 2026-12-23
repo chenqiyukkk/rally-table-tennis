@@ -33,8 +33,16 @@ try {
   for (const pose of characters) {
     assert.ok(pose.impact < 0.0001 && pose.grip < 0.0001 && pose.shoulder > 0, JSON.stringify(pose))
     if (pose.id === 'gibbon') assert.ok(pose.arm > 0.65, JSON.stringify(pose))
+    if (pose.id === 'manong') assert.ok(pose.shoulderRadius > 0.09 && pose.kneeRadius > 0.06)
+    if (pose.id === 'ma') assert.ok(pose.shoulderRadius < 0.06 && pose.kneeRadius < 0.05)
   }
   console.log('New player contacts and switching hands:', characters.length)
+  const mobility = await page.evaluate(() => window.verifyMobility())
+  for (const sample of mobility) {
+    assert.ok(sample.drop > 0.23 && sample.feet < 0.001 && sample.contact < 0.0001, JSON.stringify(sample))
+    assert.ok(sample.travel > 0.12 && sample.change > 0.09, JSON.stringify(sample))
+  }
+  console.log('Crouch, low contact and airborne swings checked:', mobility.length)
   const flicks = await page.evaluate(() => window.verifyFlick())
   assert.equal(flicks.length, 8)
   for (const f of flicks) {

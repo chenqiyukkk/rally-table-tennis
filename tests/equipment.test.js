@@ -98,7 +98,8 @@ test('penhold boosts a forehand drive but never turns a jump or long serve into 
   const fh = hit(jp, 1, loop),
     stock = hit(shake, 1, loop)
   assert.ok(-fh.ball.vz > -stock.ball.vz * 1.08 && fh.ball.top > stock.ball.top)
-  for (const id of Object.keys(athletes)) {
+  for (const { id, cpuOnly } of Object.values(athletes)) {
+    if (cpuOnly) continue
     for (const [args, overTable] of [
       [{ pz: 1.54, z: 1.11 }, true],
       [{ pz: 1.54, z: 1.11, serve: true }, true],

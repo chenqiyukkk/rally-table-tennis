@@ -23,7 +23,7 @@ const types = {
 }
 const web = createServer(async (req, res) => {
   const path = new URL(req.url, origin).pathname.slice(1)
-  if (!/^(index\.html|rally\.js|style\.css|assets\/[a-z-]+\.webp|assets\/yoshi\.mp3)$/.test(path))
+  if (!/^(index\.html|rally\.js|style\.css|assets\/[a-z-]+\.(webp|mp3))$/.test(path))
     return res.writeHead(404).end()
   res.setHeader('Content-Type', types[extname(path)])
   res.end(await readFile(path))
@@ -57,6 +57,7 @@ try {
   const [host, guest] = pages
   await host.click('#homeCharacters')
   const shapes = new Set()
+  const icons = new Set()
   for (const [id, ratings] of [
     ['ma', [82, 97, 81, 75, 72, 88]],
     ['fan', [100, 65, 86, 94, 78, 72]],
@@ -67,6 +68,7 @@ try {
     ['gibbon', [52, 98, 92, 90, 75, 93]],
     ['dazuo', [88, 95, 80, 87, 67, 83]],
     ['liuge', [97, 94, 76, 86, 66, 81]],
+    ['manong', [100, 100, 100, 100, 100, 100]],
   ]) {
     await host.click('[data-profile="' + id + '"]')
     const chart = host.locator('#attributeChart')
@@ -80,6 +82,11 @@ try {
     })
     assert.deepEqual(plotted, ratings)
     shapes.add(await host.getAttribute('#attributeShape', 'points'))
+    const paths = await host.locator('#skillList article .skill-icon path').evaluateAll(
+      nodes => nodes.map(node => node.getAttribute('d')),
+    )
+    assert.equal(paths.length, await host.locator('#skillList article').count())
+    for (const path of paths) icons.add(path)
     if (id === 'dazuo') {
       assert.deepEqual(await host.locator('#skillList article b').allTextContents(), ['天生的左手将', '哟西！'])
       assert.equal(await host.innerText('#skillList .active kbd'), 'C')
@@ -92,7 +99,8 @@ try {
     }
     await host.click('#backCharacters')
   }
-  assert.equal(shapes.size, 9)
+  assert.equal(shapes.size, 10)
+  assert.equal(icons.size, 11)
   await host.click('[data-profile="captain"]')
   assert.match(await host.innerText('#skillList'), /联机.*随机加旋.*人机.*80%/)
   await host.click('#rotateRight')
@@ -120,7 +128,11 @@ try {
   await host.waitForSelector('#pickCharacter')
   assert.match(await host.innerText('#pickName'), /队长/)
   await host.click('#pickCharacter')
+  await host.click('[data-profile=manong]')
+  assert.ok(await host.isDisabled('#useCharacter'))
+  await host.click('#backCharacters')
   await host.click('[data-profile=captain]')
+  assert.ok(await host.isEnabled('#useCharacter'))
   assert.match(await host.innerText('#skillList'), /藏锋[\s\S]*随机加旋/)
   await host.click('#useCharacter')
   for (const p of pages) await lockPicks(p)
@@ -133,6 +145,9 @@ try {
   assert.deepEqual(await stats(guest, 'my'), [72, 78])
   assert.ok(await guest.isDisabled('#timeoutButton'))
   assert.equal(await guest.isVisible('#skillButton'), false)
+  assert.ok(await host.isVisible('footer #skillButton .skill-icon'))
+  assert.equal(await host.locator('#scoreboard .skill-icon').count(), 0)
+  assert.ok(await host.locator('#skillButton').evaluate(el => el.getBoundingClientRect().top > innerHeight * .75))
   await host.keyboard.press('e')
   await host.keyboard.press('e')
   await host.waitForSelector('#hookOption')
@@ -173,6 +188,18 @@ try {
   assert.ok(await guest.isDisabled('#timeoutButton'))
   await host.keyboard.press('c')
   await host.waitForFunction(() => document.getElementById('skillStatus').textContent === '随机旋转已就绪')
+  await Promise.all(pages.map(async (page, seat) => {
+    const cast = page.locator('.skill-cast[data-side="' + (seat ? 'rival' : 'mine') + '"]')
+    await cast.waitFor()
+    assert.equal(await cast.locator('strong').textContent(), seat ? '对手队长' : '我方队长')
+    assert.equal(await cast.locator('b').textContent(), '藏锋')
+    assert.equal(await cast.locator('.skill-icon').count(), 1)
+    assert.equal(await cast.locator('span').textContent(), '接发瞬间变旋')
+    if (process.env.CAPTURE) {
+      await page.waitForTimeout(300)
+      await page.screenshot({ path: '.deploy/captain-' + seat + '.jpg' })
+    }
+  }))
   await host.keyboard.press('e')
   await host.waitForFunction(() => document.getElementById('kind').textContent === '砍式发球')
   await host.keyboard.press('Space')
@@ -184,6 +211,8 @@ try {
   assert.ok(await host.isVisible('#spinMonitor'))
   // Let this one through so the two-point cooldown is deterministic.
   await host.waitForFunction(() => document.getElementById('skillStatus').textContent === '冷却 2 回合')
+  assert.ok(await host.isDisabled('#skillButton'))
+  await Promise.all(pages.map(page => page.waitForSelector('.skill-cast', { state: 'detached' })))
   await guest.waitForSelector('#spin')
   assert.deepEqual(
     await host.locator('#me,#them').allTextContents(),
@@ -239,6 +268,7 @@ try {
   await guest.waitForFunction(() => document.getElementById('theirAthlete').textContent === '长臂猿')
   assert.equal(await host.innerText('#skillLabel'), '长臂护台')
   assert.equal(await guest.innerText('#skillLabel'), '哟西！')
+  assert.equal(await guest.locator('#skillDock .skill-icon').count(), 2)
   assert.match(await guest.innerText('#skillStatus'), /士气 \+14/)
   await guest.keyboard.press('c')
   await Promise.all(pages.map(page => page.waitForSelector('#shout:not([hidden])')))

@@ -39,6 +39,11 @@ export function advance(b, t) {
     z = b.z,
     x = b.x
   fly(b, t)
+  // A scoop from below the table must lift past the apron before
+  // crossing the edge. The ball cannot rise through the playing surface.
+  if (y < H + R && b.y < H + R && b.vy > 0 &&
+      (Math.abs(x) > W || Math.abs(z) > L) && Math.abs(b.x) <= W && Math.abs(b.z) <= L)
+    return 'long'
   if (z * b.z <= 0 && z !== 0) {
     const f = z / (z - b.z)
     const crossing = mix(y, b.y, f)
@@ -100,11 +105,14 @@ export function drive(p, x, z, time, top = 0, side = 0, clearance = 0.046) {
   for (let j = 0; j < 7; j++) {
     b = solve(p, x, z, time, top, side)
     const q = { ...b }
-    while (q.z * p.z > 0 && q.y > 0.3 && Math.abs(q.z) < 6) {
+    let edgeDeficit = 0
+    for (let i = 0; i < time * 240 && q.z * p.z > 0 && q.y > R; i++) {
       fly(q, 1 / 240)
+      if (p.y < H + R && Math.abs(q.x) <= W && Math.abs(q.z) <= L)
+        edgeDeficit = Math.max(edgeDeficit, H + R + clearance - q.y)
       if (Math.abs(q.vz) < 0.05) break
     }
-    const deficit = NET + R + clearance - q.y
+    const deficit = Math.max(edgeDeficit, NET + R + clearance - q.y)
     if (deficit <= 0.004) break
     time += Math.min(0.18, deficit * 1.12)
   }
@@ -181,8 +189,8 @@ export function predict(ball, receiver, remaining) {
       if (--remaining < 0) break
       if (!remaining) landing = { ...b }
     }
-    if (!remaining && b.z * receiver > 0 && b.y > 0.47 && i % 3 === 0) samples.push({ ...b, t: i * dt })
-    if (b.y < 0.47 || Math.abs(b.z) > 4) break
+    if (b.y <= R || (remaining && event === 'long')) break
+    if (!remaining && b.z * receiver > 0 && i % 3 === 0) samples.push({ ...b, t: i * dt })
   }
   return { landing, samples, event }
 }

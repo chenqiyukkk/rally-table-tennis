@@ -24,7 +24,7 @@ const bundle = await build({
     window.card=(ma,poster,id)=>{
       const pen=id==='liuge'
       // Show both the square blade and the extended follow-through of the one-sided attack.
-      const age=pen ? (poster ? .118 : .074) : poster ? (ma?.076:.038) : ma?.116:-.054
+      const age=id==='manong' ? .092 : pen ? (poster ? .118 : .074) : poster ? (ma?.076:.038) : ma?.116:-.054
       const hand=ma&&!pen?1:-1
       const dir=id==='dazuo'?-1:1
       const hit={x:dir*(hand>0?.43:-.16),y:1.04,z:1.55,label:pen?'直板反手攻':ma?'正手弧圈':'反手快拨',hand,power:.8,time:1}
@@ -36,7 +36,10 @@ const bundle = await build({
       const span=poster?(id==='gibbon'?1.015:.93):.526
       cam.left=cam.bottom=-span;cam.right=cam.top=span
       cam.updateProjectionMatrix()
-      if(pen){
+      if(id==='manong'){
+        cam.position.set(-.25,1.50,-1)
+        cam.lookAt(-.14,1.22,1.8)
+      }else if(pen){
         cam.position.set(...(poster ? [-1.8,.78,-1.32] : [1.95,1.3,-1]))
         cam.lookAt(...(poster ? [.185,.795,1.89] : [.29,1.18,1.8]))
       }else if(poster){

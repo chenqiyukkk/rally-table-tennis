@@ -75,14 +75,14 @@ test('only the reviewed leaderboard result can be removed, independently for eac
   try {
     const path = join(dir, 'rankings.json'),
       board = boardStore(path)
-    board.record(1, '甲', 11, 7)
+    board.record(3, '甲', 11, 7)
     board.record(2, '甲', 11, 7)
-    const old = board.list(1)[0]
-    board.record(1, '甲', 11, 4)
-    assert.equal(board.remove({ level: 1, ...old }), undefined)
-    assert.ok(board.remove({ level: 1, ...board.list(1)[0] }))
+    const old = board.list(3)[0]
+    board.record(3, '甲', 11, 4)
+    assert.equal(board.remove({ level: 3, ...old }), undefined)
+    assert.match(board.remove({ level: 3, ...board.list(3)[0] }), /地狱榜/)
     const reloaded = boardStore(path)
-    assert.equal(reloaded.list(1).length, 0)
+    assert.equal(reloaded.list(3).length, 0)
     assert.equal(reloaded.list(2).length, 1)
   } finally {
     rmSync(dir, { recursive: true, force: true })

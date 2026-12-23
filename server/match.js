@@ -2,9 +2,10 @@ import { Game, isMoveKey } from '../src/game.js'
 import { judgeServe } from '../src/review.js'
 import { dt, clamp } from '../src/physics.js'
 import { neutral } from '../src/motion.js'
-import { athlete } from '../src/characters.js'
 import { normalizeEquipment } from '../src/equipment.js'
 import { canTakeTimeout, takeTimeout, settlePoint } from '../src/condition.js'
+import { shoutSkill } from '../src/characters.js'
+import { advanceActions, canEmote, normalizeWheel } from '../src/emotes.js'
 
 // Only the server or current receiver advances the ball. Rotate the court
 // 180 degrees at each stroke so both seats use the same court-relative controls.
@@ -15,14 +16,16 @@ function turn(p) {
   return q
 }
 export class Match {
-  constructor(athleteIds = ['ma', 'fan'], first = 0, equipment = []) {
+  constructor(athleteIds = ['ma', 'fan'], first = 0, equipment = [], wheels = []) {
     this.games = [new Game(), new Game()]
+    this.wheels = this.games.map((_, i) => normalizeWheel(wheels[i]))
+    this.emoteSeq = 0
     // Lock only the blade and rubber choices. Never copy speed, spin or
     // character abilities from a packet, even when both seats pick the same player.
     const rackets = [normalizeEquipment(equipment[0]), normalizeEquipment(equipment[1])]
     this.games.forEach((g, i) => {
       g.online = g.pvpHooks = true
-      g.athleteId = athlete(athleteIds[i]).id
+      g.athleteId = athleteIds[i]
       g.equipment = rackets[i]
       g.rivalEquipment = rackets[1 - i]
     })
@@ -113,6 +116,12 @@ export class Match {
   input(i, msg) {
     const { op, v, m, yaw } = msg
     const p = this.games[i]
+    // Inspect the shared phase here. The inactive seat can still be in the
+    // previous shot's phase, including when a point has just been awarded.
+    if (op === 'skill' && p.skill === shoutSkill && this.current.phase !== 'over') {
+      if (p.useSkill() && i !== this.active) this.receiveHand = null
+      return
+    }
     if (this.timeout) return
     if (op === 'challenge') return this.current.challenge(i === this.active ? 1 : -1)
     if (this.current.review) {
@@ -154,7 +163,15 @@ export class Match {
       }
       return
     }
-    if (['over', 'point'].includes(this.current.phase)) return
+    if (this.current.phase === 'over') return
+    if (op === 'press' && (v === 1 || v === -1)) p.human.emote = null
+    if (op === 'emote') {
+      if (typeof v !== 'string' || !this.wheels[i].includes(v) || !canEmote(p) ||
+          (i !== this.active && this.receiveHand != null) || p.human.emote?.age < 0.2) return
+      p.human.emote = { id: v, age: 0, seq: ++this.emoteSeq }
+      return
+    }
+    if (this.current.phase === 'point') return
     if (Number.isFinite(yaw)) p.moveYaw = clamp(yaw, -Math.PI, Math.PI)
     if (m && typeof m === 'object')
       for (const k of Object.keys(neutral))
@@ -164,9 +181,10 @@ export class Match {
       if (op === 'up') p.keyUp(v)
     }
     if (op === 'jump' && this.current.phase === 'play') p.jump()
-    // The receiver can shout even when the other seat owns the ball.
     if (op === 'skill') return p.useSkill()
+    if (p.shouting && ['charge', 'toss', 'press', 'release'].includes(op)) return
     if (this.active !== i) {
+      if (this.current.phase === 'play' && op === 'press' && (v === 1 || v === -1)) p.airSwing(v)
       if (this.current.phase === 'toss' && (v === 1 || v === -1)) {
         if (op === 'press') this.receiveHand = v
         if (op === 'release' && this.receiveHand === v) this.receiveHand = null
@@ -188,6 +206,7 @@ export class Match {
     this.settle()
   }
   update(seconds) {
+    for (const game of this.games) advanceActions(game.human, seconds)
     if (this.timeout) {
       this.timeout.remaining -= seconds
       if (this.timeout.remaining <= 0) this.timeout = null
@@ -280,6 +299,7 @@ export class Match {
       note: side === 1 || (g.challenged && rally === 1) ? g.note : '',
       conditions: p.conditions,
       serverCharging: g.charging !== null,
+      serveTime: phase === 'ready' && this.serveTime != null ? Math.ceil(this.serveTime) : null,
       timeout: this.timeout && {
         seat: this.timeout.seat ^ i,
         remaining: this.timeout.remaining,
@@ -290,7 +310,7 @@ export class Match {
       events: this.events
         .filter(([name, , seat]) => name !== 'reset' || seat === i)
         .map(([name, v, seat]) => {
-          if (name === 'shout') return [name, { ...v, mine: seat === i }]
+          if (name === 'shout' || name === 'skillCast') return [name, { ...v, mine: seat === i }]
           return [name, name === 'point' && ended ? (this.winner === i ? 1 : -1) : v]
         }),
     }

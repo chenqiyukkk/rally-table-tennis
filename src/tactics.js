@@ -9,6 +9,7 @@ export const smashHeight = 1.32
 export const airDepth = 0.44
 export const shortContact = 0.67
 export const jumpTiming = { lift: 0.045, hit: 0.065, lastHit: 0.465, land: 0.505, ready: 0.65 }
+export const cpuSpeed = [1.59, 1.96, 2.48, 3.35]
 
 export const jumpAge = (player, time) => (player.jumpAt == null ? Infinity : time - player.jumpAt)
 
@@ -64,9 +65,68 @@ export function smashCue(g) {
   return { move, left: peak.t - g.elapsed }
 }
 
+// Read the opponent's momentum once. Attack the open corner, occasionally
+// play behind a recovering opponent or jam a stationary receiver at the body.
+export function manongAim(human) {
+  const x = human.x + 0.14 * human.vx
+  const choice = Math.random()
+  if (Math.abs(x) <= 0.38 && choice < 0.24) return x
+  const open = Math.abs(x) > 0.15 ? -Math.sign(x) : choice > 0.62 ? 1 : -1
+  const reverse = Math.abs(x) > 0.15 && choice > 0.82
+  return (reverse ? -open : open) * (0.68 + 0.25 * Math.random())
+}
+
+function manongPlan(g, service) {
+  const { ai, ball, samples, human } = g
+  const speed = Math.hypot(ball.vx, ball.vz)
+  const peak = samples.reduce((a, b) => b.y > a.y ? b : a)
+  const attack = peak.y >= smashHeight && peak.y < 2.12 && peak.z < -1.08 && peak.t >= 0.42
+  const smash = g.last.includes('扣杀')
+  const retreat = !attack && !service && samples.at(-1).z < -2.08 &&
+    (smash || ai.z < -2.5 || (speed > 9 && Math.random() < 0.43))
+  const delay = (smash ? 0.137 : 0.09) + Math.random() * 0.035
+  // Pick a contact AFTER the bounce. Step back for long serves so a
+  // backhand loop is not crowded into a flick. Penalise late footwork.
+  const deepServe = service && -g.landing.z >= longDepth
+  const target = retreat ? 2.32 : deepServe ? 1.61 : -g.landing.z < shortDepth ? 1.06 : 1.49
+  const rank = k => {
+    const lateral = Math.min(Math.abs(k.x + 0.39 - ai.x), Math.abs(k.x - 0.155 - ai.x))
+    const travel = Math.hypot(lateral, k.z - 0.46 - ai.z)
+    const late = Math.max(0, travel - cpuSpeed[g.level] * (k.t - delay - 0.04))
+    return k.y - 0.65 * Math.abs(k.z + target) - 0.72 * late
+  }
+  const contact = attack ? peak : samples.reduce((a, b) => rank(b) > rank(a) ? b : a)
+  const hand = contact.x - ai.x < (attack ? 0.22 : -0.12) ? 1 : -1
+  const x = clamp(contact.x + (hand === 1 ? 0.39 : -0.155), -2.85, 2.85)
+  const z = -clamp(-contact.z + (attack ? airDepth : 0.47), deepServe ? 1.93 : 1.49, 3.78)
+  const aim = manongAim(human)
+  const plan = { hand, x, z, delay, aim, retreat, motion: neutral, charge: 0.6 }
+  if (service && g.launch?.hidden) {
+    // Even this opponent must guess a concealed serve.
+    return { ...plan, misread: true, motion: { ...neutral, up: Math.random() * 1.4 - 0.75 } }
+  }
+  if (attack) return { ...plan, attack, jump: peak.t - 0.27, charge: 0.97 }
+  const choice = Math.random()
+  const short = !deepServe && -contact.z < L - 0.13
+  const touch = short && (human.z > 2.5 || choice < 0.16)
+  if (touch) return { ...plan, charge: 0.18 }
+  if (retreat && choice < (smash ? 0.54 : 0.14)) return { ...plan, lob: true, charge: 0.27 }
+  if ((retreat && choice < 0.4) || (short && choice < 0.36)) {
+    return { ...plan, charge: 0.42, motion: { ...neutral, up: -0.82, pitch: 0.6 } }
+  }
+  if (!service && !retreat && speed > 9 && choice < 0.32) return { ...plan, charge: 0.23 }
+  if (!retreat && !short && contact.top > -12 && choice > 0.79) return plan
+  // Lift backspin and brush across the ball to bend the return toward the sideline.
+  const up = contact.top < -12 ? 0.82 : 0.44 + Math.random() * 0.31
+  const across = Math.sign(aim) * (0.18 + Math.random() * 0.36)
+  return { ...plan, motion: { aim, up, across, speed: 0.52, pitch: 0.55 } }
+}
+
 // Decide once per incoming ball. All targets still have to be reached
 // through ordinary movement and the same bounce/contact tests as a human.
-export function cpuRallyPlan(g) {
+export function cpuRallyPlan(g, service = false) {
+  if (g.hell) return manongPlan(g, service)
+  if (service) return null
   const { samples, level, ball, ai, last } = g
   const high = samples.reduce((a, b) => (b.y > a.y ? b : a))
   if (high.y >= smashHeight && high.y < 2.12 && high.z < -1.08) {

@@ -1,16 +1,75 @@
-import { athlete } from './characters.js'
+import { athlete, jpenSkill, playableId, skillsOf } from './characters.js'
 import { showChoice } from './roster.js'
+import { skillColor, skillIcon } from './skill-icons.js'
 import { bladeNames, normalizeEquipment, rubberNames } from './equipment.js'
 const $ = id=>document.getElementById(id)
 const lobby=$('lobby')
 const text=(id,value)=>{ $(id).textContent=value }
-const storageKey='rally.onlineName'
+const fromDisk = location.protocol === 'file:'
+const storageKey=fromDisk?'rally.offline.name':'rally.onlineName'
 const reduced=matchMedia('(prefers-reduced-motion: reduce)')
 const likes=n=>'获赞 '+n
+const points=player=>(player.rating??1500)+' 分'
+const mode=pair=>pair.rated?'排位赛':pair.random?'随机匹配':'好友约战'
+
+// The server publishes both locked loadouts in table order. Do not mirror
+// the seats on player two's screen or use a local, unconfirmed racket draft.
+function lineup(player,seat,mine,serving) {
+  const kit=normalizeEquipment(player.equipment)
+  const profile=athlete(player.athleteId,kit)
+  const card=$('lineupTemplate').content.firstElementChild.cloneNode(true)
+  const part=name=>card.querySelector('.lineup-'+name)
+  card.dataset.seat=seat
+  card.dataset.mine=mine
+  card.querySelector('img').src='assets/'+profile.id+'.webp'
+  part('character').textContent=profile.name
+  part('seat').textContent='P'+(seat+1)+(mine?' · 你':' · 对手')
+  part('name').textContent=player.name
+  part('rating').textContent=points(player)
+  part('serve').hidden=!serving
+  const skills=skillsOf(profile)
+  for(const skill of skills) {
+    const item=document.createElement('span')
+    const type=document.createElement('b')
+    type.textContent=skill.passive?'被动':'主动'
+    const inactive=skill===jpenSkill && kit.blade!=='jpen'
+    item.style.setProperty('--skill',skillColor(skill))
+    item.append(skillIcon(skill),type,skill.name+(inactive?'（未生效）':''))
+    part('skills').append(item)
+  }
+  if(!skills.length) part('skills').textContent='无专属技能'
+  part('blade').textContent=bladeNames[kit.blade]
+  for (const [side,label,face] of [['front','正手',kit.forehand],['back','反手',kit.backhand]]) {
+    const rubber=part(side)
+    rubber.textContent=label+' '+(face?rubberNames[face.type]:'同面')
+    rubber.style.setProperty('--rubber',(face??kit.forehand).color)
+  }
+  return card
+}
+
+function reveal({players,seat,duration},pair) {
+  const stage=$('showdown').querySelector('.showdown-stage')
+  const mark=stage.querySelector('.showdown-vs')
+  stage.replaceChildren(...players.map((player,i)=>lineup(player,i,i===seat,(i===seat)===pair.serve)),mark)
+  $('showdown').style.setProperty('--intro-duration',duration+'ms')
+  text('showdownMode',mode(pair))
+  $('showdown').focus({preventScroll:true})
+}
 
 export function duelUI({send,login,logout,roster,equipmentEditor,selectedAthlete,selectedEquipment}) {
   let me, pair, picked, equipment, timer, busy=false, lockPending
   const picks=$('picks')
+  if (fromDisk) {
+    lobby.querySelector('.arena-bar small').textContent = 'RALLY　 /　 LOCAL'
+    $('accountForm').querySelector('small').textContent = '本机账号和积分只保存在当前浏览器。与异地好友比赛，请选择「前往公网对战」。'
+    $('invite').querySelector('small').textContent = '在第二个窗口用另一昵称登录，输入房间码即可加入。'
+    text('standingsTitle', '本机排位积分榜')
+    $('secondSeat').onclick = () => {
+      const link = new URL(location.href)
+      link.hash = lobby.dataset.screen === 'invite' ? 'room=' + $('shareCode').textContent : 'local'
+      window.open(link.href, '_blank', 'noopener,popup,width=1080,height=720')
+    }
+  }
   try { $('playerName').value=localStorage.getItem(storageKey)||'' } catch {}
   const status = message=>text('roomStatus',message)
   function screen(name,message) {
@@ -18,19 +77,22 @@ export function duelUI({send,login,logout,roster,equipmentEditor,selectedAthlete
     roster.closePick()
     equipmentEditor.closePick()
     lobby.dataset.screen=name
-    const duel=name==='intro'||name==='pick'
+    const duel=name==='intro'||name==='pick', showdown=name==='showdown'
     $('accountForm').hidden=name!=='account'
-    $('identity').hidden=!me||duel
+    $('identity').hidden=!me||duel||showdown
     $('roomOptions').hidden=name!=='idle'
+    $('localDuel').hidden = !fromDisk || duel || showdown
     $('signOut').hidden=name!=='idle'
     $('searching').hidden=name!=='queue'
     $('invite').hidden=name!=='invite'
     $('duel').hidden=!duel
+    $('showdown').hidden=!showdown
+    $('ratedRules').hidden=!duel||!pair?.rated
     $('picks').hidden=name!=='pick'
     $('cancelPair').hidden=!duel && name!=='invite' && name!=='queue'
     text('cancelPair',duel?'退出对战':name==='invite'?'关闭房间':'取消匹配')
-    $('backSolo').hidden=!$('cancelPair').hidden
-    text('lobbyTitle',({intro:'匹配成功',pick:'选择出场角色',queue:'正在匹配',invite:'等待好友'})[name] || '联机对战')
+    $('backSolo').hidden=showdown||!$('cancelPair').hidden
+    text('lobbyTitle',({intro:'找到对手',pick:'选择出场角色',queue:'正在匹配',invite:'等待好友',showdown:'匹配成功'})[name] || (fromDisk?'本机双窗对战':'联机对战'))
     status(message)
     if (!lobby.open) lobby.showModal()
   }
@@ -50,10 +112,11 @@ export function duelUI({send,login,logout,roster,equipmentEditor,selectedAthlete
     enable()
     if (me) {
       text('profileName',me.name)
+      text('profileRating',points(me))
       text('profileLikes',likes(me.likes))
       screen('idle',message||($('roomCode').value?'已填入邀请码，点击「加入房间」。':'11 分制单打　·　匹配后选择角色和装备'))
     } else {
-      screen('account',message||'第一次来？用喜欢的名字创建账号。')
+      screen('account',message||(fromDisk?'同一浏览器开两个窗口，用不同昵称登录后选择同一赛制。':'第一次来？用喜欢的名字创建账号。'))
       $('playerName').focus()
     }
   }
@@ -65,7 +128,7 @@ export function duelUI({send,login,logout,roster,equipmentEditor,selectedAthlete
     lobby.close()
   }
   function choose(id) {
-    picked=athlete(id)
+    picked=athlete(playableId(id))
     $('duelMe').parentElement.style.setProperty('--portrait','url("assets/'+picked.id+'.webp")')
     showChoice($('pickCharacter'), picked)
     showEquipment()
@@ -111,6 +174,7 @@ export function duelUI({send,login,logout,roster,equipmentEditor,selectedAthlete
     if ((mine && lockPending==='character') || ready) lockPending=null
     picks.dataset.step=ready?'ready':mine?'equipment':'character'
     const rival=$('duelRival').parentElement
+    rival.classList.toggle('unpicked',!theirs)
     if(theirs) rival.style.setProperty('--portrait','url("assets/'+athlete(theirs).id+'.webp")')
     else rival.style.removeProperty('--portrait')
     text('leftLock',progress(mine,ready))
@@ -132,15 +196,17 @@ export function duelUI({send,login,logout,roster,equipmentEditor,selectedAthlete
     me=data.me
     text('duelMe',me.name)
     text('duelRival',pair.rival.name)
+    text('duelMeBadge','我方　/　'+points(me))
+    text('duelRivalBadge','对手　/　'+points(pair.rival))
     choose(pair.again && picked ? picked.id : selectedAthlete())
     locks([null,null])
-    const title=(pair.random?'随机匹配':'好友约战')+'　·　'+(pair.serve?'我方先发':'对手先发')
+    const title=mode(pair)+'　·　'+(pair.serve?'我方先发':'对手先发')
     screen('intro',title)
     if (pair.again) text('lobbyTitle','再战一局')
     timer=setTimeout(()=>{
       screen('pick',title)
       $('pickCharacter').focus({preventScroll:true})
-    },reduced.matches?150:1650)
+    },reduced.matches?150:1200)
   }
   function update(data,g) {
     if(data.profile) {
@@ -160,7 +226,8 @@ export function duelUI({send,login,logout,roster,equipmentEditor,selectedAthlete
       else status(data.notice)
     }
     if(data.queued) {
-      screen('queue','正在为你寻找在线球友…')
+      screen('queue', fromDisk ? '等待第二个窗口选择「'+(data.rated?'排位赛':'随机匹配')+'」…'
+        : data.rated?'排位赛 · 正在寻找实力接近的对手…':'随机匹配 · 正在寻找在线球友…')
       const start=Date.now()
       text('queueTime','00:00')
       timer=setInterval(()=>{
@@ -169,12 +236,23 @@ export function duelUI({send,login,logout,roster,equipmentEditor,selectedAthlete
       },1000)
     }
     if(data.room) {
-      screen('invite','把下面的房间码发给好友')
+      screen('invite',fromDisk?'打开第二个窗口可自动填入房间码。':'把下面的房间码发给好友')
       text('shareCode',data.room)
-      text('copyRoom','复制邀请链接')
+      text('copyRoom',fromDisk?'复制房间码':'复制邀请链接')
     }
     if(data.paired)paired(data.paired)
     if(data.locked)locks(data.locked,data.equipmentLocked)
+    if(data.showdown && pair) {
+      screen('showdown','双方已锁定角色和装备。')
+      reveal(data.showdown,pair)
+    }
+    if(data.rating) {
+      if(me && !data.rating.error) {
+        me.rating=data.rating.after
+        text('profileRating',points(me))
+      }
+      if(g)g.ratingResult=data.rating
+    }
     if(data.left) {
       if(g?.phase==='over')g.disconnected=true
       else open('对手已离开，可以重新匹配。')
@@ -203,6 +281,7 @@ export function duelUI({send,login,logout,roster,equipmentEditor,selectedAthlete
     logout()
   }
   $('findMatch').onclick=()=>{if(pending())send('queue')}
+  $('findRated').onclick=()=>{if(pending())send('queue','rated')}
   $('createRoom').onclick=()=>{if(pending())send('create')}
   $('cancelPair').onclick=()=>send('leave')
   $('lockPlayer').onclick=()=>{
@@ -227,8 +306,8 @@ export function duelUI({send,login,logout,roster,equipmentEditor,selectedAthlete
     try{
       const link=new URL('./',location.href)
       link.hash='room='+$('shareCode').textContent
-      await navigator.clipboard.writeText(link.href)
-      text('copyRoom','已复制邀请链接')
+      await navigator.clipboard.writeText(fromDisk ? $('shareCode').textContent : link.href)
+      text('copyRoom',fromDisk?'已复制房间码':'已复制邀请链接')
     }catch{text('copyRoom','请直接分享上方房间码')}
   }
   return {open,close,update,get pair(){return pair},get profile(){return me},get equipment(){return normalizeEquipment(equipment)}}

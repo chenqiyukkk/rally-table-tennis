@@ -34,7 +34,7 @@ export function judgeServe(g) {
   const { kind, hidden, headGap, penaltyFactor = 1 } = g.launch
   if (kind !== 2) return
   // Only a close, visible hook can be misread by the on-court official.
-  const chance = hidden ? 0.42 : headGap < 0.19 ? 0.1 : 0
+  const chance = hidden ? 0.18 : headGap < 0.19 ? 0.03 : 0
   if (Math.random() < chance * penaltyFactor) {
     const cpu = !g.online && g.server === -1
     const duration = cpu || !g.credits[seat(g.server)] ? 1.1 : replayTiming.appeal

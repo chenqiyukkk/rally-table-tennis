@@ -1,0 +1,327 @@
+import { Match } from './match.js'
+import { playableId } from '../src/characters.js'
+import { normalizeEquipment } from '../src/equipment.js'
+import { playerKey, ratingOf } from '../src/player-profiles.js'
+
+const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+const showdownSeconds = 4.6
+const serveLimit = 45
+export function createLobbyEngine(store, send, sendState, {randomInt, randomUUID}) {
+  const users = new Map()
+  const queue = new Set()
+  const rooms = new Map()
+  let paused = false
+  const notice = (ws, message) => send(ws, {notice: message})
+  const session = ws => users.get(playerKey(ws.profile?.name))
+  function login(ws, op, value) {
+    const key = playerKey(value)
+    if (!key) return notice(ws,'用户名限 1–16 个字，可用文字、数字、空格和 . _ -')
+    let profile = store.get(value)
+    if (op === 'register') {
+      if (profile) return notice(ws,'这个用户名已注册，请换一个或直接登录。')
+      try { profile = store.create(value) }
+      catch { return notice(ws,'创建账号失败，请稍后重试。') }
+    }
+    if (!profile) return notice(ws,'找不到这个用户名，请先创建账号。')
+    if (users.has(key)) return notice(ws,'该用户已在线，请先退出另一处联机大厅。')
+    users.set(key,ws)
+    ws.sessionId = randomUUID()
+    ws.since = Date.now()
+    ws.profile = profile
+    send(ws,{profile:{...profile,rating:ratingOf(profile)}})
+  }
+  function leave(ws, adjudicate = true) {
+    queue.delete(ws)
+    const room = ws.room
+    if (!room) return
+    if (adjudicate && room.rated && room.game && !ws.result) {
+      // A last-packet disconnect must not reverse a match already won.
+      if (room.game.current.phase !== 'over') forfeit(room, room.players.indexOf(ws), '中途退出')
+      finish(room)
+      room.players.forEach((p,i)=>sendState(p,room.game,i,false))
+    }
+    rooms.delete(room.code)
+    for (const p of room.players) {
+      p.room = null
+      if (p !== ws) send(p,{left:true})
+    }
+    room.game = null
+  }
+  function disconnect(ws, adjudicate = true) {
+    leave(ws, adjudicate)
+    if (ws.profile && session(ws) === ws) users.delete(playerKey(ws.profile.name))
+  }
+  function create(ws, random, rated = false) {
+    let code
+    do { code = Array.from({length:6},()=>alphabet[randomInt(alphabet.length)]).join('') }
+    while (rooms.has(code))
+    const room = {code,random,rated,players:[ws],last:Date.now(),first:0,created:Date.now(),id:randomUUID()}
+    rooms.set(code,room)
+    ws.room = room
+    return room
+  }
+  function select(room, again = false) {
+    room.game = null
+    room.id = randomUUID()
+    room.locked = [null,null]
+    room.equipment = [null,null]
+    room.wheels = [null,null]
+    room.showdown = 0
+    room.vs = [false,false]
+    room.votes = [false,false]
+    room.players.forEach((p,i) => {
+      p.result = null
+      p.baseline = null
+      send(p,{paired:{id:room.id, random:room.random, rated:room.rated, code:room.random?'':room.code,
+        me:p.profile, rival:room.players[1-i].profile, serve:i===room.first, again}})
+    })
+  }
+  function pair(room, ws) {
+    room.players.push(ws)
+    room.last = Date.now()
+    ws.room = room
+    select(room)
+  }
+  function matchQueue(ws, now) {
+    const eligible = p => p !== ws && p.readyState === 1 && p.ratedQueue === ws.ratedQueue
+    const pool = [...queue].filter(eligible)
+    let rival
+    if (ws.ratedQueue) {
+      const gap = p => Math.abs(ratingOf(p.profile) - ratingOf(ws.profile))
+      // Prioritize close opponents. Widen using the older player's wait
+      // so that a small player pool never leaves a lone pair stranded.
+      const available = pool.filter(p => {
+        const wait = (now - Math.min(p.queuedAt, ws.queuedAt)) / 1000
+        return wait >= 24 || gap(p) <= 150 + 50 * Math.floor(wait / 4)
+      })
+      rival = available.sort((a,b) => gap(a) - gap(b) || a.queuedAt - b.queuedAt)[0]
+    } else if (pool.length) rival = pool[randomInt(pool.length)]
+    if (!rival) return false
+    queue.delete(ws)
+    queue.delete(rival)
+    const table = create(rival,true,ws.ratedQueue)
+    table.first = randomInt(2)
+    pair(table,ws)
+    return true
+  }
+  function lock(room, i, { op, v, equipment, vs, wheel }) {
+    if (op==='lockEquipment') {
+      if (!room.locked[i] || room.equipment[i]) return
+      const kit = normalizeEquipment(equipment)
+      const validFace = (raw, clean) => raw?.type === clean.type &&
+        typeof raw.color === 'string' && raw.color.toLowerCase() === clean.color
+      if (kit.blade !== equipment?.blade || !validFace(equipment.forehand, kit.forehand) ||
+          (kit.backhand && !validFace(equipment.backhand, kit.backhand)))
+        return notice(room.players[i], '装备无效，请重新选择球拍。')
+      room.equipment[i]=kit
+      room.wheels[i]=wheel
+      room.vs[i]=vs === true
+    } else {
+      if (room.locked[i]) return
+      if (v !== playableId(v))
+        return notice(room.players[i], '角色无效，请重新选择角色。')
+      room.locked[i]=v
+      // The old client confirmed the character and racket in one packet.
+      // Never allow that packet to bypass the second step of a new lock.
+      if (op==='lock') room.equipment[i]=normalizeEquipment(equipment)
+    }
+    room.players.forEach((ws,j)=>send(ws,{
+      locked:[room.locked[j],room.locked[1-j]],
+      equipmentLocked:[!!room.equipment[j],!!room.equipment[1-j]],
+    }))
+    if (!room.locked.every(Boolean) || !room.equipment.every(Boolean)) return
+    if (room.vs.every(Boolean) || room.rated) {
+      room.showdown = showdownSeconds
+      const players = room.players.map(({profile}, seat) => ({
+        name: profile.name, rating: ratingOf(profile), athleteId: room.locked[seat], equipment: room.equipment[seat],
+      }))
+      room.players.forEach((ws,seat) => send(ws,{showdown:{players,seat,duration:showdownSeconds*1000}}))
+      return
+    }
+    start(room)
+  }
+  function start(room) {
+    room.showdown = 0
+    room.game = new Match(room.locked,room.first,room.equipment,room.wheels)
+    if (room.rated) room.game.serveTime = serveLimit
+    room.players.forEach((ws,j)=>sendState(ws, room.game, j, true))
+  }
+  function forfeit(room, seat, cause) {
+    const game = room.game
+    game.winner = 1 - seat
+    game.timeout = null
+    Object.assign(game.current, {phase:'over', review:null, diveCut:null, cause})
+    game.events.push(['point',1,game.winner])
+  }
+  function finish(room) {
+    if (room.players[0].result) return
+    room.players.forEach((ws,i)=>{
+      ws.result = {id:room.id, rival:room.players[1-i].profile, liked:false}
+    })
+    if (!room.rated) return
+    const seats = [room.players[room.game.winner], room.players[1-room.game.winner]]
+    let ratings
+    try { ratings = store.rate(seats[0].profile,seats[1].profile) }
+    catch { ratings = [{error:true},{error:true}] }
+    seats.forEach((ws,i) => send(ws,{rating:ratings[i]}))
+  }
+  function like(ws, id) {
+    const result=ws.result
+    if (!result || result.id!==id || result.liked || result.rival===ws.profile) return
+    try { store.like(result.rival) }
+    catch { return notice(ws,'点赞未保存，请再试一次。') }
+    result.liked = true
+    send(ws,{liked:result.rival.likes})
+    const rival=users.get(playerKey(result.rival.name))
+    if (rival) send(rival,{likes:result.rival.likes})
+  }
+  function input(ws,msg) {
+    const {op,v,id}=msg
+    if (!ws.profile) {
+      if (op==='register'||op==='login') return login(ws,op,v)
+      return send(ws,{error:'联机大厅已更新，请刷新网页后登录。'})
+    }
+    if (op==='leave') { leave(ws); ws.result=null; return send(ws,{idle:true}) }
+    if (op==='like') return like(ws,id)
+    if (queue.has(ws)) return
+    const room=ws.room
+    if (!room) {
+      if (paused && ['queue','join','create'].includes(op))
+        return notice(ws,'管理员已暂停新开球台，请稍后再试。')
+      if (op==='queue') {
+        ws.result=null
+        ws.ratedQueue = v === 'rated'
+        ws.queuedAt = Date.now()
+        if (matchQueue(ws, ws.queuedAt)) return
+        queue.add(ws)
+        return send(ws,{queued:true,rated:ws.ratedQueue})
+      }
+      if (op==='create') {
+        ws.result=null
+        return send(ws,{room:create(ws,false).code})
+      }
+      if (op==='join') {
+        const target=rooms.get(v)
+        if (!target || target.random || target.players[0].readyState!==1) return notice(ws,'房间不存在或已关闭。')
+        if (target.players.length!==1) return notice(ws,'这个球台已经满员。')
+        ws.result=null
+        return pair(target,ws)
+      }
+      return
+    }
+    if (room.players.length!==2 || id!==room.id) return
+    const i=room.players.indexOf(ws)
+    if (op!=='motion') room.last=Date.now()
+    if (!room.game) {
+      if (room.showdown) return
+      if (op==='lockCharacter' || op==='lockEquipment' || op==='lock') lock(room,i,msg)
+      return
+    }
+    if (room.game.current.phase==='over') {
+      if (room.rated || op!=='rematch' || !ws.result || room.votes[i]) return
+      room.votes[i]=true
+      if (room.votes.every(Boolean)) {
+        room.first=1-room.first
+        return select(room,true)
+      }
+      room.players.forEach((p,j)=>send(p,{votes:[room.votes[j],room.votes[1-j]]}))
+      return
+    }
+    room.game.input(i,msg)
+    if (op!=='motion') room.dirty=true
+  }
+  function tick(seconds,frame) {
+    if (queue.size > 1 && frame % 40 === 0) {
+      const now = Date.now()
+      for (const ws of queue) if (ws.ratedQueue && ws.readyState === 1) matchQueue(ws,now)
+    }
+    for (const room of rooms.values()) {
+      if (room.showdown) {
+        room.showdown -= seconds
+        if (room.showdown <= 0.000001) start(room)
+        continue
+      }
+      const game=room.game
+      if (!game || room.players[0].result) continue
+      if (room.rated && !game.timeout) {
+        if (game.current.phase === 'ready') {
+          game.serveTime -= seconds
+          if (game.serveTime <= 0) forfeit(room, game.active, '发球超时')
+        } else game.serveTime = serveLimit
+      }
+      const gesturing = game.games.some(p=>p.shouting || p.human.emote)
+      game.update(seconds)
+      const ended=game.current.phase==='over'
+      if (ended) finish(room)
+      const idle = !gesturing && (game.timeout || (game.current.phase==='ready' && !game.games.some(p=>
+        p.charging!==null || p.human.vx || p.human.vz)))
+      if (!ended && !room.dirty && !game.events.length && frame%(idle?10:3)) continue
+      room.players.forEach((ws,i)=>sendState(ws,game,i,false))
+      game.events.length=0
+      room.dirty=false
+    }
+  }
+  function expire(now) {
+    for(const room of rooms.values()) if(now-room.last>900000) {
+      const host=room.players[0]
+      leave(host,false)
+      send(host,{idle:true,notice:'房间闲置超时，请重新匹配。'})
+    }
+  }
+  // Never hand sockets or mutable player profiles to the dashboard.
+  function inspect() {
+    return {
+      paused, queued:queue.size,
+      users:[...users.values()].map(ws=>({
+        id:ws.sessionId, name:ws.profile.name, likes:ws.profile.likes, since:ws.since,
+        status:stageId(ws), code:ws.room?.code, roomId:ws.room?.id,
+        browserId:ws.browserId
+      })),
+      rooms:[...rooms.values()].map(r=>({
+        id:r.id, code:r.code, random:r.random, created:r.created, status:stage(r),
+        players:r.players.map(p=>p.profile.name), score:r.game?.score.slice()
+      }))
+    }
+  }
+  function stage(r) {
+    if (r.showdown) return '出场中'
+    if (!r.game) {
+      if (r.players.length===1) return '等候好友'
+      return r.locked.every(Boolean)?'选装备中':'选角中'
+    }
+    return r.game.current.phase==='over'?'已结束':r.game.timeout?'暂停中':'对战中'
+  }
+  function manage({op,id,code,status,value,roomId}) {
+    if (op==='pause' && typeof value==='boolean' && paused!==value) {
+      paused=value
+      if (paused) for (const ws of queue) {
+        queue.delete(ws)
+        send(ws,{idle:true,notice:'管理员暂停了新开球台，已退出排队。'})
+      }
+      return paused?'暂停新开球台':'恢复新开球台'
+    }
+    if (op==='close') {
+      const room=rooms.get(code)
+      if (!room || room.id!==id || stage(room)!==status) return
+      rooms.delete(code)
+      for (const ws of room.players) {
+        ws.room=null
+        ws.result=null
+        send(ws,{idle:true,notice:'管理员已解散本房间。'})
+      }
+      return '解散房间 '+code
+    }
+    if (op==='kick') {
+      const ws=[...users.values()].find(p=>p.sessionId===id)
+      if (!ws || ws.room?.id!==roomId || ws.room?.code!==code || stageId(ws)!==status) return
+      send(ws,{error:'管理员已断开本次联机，请重新登录。'})
+      disconnect(ws,false)
+      ws.close()
+      return '断开联机 · '+ws.profile.name
+    }
+  }
+  function stageId(ws) {
+    return queue.has(ws)?'排队中':ws.room?stage(ws.room):'大厅'
+  }
+  return {input, disconnect, tick, expire, inspect, manage}
+}

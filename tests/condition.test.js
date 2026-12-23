@@ -19,8 +19,8 @@ function advance(g, seconds) {
   for (let n = 0; n < Math.ceil(seconds / dt); n++) g.tick(dt)
 }
 
-test('roster ratings are the opening stats, and each build has distinct costs and movement', () => {
-  const rows = Object.values(athletes)
+test('playable roster ratings are the opening stats, and each build has distinct costs and movement', () => {
+  const rows = Object.values(athletes).filter(a => !a.cpuOnly)
   for (const k of ['stamina', 'morale', 'speed', 'cost', 'decay']) {
     assert.equal(new Set(rows.map((r) => r[k])).size, rows.length)
     for (const r of rows) assert.ok(r[k] > 0 && r[k] <= 100)

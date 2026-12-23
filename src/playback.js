@@ -1,13 +1,22 @@
 import { advance, clamp, dt } from './physics.js'
 import { diveTiming } from './motion.js'
+import { advanceActions } from './emotes.js'
 
 // Server time, not arrival time, determines how far to move between packets.
 // Keep the decoded state immutable: deltas refer to it, never to the drawn pose.
 export class Playback {
+  interruptEmote(g) {
+    // Give racket input priority locally, including over packets still in flight.
+    this.cancelledEmote = g.human.emote.seq
+    g.human = { ...g.human, emote: null }
+    this.snapshot = { ...this.snapshot, human: { ...this.snapshot.human, emote: null } }
+  }
   accept(packet,received) {
     const prev=this.snapshot
-    const next=packet.state || {...prev,...packet.patch}
+    let next=packet.state || {...prev,...packet.patch}
     if(!next) return
+    if (this.cancelledEmote && next.human?.emote?.seq === this.cancelledEmote)
+      next = { ...next, human: { ...next.human, emote: null } }
     if(next.diveCut==null || next.rally!==prev?.rally) this.cutShown=0
     const continuous=prev && prev.phase===next.phase && prev.rally===next.rally &&
       prev.server===next.server && !next.review && !prev.review && !next.timeout && !prev.timeout && prev.diveCut==null && next.diveCut==null && next.time>=prev.time &&
@@ -19,9 +28,20 @@ export class Playback {
   }
   render(g,now,elapsed) {
     const s=this.snapshot
-    if(!s || s.timeout || s.phase==='over' || s.waiting) return
+    if(!s || s.waiting) return
     const rate=s.simRate??g.rate
     const age=clamp((now-this.received)/1000,0,.09)
+    // The gesture clock always runs in real seconds, including between
+    // points. Finish the last animation even after the final score packet.
+    const over = s.phase === 'over'
+    for (const key of ['human', 'ai']) {
+      const p = s[key]
+      if (p?.shoutAge == null && !p?.emote) continue
+      const actor = { ...p, emote: p.emote && { ...p.emote } }
+      advanceActions(actor, over ? Math.max(0, (now-this.received)/1000) : age)
+      g[key] = actor
+    }
+    if(s.timeout || over) return
     if(s.review){
       g.review={...s.review,age:s.review.age+age}
       g.time=s.time
@@ -52,7 +72,10 @@ export class Playback {
     for(const key of ['human','ai']){
       const p=s[key]
       if(!p)continue
-      g[key]={...p,x:p.x+p.vx*t,z:p.z+p.vz*t}
+      const actor = p.emote || p.shoutAge != null ? g[key] : { ...p }
+      actor.x = p.x + p.vx*t
+      actor.z = p.z + p.vz*t
+      g[key] = actor
     }
     g.ball={...s.ball}
     if(s.phase==='play'){

@@ -1,6 +1,7 @@
 import { createFootwork, serviceFeet } from './footwork.js'
 import { celebrationPose } from './celebration.js'
 import { shoutPose } from './shout-pose.js'
+import { emoteAccent, emotePose } from './emote-pose.js'
 import { handedness } from './characters.js'
 import { looks } from './portrait.js'
 import { anatomy, spine } from './anatomy.js'
@@ -15,12 +16,13 @@ import { styles, divePose, diveTiming, swingAge } from './motion.js'
 import { jumpAge, jumpLift, jumpTiming } from './tactics.js'
 import { capturedServe, measuredRacket } from './serve-capture.js'
 import { mesh, material, shadow, PI } from './arena.js'
-import { clamp, mix } from './physics.js'
+import { clamp, mix, H, W, L } from './physics.js'
 
 const v = (...args) => new T.Vector3(...args)
 const smooth = T.MathUtils.smoothstep
 const up = v(0, 1, 0)
 const pivotFoot = v(-0.163, 0.108, 0.035)
+const spinFoot = v(-0.128, 0.108, 0)
 const sphere = new T.SphereGeometry(1, 24, 16)
 const group = (p, x = 0, y = 0, z = 0) => {
   const g = new T.Group()
@@ -57,6 +59,18 @@ function joint(a, b, l1, l2, pole) {
     .clone()
     .addScaledVector(line, along)
     .addScaledVector(pole, Math.sqrt(Math.max(0, l1 * l1 - along * along)))
+}
+function gestureWrist(offset, shoulder, body, first) {
+  const arm = v(...offset).applyQuaternion(body.quaternion)
+  if (first) {
+    // An eye-level camera cannot follow a full-body turn. Bring both hands
+    // into view without moving the camera or clipping through the near plane.
+    arm.x *= 0.5
+    arm.y = 0.58 * arm.y - 0.04
+    arm.z = Math.min(-0.44, arm.z)
+    arm.clampLength(0, 0.565)
+  }
+  return arm.add(shoulder)
 }
 // Feed the right-handed motion clips mirrored court coordinates, then reflect
 // their solved pose once. Keep the original simulation and footwork inputs intact.
@@ -108,6 +122,7 @@ export function makeAthlete(scene, cpu) {
     lastPlayer = null,
     previousView
   const standard = root.children.filter((o) => o !== bat && o !== limbs[1].hand)
+  const accentGesture = emoteAccent(root)
   let rig
   attachAthlete(root)
     .then((update) => {
@@ -132,6 +147,21 @@ export function makeAthlete(scene, cpu) {
       if (pointer) pointer = { ...pointer, x: -pointer.x }
     }
     const side = cpu ? -1 : 1
+    // Use the real stroke as soon as a legal contact can be anticipated.
+    // Otherwise a jump-click still winds up and follows through on both
+    // screens, without displacing the last scored hit in the simulation.
+    const shadow = p.airSwing
+    if (shadow && !serving && (!incoming || incoming.tracking) && t - shadow.time < 0.51) {
+      const hand = shadow.hand
+      const time = shadow.time + 0.105
+      const hit = {
+        time, hand, power: 0.72, label: hand > 0 ? '正手攻球' : '反手快拨',
+        x: p.x + (hand > 0 ? 0.4 : -0.15) * side,
+        y: 1.16 + jumpLift(jumpAge(p, time)), z: p.z - 0.43 * side,
+      }
+      incoming = t < time ? { ...hit, age: t - time } : null
+      p = { ...p, grip: hand, swing: t >= time ? hit : null }
+    }
     root.position.set(p.x, 0, p.z)
     root.rotation.y = cpu ? PI : 0
     const speed = Math.min(1, Math.hypot(p.vx, p.vz) / 2.2),
@@ -152,7 +182,9 @@ export function makeAthlete(scene, cpu) {
     const flick = label.includes('拧拉'),
       soft = label === '摆短' || label.includes('挡球') || label === '反手推挡'
     const lunge = label === '扑正手'
-    const diving = label === '倒地爆冲' && age < diveTiming.ready
+    const shout = id === 'dazuo' ? shoutPose(shoutAge) : null
+    const gesture = shout ?? emotePose(p.emote)
+    const diving = !gesture && label === '倒地爆冲' && age < diveTiming.ready
     // Both views play the same contact-to-recovery pose. Keep local aim,
     // the next windup and any early celebration out of the whole sequence.
     if (diving) {
@@ -161,17 +193,21 @@ export function makeAthlete(scene, cpu) {
     }
     const dive = diving ? divePose(age) : null
     const fall = dive?.drop ?? 0
-    const cheer = !first && !serving && !diving && reaction?.side === side ? celebrationPose(reaction) : null
-    const shout = id === 'dazuo' && !diving && !cheer ? shoutPose(shoutAge) : null
-    if (shout && !mouth) {
+    const cheer = !gesture && !first && !serving && !diving && reaction?.side === side ? celebrationPose(reaction) : null
+    if (gesture && !mouth) {
       mouth = group(head, 0, -0.047, -0.087)
       mouth.rotation.x = -0.42
       oval(mouth, dark, 0, 0, 0, 0.022, 0.019, 0.006)
       oval(mouth, material(0xf27b70), 0, -0.011, -0.004, 0.012, 0.005, 0.002)
     }
     if (mouth) {
-      mouth.visible = !first && (shout?.mouth ?? 0) > 0.03
-      if (mouth.visible) mouth.scale.set(1.18 - 0.18 * shout.mouth, shout.mouth, 1)
+      mouth.visible = !first && (gesture?.mouth ?? 0) > 0.03
+      if (mouth.visible) mouth.scale.set(1.18 - 0.18 * gesture.mouth, gesture.mouth, 1)
+    }
+    if (gesture?.spin && !first) {
+      const pivot = spinFoot.clone().applyAxisAngle(up, gesture.spin)
+      root.position.addScaledVector(pivot.sub(spinFoot), -side)
+      root.rotation.y += gesture.spin
     }
     if (dive && !first && dive.spin > 0 && dive.spin < PI * 2) {
       // Turn about the planted left shoe, not the centre of the character.
@@ -215,6 +251,13 @@ export function makeAthlete(scene, cpu) {
     const strikeTime = capture?.strikeTime
     const stanceId = serving ? kind : swing?.kind
     const beat = capture ? serviceBeat(capture, serving, ball, toss, stanceId, track < 0, wind) : null
+    // Track a fixed toss while the server adjusts their feet. Apply the
+    // same correction to the contact and the replay's occlusion test.
+    const tossTarget = serving ? ball : swing
+    const adjustment = serve && Number.isFinite(tossTarget.x) && Number.isFinite(tossTarget.z)
+      ? v((tossTarget.x - (tossTarget.originX ?? p.x)) * side - styles[stanceId].offset, 0,
+          (tossTarget.z - (tossTarget.originZ ?? p.z)) * side + 0.46)
+      : null
     const stand = capture?.recovery ?? serve?.stand ?? 0
     const distance = (p.z - ball.z) * side
     const approaching = ball.vz * side > 0 && distance > 0 && !serving
@@ -232,6 +275,7 @@ export function makeAthlete(scene, cpu) {
     const loose = guided && serve?.hand === 1 ? (hookStroke ? 0.48 : 1) : 0
     pinch(loose ? loose * (1 - smooth(strikeTime, -0.067, 0.198)) * (0.78 + 0.22 * (draw?.load ?? 1)) : 0)
     const waixie = id === 'waixie'
+    const strong = id === 'manong'
     if (track !== lastTrack || id !== lastId) {
       const look = Object.hasOwn(looks, id) ? looks[id] : compact ? looks.fan : looks.ma
       if (!faces.has(look)) {
@@ -244,8 +288,8 @@ export function makeAthlete(scene, cpu) {
       accent.color.setHex(look.trim)
       limbs[0].cuff.mesh.material = look.leftBand ? accent : skin
       limbs[1].cuff.mesh.material = look.rightBand ? accent : base
-      pelvis.scale.set(compact ? 0.066 : 0.058, 0.057, 0.055)
-      for (const limb of limbs) limb.setBuild(compact)
+      pelvis.scale.set(compact ? 0.066 : 0.058, 0.057, 0.055).multiplyScalar(strong ? 1.4 : 1)
+      for (const limb of limbs) limb.setBuild(compact, strong)
       lastTrack = track
       lastId = id
     }
@@ -507,27 +551,34 @@ export function makeAthlete(scene, cpu) {
       hipYaw = mix(hipYaw, twist * 0.38, weight)
       lumbarYaw = mix(lumbarYaw ?? hipYaw, twist * 0.7, weight)
     }
-    // Keep the toss palm fixed. During a rally, yield to the approach, stroke,
-    // landing and recovery before solving the limbs against their targets.
-    let shoutWeight = 0
-    if (shout) {
-      const available = serving
-        ? 1 - smooth(beat.progress, 0, 0.48)
-        : smooth(age, 0.2, 0.46) * (1 - Math.max(anticipation, pose?.weight ?? 0, airborne, loadLegs))
-      shoutWeight = shout.weight * available
-      const chestDrive = shoutWeight * (serving ? 0.28 : 1 - 0.5 * speed)
-      body.position.y += shout.lift * chestDrive
-      body.rotation.x += shout.lean * chestDrive
-      body.rotation.y += shout.twist * chestDrive
-      body.rotation.z -= 0.12 * shout.punch * chestDrive
-      hipYaw += shout.twist * chestDrive * 0.32
-    }
     // Raise the hips before solving the limbs. The racket still targets
     // the ball in court space and the two shadows stay on the floor.
     body.position.y += lift - 0.059 * loadLegs
     body.rotation.x += 0.09 * airborne - 0.086 * loadLegs
+    const crouch = smooth(p.crouch ?? 0, 0, 1) * (1 - (cheer?.weight ?? 0)) *
+      (serving ? (plan?.phase === 'ready' ? 0.46 : ball.vy > 0 ? 0.46 * (1 - smooth(toss, 0, 0.72)) : 0) : 1 - (serve?.weight ?? 0))
+    if (crouch) {
+      // Lower the pelvis, keep both shoes planted and hinge the trunk over
+      // the knees. The stroke solver already contributes part of the dip.
+      body.position.y = mix(body.position.y, Math.max(0.30, body.position.y - 0.29), crouch)
+      body.position.z += 0.065 * crouch
+      body.rotation.x -= 0.23 * crouch
+    }
+    if (adjustment) body.position.addScaledVector(adjustment, 0.42 * serve.approach * serve.weight)
+    if (gesture) {
+      // The input model owns cancellation. Until then, play over the service
+      // stance, predicted contact or point reaction, even with the ball close.
+      const { weight, shift, lean, twist, tilt } = gesture
+      const height = (compact ? 0.745 : 0.78) + (long ? 0.09 : waixie ? -0.048 : 0)
+      body.position.lerp(v(shift, height + gesture.lift + lift - 0.26 * crouch, gesture.depth ?? 0), weight)
+      body.rotation.x = mix(body.rotation.x, lean, weight)
+      body.rotation.y = mix(body.rotation.y, twist, weight)
+      body.rotation.z = mix(body.rotation.z, tilt, weight)
+      hipYaw = mix(hipYaw, gesture.hips ?? twist * 0.34, weight)
+      lumbarYaw = mix(lumbarYaw ?? hipYaw, twist * 0.68, weight)
+    }
     const neutral = serving ? 0 : T.MathUtils.smoothstep(age, 0.08, 0.33) * (1 - clamp(wind * 3, 0, 1))
-    const gaze = clamp(Math.atan2(ball.y - 1.43 - lift, Math.max(0.53, distance)) * 0.62, -0.37, 0.49)
+    const gaze = clamp(Math.atan2(ball.y - 1.43 - lift + 0.39 * crouch, Math.max(0.53, distance)) * 0.62, -0.37, 0.49)
     const gazeTarget = Math.atan2((p.x - ball.x) * side, Math.max(0.58, distance))
     const tracking = clamp(gazeTarget * 0.76 - body.rotation.y, -1.27, 1.27)
     const profile = serve?.profile || hookStroke ? stand : 0
@@ -535,7 +586,7 @@ export function makeAthlete(scene, cpu) {
     // angles caused the head to tilt sideways during a deep hip turn.
     const neckYaw =
       body.rotation.y + mix(tracking, hookStroke ? 0.85 + 0.78 * toss : 0.75 + 0.22 * toss, profile)
-    const neckPitch = gaze * 0.73 - profile * (1 - toss) * 0.18 - 0.065 + (shout?.punch ?? 0) * shoutWeight * 0.29
+    const neckPitch = gaze * 0.73 - profile * (1 - toss) * 0.18 - 0.065
     head.quaternion
       .copy(body.quaternion)
       .invert()
@@ -545,12 +596,13 @@ export function makeAthlete(scene, cpu) {
     if (cheer) head.quaternion.slerp(new T.Quaternion().setFromEuler(
       new T.Euler(0.10 * cheer.up - 0.2 * cheer.pump, -0.44 * cheer.twist, 0, 'YXZ')
     ), cheer.weight)
+    if (gesture) head.quaternion.slerp(new T.Quaternion().setFromEuler(new T.Euler(...gesture.head, 'YXZ')), gesture.weight)
     for (const o of standard) o.visible = !first
     pelvis.position.copy(body.position)
     pelvis.position.y -= 0.005
     pelvis.rotation.y = hipYaw
     const baseFeet = serving ? bases[kind][Number(compact)] : null
-    const width = (stanceWidth(track) / 2 + (compact ? 0.042 : 0.032)) * legScale
+    const width = (stanceWidth(track) / 2 + (compact ? 0.042 : 0.032) + 0.055 * crouch) * legScale
     const depth = (compact ? 0.046 : 0.093) - 0.17 * shortStep
     const feet = stride(
       p,
@@ -644,6 +696,20 @@ export function makeAthlete(scene, cpu) {
         ankle.z = mix(ankle.z, s > 0 ? 0.215 : -0.07, airborne)
         ankle.y += lift + (s > 0 ? 0.093 : 0.04) * airborne
       }
+      if (crouch) {
+        l.kneePole = (l.kneePole ?? v(0.31 * s, 0, -1)).lerp(v(s * 0.82, 0.22, -1), crouch)
+      }
+      // Preserve live footwork while running. Only the spin needs a fixed
+      // pivot in the moving player's frame.
+      const stepWeight = gesture ? gesture.weight * (gesture.spin != null ? 1 : 1 - speed) : 0
+      if (stepWeight) {
+        const step = Math.max(0, -s * (gesture.step ?? 0)) ** 2
+        const foot = v(s * (0.275 - 0.085 * step) * legScale, 0.108 + 0.215 * step, s * 0.04 + 0.22 * step)
+        if (gesture.spin != null && s < 0) foot.copy(spinFoot)
+        foot.y += lift
+        ankle.lerp(foot, stepWeight)
+        if (l.kneePole) l.kneePole.lerp(v(0.42 * s, 0, -1), stepWeight)
+      }
       const footTurn = (serve?.stance ?? 0) * stand
       const hip = v(0.105 * s, 0.015, 0)
         .applyAxisAngle(up, hipYaw)
@@ -668,6 +734,7 @@ export function makeAthlete(scene, cpu) {
       const drive = (pose?.drive ?? 0) * (pose?.weight ?? 0)
       l.shoe.rotation.y += (s > 0 ? 0.34 : 0.09) * drive * (backhand ? 0.3 : 1)
       if (dive?.split) l.shoe.rotation.y += (s < 0 ? 0.59 : -0.77) * dive.split
+      if (stepWeight) l.shoe.rotation.y = mix(l.shoe.rotation.y, -s * 0.25, stepWeight)
       l.shoe.rotation.x = -0.13 * smooth(ankle.y, 0.108, 0.193)
       l.shade.material.opacity = mix(0.77, 0.21, smooth(ankle.y, 0.108, 0.207))
       l.shade.position.set(ankle.x, 0.004, ankle.z)
@@ -684,7 +751,7 @@ export function makeAthlete(scene, cpu) {
         a.set(0.194 * s, 0, 0.055).applyAxisAngle(up, -eyes.yaw * origin)
         a.x += origin * eyes.x
         a.z += mix(0.059, eyes.z, origin)
-        a.y = mix(1.245 - 0.44 * fall + lift, body.position.y + 0.35, origin)
+        a.y = mix(1.245 - 0.44 * fall + lift - 0.39 * crouch, body.position.y + 0.35, origin)
       }
       let h =
         s === 1
@@ -714,7 +781,9 @@ export function makeAthlete(scene, cpu) {
       }
       if (!serving && s === 1 && p.grip === -1)
         h = v(-0.11 - 0.055 * wind, 1.09 - wind * 0.13, -0.49 + 0.186 * wind)
-      h.y += lift
+      h.y += lift - 0.31 * crouch
+      if (crouch && !serve && s < 0 && Math.abs(p.z + h.z * side) < L && Math.abs(p.x + h.x * side) < W)
+        h.y = Math.max(h.y, H + 0.08)
       if (s < 0) {
         h.x -= 0.11 * airborne
         h.y += 0.13 * airborne
@@ -745,7 +814,7 @@ export function makeAthlete(scene, cpu) {
         const hand = serving ? serve.hand : p.grip
         if (neutral) {
           h.lerp(
-            v(compact ? 0.075 : 0.16, compact ? 0.972 : 1.037, first ? -0.55 : compact ? -0.432 : -0.516),
+            v(compact ? 0.075 : 0.16, (compact ? 0.972 : 1.037) - 0.31 * crouch, first ? -0.55 : compact ? -0.432 : -0.516),
             neutral,
           )
         }
@@ -909,6 +978,7 @@ export function makeAthlete(scene, cpu) {
           h.z -= 0.107 * smooth(age, 0, 0.086) * (1 - smooth(age, 0.109, 0.264))
         }
         if (pose) h.lerp(pose.target.clone().sub(off), pose.armWeight)
+        if (adjustment) h.addScaledVector(adjustment, serve.approach * serve.weight)
         h.z += 0.024 * kick
         if (freedom) {
           const travel = freedom * (serving ? 0.078 : 0.125)
@@ -957,12 +1027,27 @@ export function makeAthlete(scene, cpu) {
           h.lerp(a.clone().add(v(...cheer.grip)).sub(offset), cheer.weight)
           elbowPole.lerp(v(0.69,-0.46,0.35),cheer.weight).normalize()
         }
+        if (crouch && !serve && !cheer) {
+          const center = h.clone().add(off)
+          if (!pose && Math.abs(p.z + center.z * side) < L + 0.04 && Math.abs(p.x + center.x * side) < W + 0.04)
+            h.y += Math.max(0, H + 0.1 - center.y)
+          if (center.y < 0.11) {
+            // At floor level the ball meets the lower rim of the rubber.
+            // Slide the blade in its own plane, keeping its face on the ball.
+            const normal = v(0, 0, 1).applyQuaternion(bat.quaternion)
+            const tangent = up.clone().addScaledVector(normal, -normal.y)
+            const min = 0.08 * tangent.length() + 0.009 * Math.abs(normal.y)
+            if (center.y < min) h.addScaledVector(tangent, (min - center.y) / Math.max(0.01, tangent.y))
+          }
+        }
         h.copy(lastGrip.lerp(h, cheer ? 1 : blend))
-        // While the right hand holds the ball, salute with the left racket
-        // instead. Do not write this visual offset into the stroke smoother.
-        if (serving && shoutWeight) {
-          const arc = v(0.165, -0.09 + 0.51 * shout.punch, -0.28).applyAxisAngle(up, body.rotation.y)
-          h.lerp(arc.add(a).sub(wristOffset.clone().applyQuaternion(bat.quaternion)), shoutWeight)
+        // Keep the pose out of both stroke smoothers so a windup or swing
+        // can take over the racket in the very next rendered frame.
+        if (gesture) {
+          const orientation = new T.Quaternion().setFromEuler(new T.Euler(...gesture.blade, 'YXZ'))
+          bat.quaternion.slerp(orientation.premultiply(body.quaternion), gesture.weight)
+          const wrist = gestureWrist(gesture.grip, a, body, first)
+          h.lerp(wrist.sub(wristOffset.clone().applyQuaternion(bat.quaternion)), gesture.weight)
         }
         bat.position.copy(h)
         h.add(wristOffset.clone().applyQuaternion(bat.quaternion))
@@ -988,16 +1073,11 @@ export function makeAthlete(scene, cpu) {
           l.hand.rotation.z = mix(l.hand.rotation.z, -0.3, cheer.weight)
           l.hand.rotation.y -= 0.5 * cheer.weight
         }
-        if (!serving && shoutWeight) {
-          const u = shout.punch
-          // The rig is reflected after IK. Its free arm becomes 大左's right.
-          const fist = first ? v(-0.065, -0.17 + 0.31 * u, -0.475)
-            : v(-0.055 - 0.145 * u, -0.095 + 0.49 * u, -0.275 + 0.105 * u)
-          if (first) h.y = 0.78
-          h.lerp(fist.add(a), shoutWeight)
-          l.pole.lerp(v(-0.86, -0.65, 0.24), shoutWeight).normalize()
-          l.hand.rotation.x = mix(l.hand.rotation.x, 0.54 + 0.7 * u, shoutWeight)
-          l.hand.rotation.z = mix(l.hand.rotation.z, -0.6, shoutWeight)
+        if (gesture) {
+          h.lerp(gestureWrist(gesture.free, a, body, first), gesture.weight)
+          l.pole.lerp(v(...gesture.freePole), gesture.weight).normalize()
+          const orientation = new T.Quaternion().setFromEuler(new T.Euler(...gesture.palm, 'YXZ'))
+          l.hand.quaternion.slerp(orientation.premultiply(body.quaternion), gesture.weight)
         }
       }
       // Bias the elbow towards the extension of the handle, without
@@ -1006,11 +1086,14 @@ export function makeAthlete(scene, cpu) {
         const shaft = v(0, bladeCenter, 0).sub(wristOffset).applyQuaternion(bat.quaternion).normalize()
         elbowPole.addScaledVector(shaft, -0.39 * capture.recovery).normalize()
       }
+      if (s === 1 && gesture) {
+        elbowPole.lerp(v(...gesture.gripPole).applyQuaternion(body.quaternion), gesture.weight).normalize()
+      }
       // Retract the playing shoulder while the elbow leads. Reserve space
       // for the forearm to pass between the shoulder and the rubber.
       l.retraction =
         s === 1 && hookStroke && serve?.hand === 1
-          ? smooth(strikeTime, -0.285, -0.081) * (1 - smooth(strikeTime, 0.06, 0.205))
+          ? smooth(strikeTime, -0.285, -0.081) * (1 - smooth(strikeTime, 0.06, 0.205)) * (1 - (gesture?.weight ?? 0))
           : 0
       const measuredPole = (s === 1 ? elbowPole : l.pole).clone()
       if (s < 0 && first) {
@@ -1021,18 +1104,18 @@ export function makeAthlete(scene, cpu) {
           .applyQuaternion(new T.Quaternion().setFromUnitVectors(v(0, 0, -1), axis))
       }
       const e = joint(a, h, 0.303 * armScale, 0.274 * armScale, measuredPole)
-      const showFist = !serving && shoutWeight > 0.12
-      if (first) l.showArm(s > 0 || !!beat || showFist)
+      const showGesture = gesture && gesture.weight > 0.12
+      if (first) l.showArm(s > 0 || !!beat || !!showGesture)
       if (!rig || first) l.drawArm(a, e, h)
       l.hand.position.copy(h)
       if (s < 0) {
         const [open, relaxed, fist] = l.hand.children
-        fist.visible = showFist || (!!cheer && cheer.weight > 0.42)
-        open.visible = !fist.visible && ((beat?.open ?? 0) > 0.4 || dive?.brace > 0.42)
+        fist.visible = !!(showGesture && gesture.fist) || (!!cheer && cheer.weight > 0.42)
+        open.visible = !fist.visible && (!!showGesture || (beat?.open ?? 0) > 0.4 || dive?.brace > 0.42)
         relaxed.visible = !fist.visible && !open.visible
         l.hand.position.sub(v(0, 0, 0.04).applyEuler(l.hand.rotation))
       }
-      if (first && s < 0) l.hand.visible = !!beat || showFist
+      if (first && s < 0) l.hand.visible = !!beat || !!showGesture
     }
     rig?.(body, head, limbs, hipYaw, elbowPole, first, lumbarYaw, armScale, legScale)
     if (!first) {
@@ -1049,18 +1132,19 @@ export function makeAthlete(scene, cpu) {
             .clone()
             .lerp(
               capture.neck.clone().multiplyScalar(defaultNeck.length()),
-              capture.recovery * (1 - hookPrep),
+              capture.recovery * (1 - hookPrep) * (1 - (gesture?.weight ?? 0)),
             )
             .setLength(defaultNeck.length())
         : defaultNeck
       if (pose?.neck) {
         const length = neckOffset.length()
-        neckOffset.lerp(pose.neck.clone().multiplyScalar(length), pose.weight * 0.44).setLength(length)
+        neckOffset.lerp(pose.neck.clone().multiplyScalar(length), pose.weight * 0.44 * (1 - (gesture?.weight ?? 0))).setLength(length)
       }
-      if (rig && hook && meta?.headGap != null && Math.abs(strikeTime) < 0.303) {
+      if (!gesture && rig && hook && meta?.headGap != null && Math.abs(strikeTime) < 0.303) {
         const cover = 1 - smooth(Math.abs(strikeTime), 0.019, 0.303)
         const collar = left.clone().lerp(right, 0.5)
         const contact = v(styles[2].offset, serving ? 1.135 : swing.y, -0.46)
+        if (adjustment) contact.add(adjustment)
         // Keep the ball outside the skull in both cases. On a hidden
         // contact the head must be in FRONT of the ball along -Z.
         const length = mix(neckOffset.length(), 0.211, cover)
@@ -1088,14 +1172,16 @@ export function makeAthlete(scene, cpu) {
         pelvis.position.y -= 0.005
         rig(body, head, limbs, hipYaw, elbowPole, first, lumbarYaw, armScale, legScale)
       }
-      dress(body, hipYaw, left, right, track)
+      dress(body, hipYaw, left, right, track, strong)
       // Anchor the neck at the actual collar, including shoulder protraction.
       chest.lerpVectors(left, right, 0.5)
       if (pose) neckOffset.x += (pose.headOffset ?? 0) * (pose.weight ?? 0) * 0.3
       const headCentre = neckOffset.add(chest)
+      accentGesture(gesture, headCentre)
       neck(chest, headCentre)
+      if (strong) neck.mesh.scale.set(0.049, neck.mesh.scale.y, 0.049)
       head.position.copy(headCentre).sub(body.position).applyQuaternion(body.quaternion.clone().invert())
-    }
+    } else accentGesture(null)
     if (lefty) {
       root.scale.x = -1
       root.position.x *= -1

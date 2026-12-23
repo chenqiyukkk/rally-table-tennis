@@ -2,6 +2,7 @@ import * as T from 'three'
 import { heartSkill } from './characters.js'
 import { conditionProfile } from './condition.js'
 import { clamp } from './physics.js'
+import { shoutInterval } from './emotes.js'
 
 // A thin court-level pulse keeps the flight path unobstructed. All geometry
 // is created once. Nothing in this module changes contact or ball physics.
@@ -17,14 +18,10 @@ export function playerEffects(scene) {
     ring.rotation.x = -Math.PI / 2
     ring.position.y = 0.011
     group.add(ring)
-    // Two expanding bands follow the two beats of the fist pump. The
-    // narrow arcs stay below the racket, with sparks rising on the flanks.
-    const bands = [0, 1].map(i => {
-      const band = new T.Mesh(shape, material(i ? 0xffd85b : 0xfff2ad))
-      band.rotation.x = -Math.PI / 2
-      group.add(band)
-      return band
-    })
+    // Reuse the same band and sparks on each of the three fist pumps.
+    const band = new T.Mesh(shape, material(0xfff2ad))
+    band.rotation.x = -Math.PI / 2
+    group.add(band)
     const spark = material(0xffd959)
     const particles = Array.from({ length: 18 }, () => {
       const obj = new T.Mesh(shard, spark)
@@ -55,18 +52,16 @@ export function playerEffects(scene) {
       lastHit = p.swing?.time
       pulse = Math.max(0, pulse - elapsed * 1.85)
       group.position.set(p.x, 0, p.z)
-      for (let i = 0; i < bands.length; i++) {
-        const band = bands[i]
-        const u = shout == null ? 0 : clamp((shout - 0.16 - i * 0.26) / 0.66, 0, 1)
-        band.visible = u > 0 && u < 1
-        if (!band.visible) continue
-        band.position.y = 0.035 + 0.70 * u
-        band.scale.setScalar(0.22 + 0.58 * (1 - (1 - u) ** 2))
-        band.material.opacity = Math.sin(Math.PI * u) * 0.83
-        band.rotation.y = 0.12 * (i ? -1 : 1)
-      }
+      band.visible = false
       if (shout != null) {
-        const wave = clamp((shout - 0.06) / 1.14, 0, 1)
+        const beat = Math.min(2, Math.floor(shout / shoutInterval))
+        const age = shout - beat * shoutInterval
+        const wave = clamp(age / shoutInterval, 0, 1)
+        const rise = clamp((age - 0.1) / (shoutInterval - 0.1), 0, 1)
+        band.visible = rise > 0 && rise < 1
+        band.position.y = 0.035 + (0.59 + 0.13 * beat) * rise
+        band.scale.setScalar(0.22 + (0.48 + 0.1 * beat) * (1 - (1 - rise) ** 2))
+        band.material.opacity = Math.sin(Math.PI * rise) * 0.83
         ring.visible = true
         ring.material.color.set(0xffc635)
         ring.material.opacity = Math.sin(Math.PI * wave)
@@ -75,9 +70,9 @@ export function playerEffects(scene) {
         spark.opacity = 0.95
         for (let i = 0; i < particles.length; i++) {
           const obj = particles[i]
-          const u = clamp((shout - (i % 6) * 0.075) / 0.85, 0, 1)
+          const u = clamp((age - (i % 6) * 0.03) / 0.48, 0, 1)
           obj.visible = u > 0 && u < 1
-          const angle = i * 2.39996
+          const angle = i * 2.39996 + beat * 0.87
           const radius = 0.23 + 0.45 * Math.sqrt(u)
           const size = Math.sin(Math.PI * u)
           const lift = 0.10 + 0.31 * (i % 3) + (1.28 + (i % 4) * 0.12) * u

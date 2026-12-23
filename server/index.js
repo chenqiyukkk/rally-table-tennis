@@ -2,9 +2,9 @@ import { WebSocketServer } from 'ws'
 import { playerStore } from './players.js'
 import { createLobby } from './lobby.js'
 import { encodeSnapshot } from './snapshots.js'
-import { athlete } from '../src/characters.js'
 import { RankedGame } from './ranked.js'
 import { boardStore, cleanName } from './scores.js'
+import { isRankedLevel } from '../src/difficulty.js'
 import { join } from 'node:path'
 
 const players = playerStore(join(process.env.STATE_DIRECTORY || process.cwd(),'players.json'))
@@ -25,7 +25,8 @@ const server = new WebSocketServer({
   verifyClient: ({ origin }) => origin === process.env.RALLY_ORIGIN && !!origin,
 })
 function send(ws, packet) {
-  if (ws.readyState === 1 && ws.bufferedAmount < 64000) ws.send(JSON.stringify(packet))
+  if (ws.readyState !== 1) return
+  if (ws.bufferedAmount < 64000 || packet.rating) ws.send(JSON.stringify(packet))
 }
 function fail(ws, error) {
   send(ws, { error })
@@ -63,8 +64,12 @@ server.on('connection', (ws) => {
       if (typeof msg.browserId==='string' && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(msg.browserId))
         ws.browserId=msg.browserId
       clearTimeout(deadline)
+      if(msg.op==='pvp-board') {
+        send(ws,{standings:players.standings(msg.v?.page,msg.v?.name)})
+        return ws.close()
+      }
       if(msg.op==='rank-list') {
-        if(![1,2].includes(msg.v))return fail(ws,'无效的排行榜')
+        if(!isRankedLevel(msg.v))return fail(ws,'无效的排行榜')
         send(ws,{ranks:board.list(msg.v)})
         return ws.close()
       }
@@ -81,9 +86,10 @@ server.on('connection', (ws) => {
       if(msg.op==='rank-join') {
         const {level,name}=msg.v||{}
         const nick=cleanName(name)
-        if(![1,2].includes(level)||!nick)return fail(ws,'昵称只用文字、数字、空格或 . _ -，最多 16 字')
+        if(!isRankedLevel(level))return fail(ws,'仅高级和地狱可参加排位')
+        if(!nick)return fail(ws,'昵称只用文字、数字、空格或 . _ -，最多 16 字')
         if(activeRanks.size>=8)return fail(ws,'排位球台已满，请稍后再试')
-        activeRanks.set(ws,{game:new RankedGame(level,nick,board,athlete(msg.athleteId).id,msg.equipment),since:now})
+        activeRanks.set(ws,{game:new RankedGame(level,nick,board,msg.athleteId,msg.equipment),since:now})
         return send(ws,{ranked:level})
       }
     }

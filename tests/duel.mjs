@@ -8,6 +8,7 @@ import { createServer } from 'node:http'
 import { readFile } from 'node:fs/promises'
 import { once } from 'node:events'
 import { pathToFileURL } from 'node:url'
+import { lockPicks } from './pvp-picks.mjs'
 import { dismissUpdate } from './dismiss-update.mjs'
 
 const origin='http://127.0.0.1:5173'
@@ -29,7 +30,7 @@ const shot=async (p,name)=>{if(process.env.PREVIEW)await p.screenshot({path:'.de
 const pages=[]
 try{
   for(const name of ['星河','一拍即合']){
-    const p=await browser.newPage({viewport:{width:1120,height:720}})
+    const p=await browser.newPage({viewport:{width:1120,height:720},reducedMotion:'no-preference'})
     pages.push(p)
     p.setDefaultTimeout(12500)
     p.on('pageerror',e=>{console.error(e.message); errors.push(e.message)})
@@ -74,6 +75,14 @@ try{
     assert.ok(await a.isVisible('#lobby'))
     await shot(b,'equipment')
     await b.click('#lockEquipment')
+    await Promise.all(pages.map(p=>p.waitForSelector('#showdown')))
+    assert.deepEqual(await a.locator('.lineup-character').allTextContents(), ['大心脏','外协'])
+    assert.ok(await a.locator('#showdown').evaluate(el=>
+      el.getAnimations({subtree:true}).some(animation=>animation.animationName==='lineupTime')))
+    if(process.env.PREVIEW) {
+      await a.waitForTimeout(1000)
+      await shot(a,'showdown')
+    }
     await Promise.all(pages.map(p=>p.waitForSelector('#lobby',{state:'hidden'})))
     assert.equal(await a.innerText('#theirAthlete'),'外协')
     assert.equal(await b.innerText('#theirAthlete'),'大心脏')
@@ -115,10 +124,86 @@ try{
   await finish()
   assert.ok(await b.isHidden('#nextRival'))
   for (const p of pages)await p.click('#resultHome')
+  // The same two profiles now play for points. Ordinary games and likes
+  // above must leave the ladder empty.
+  for (const p of pages) {
+    await p.click('#homePvp')
+    await p.click('#login')
+    await p.waitForSelector('#findRated')
+    assert.equal(await p.innerText('#profileRating'),'1500 分')
+  }
+  await a.click('#pvpBoard')
+  await a.waitForFunction(()=>document.getElementById('standingsStatus').textContent.includes('暂无排名'))
+  await a.click('#closeStandings')
+  await a.click('#findRated')
+  await a.waitForSelector('#queueTime')
+  assert.match(await a.innerText('#roomStatus'),/排位/)
+  await b.click('#findRated')
+  for (const p of pages) await lockPicks(p)
+  await a.waitForSelector('#lobby[data-screen="showdown"]')
+  await a.waitForTimeout(900)
+  await shot(a,'ladder-vs')
+  for (const p of pages) {
+    await p.waitForSelector('#lobby',{state:'hidden'})
+    assert.equal(await p.innerText('#roomName'),'联机排位')
+  }
+  await shot(a,'rated-table')
+  const loser=await finish()
+  const winner=loser===a?b:a
+  assert.match(await loser.innerText('#ratingChange'),/1500.*1484.*-16/)
+  assert.match(await winner.innerText('#ratingChange'),/1500.*1516.*\+16/)
+  assert.ok(await loser.isHidden('#rematch'))
+  await shot(winner,'ladder-won')
+  await winner.click('#resultBoard')
+  await winner.waitForSelector('#standingsRows tr')
+  assert.equal(await winner.innerText('#myRank'),'#1')
+  assert.equal(await winner.innerText('#myRating'),'1516')
+  assert.deepEqual(await winner.locator('#standingsRows td:last-child').allTextContents(),['1516','1484'])
+  await shot(winner,'ladder')
+  for (const [width, height] of [[360,640], [640,360], [1120,720]]) {
+    await winner.setViewportSize({width,height})
+    assert.ok(await winner.locator('#standings').evaluate(dialog => {
+      const box = dialog.getBoundingClientRect()
+      return dialog.scrollWidth <= dialog.clientWidth + 1 &&
+        ['#closeStandings','#locateRank','#refreshStandings','#standingsRows'].every(selector => {
+          const r = dialog.querySelector(selector).getBoundingClientRect()
+          return r.left >= box.left && r.top >= box.top && r.right <= box.right && r.bottom <= box.bottom
+        })
+    }), 'Standings controls stay within the dialog at '+width)
+    await shot(winner,'ladder-'+width)
+  }
+  await winner.click('#closeStandings')
+  await winner.setViewportSize({width:1120,height:720})
+  await winner.click('#nextRival')
+  await winner.waitForSelector('#queueTime')
+  assert.match(await winner.innerText('#roomStatus'),/排位/)
+  await winner.click('#cancelPair')
+  await winner.waitForSelector('#findRated')
+  assert.equal(await winner.innerText('#profileRating'),'1516 分')
+  await loser.click('#resultHome')
   const profiles=JSON.parse(readFileSync(join(folder,'players.json'),'utf8'))
   assert.deepEqual(profiles.map(p=>p.likes),[1,2])
+  assert.deepEqual(profiles.map(p=>p.rating).sort(),[1484,1516])
+  // Verify an active departure settles exactly once on both profiles, even
+  // when the remaining client is looking at in-match settings.
+  await loser.click('#homePvp')
+  await loser.click('#login')
+  await loser.waitForSelector('#findRated')
+  for (const page of [winner,loser]) await page.click('#findRated')
+  for (const page of pages) await lockPicks(page)
+  for (const page of pages) await page.waitForSelector('#lobby',{state:'hidden'})
+  await winner.keyboard.press('Escape')
+  await winner.waitForSelector('#menu[open]')
+  await loser.reload()
+  await winner.waitForSelector('#matchResult[open]')
+  assert.match(await winner.innerText('#reason'),/对手中途退出/)
+  assert.match(await winner.innerText('#ratingChange'),/1516.*1531/)
+  await winner.click('#resultBoard')
+  await winner.waitForSelector('#standingsRows tr')
+  assert.deepEqual(await winner.locator('#standingsRows td:last-child').allTextContents(),['1531','1469'])
+  await shot(winner,'ladder-forfeit')
   assert.deepEqual(errors,[])
-  console.log('Two clients: register, queue/cancel, intro, lock, toss, likes, rematch, switch, login via invitation and exit OK')
+  console.log('Two clients: register, queue/cancel, intro, lock, toss, likes, rematch, switch, invitation, Elo, standings, rated requeue and forfeit OK')
 } catch(e) {
   for(const [i,p] of pages.entries()){
     console.log((await p.locator('dialog[open]').allInnerTexts()).join(' ').slice(0,350))

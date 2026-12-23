@@ -1,9 +1,12 @@
-import { L, W, clamp, mix, placeServe, blank, advance, drive, predict } from './physics.js'
-import { athlete, handedness, extraReach, shoutSkill, captainSkill, chopSkill, heartSkill, jpenSkill, resilienceSkill, opponentOf } from './characters.js'
+import { L, W, R, clamp, mix, placeServe, blank, advance, drive, predict } from './physics.js'
+import { athlete, handedness, extraReach, shoutSkill, captainSkill, chopSkill, heartSkill, jpenSkill, resilienceSkill, opponentOf, playableId, manongSkills, swapSkill } from './characters.js'
+import { HELL_LEVEL } from './difficulty.js'
+import { newManong, criticalDrive, settleManong } from './manong.js'
+import { advanceActions } from './emotes.js'
 import { canReview, challenge, judgeServe, advanceReview } from './review.js'
 import { Series } from './series.js'
 import { normalizeEquipment, equippedServe, penBackhand, rubberReturn, surfaceFor } from './equipment.js'
-import { airDepth, airShot, cpuRallyPlan, jammedFlick, jumpAge, jumpLift, jumpTiming, shortContact, smashHeight } from './tactics.js'
+import { airDepth, airShot, cpuRallyPlan, cpuSpeed, jammedFlick, jumpAge, jumpLift, jumpTiming, manongAim, shortContact, smashHeight } from './tactics.js'
 import {
   freshCondition, applyShout, form, returnForm, exert, spendJump, spendStroke, landedReturn, settlePoint, canTakeTimeout, takeTimeout, cpuNeedsTimeout,
 } from './condition.js'
@@ -19,31 +22,17 @@ import {
   spinName,
 } from './motion.js'
 
-const player = (x, z) => ({ x, z, vx: 0, vz: 0, phase: 0, cross: false, wind: 0, grip: 1, swing: null })
+const player = (x, z) => ({ x, z, vx: 0, vz: 0, phase: 0, cross: false, crouch: 0, wind: 0, grip: 1, swing: null })
 export const rallyChargeSeconds = 0.59
 const pvpPace = 0.55
-const closestStance = 1.525
+const closestStance = 1.47
+const sideStance = W + 0.38
+const crouchTiming = { lower: 0.075, rise: 0.215 }
+const lowBall = 0.485
 const directions = { KeyA: [-1, 0], KeyD: [1, 0], KeyW: [0, -1], KeyS: [0, 1] }
 export const isMoveKey = (code) =>
   typeof code === 'string' && (Object.hasOwn(directions, code) || code === 'ShiftLeft' || code === 'ShiftRight')
 const rand = () => 2 * Math.random() - 1
-
-// The match server draws once at racket contact. Keep the chosen spin axis
-// even when a wide serve needs less curvature to land on both halves.
-function captainServe(origin, stroke, grip) {
-  const { spins } = captainSkill
-  const [top, side] = spins[Math.floor(Math.random() * spins.length)]
-  let ball
-  for (const scale of [1, 0.7, 0.4, 0.2]) {
-    stroke.top = top * scale * grip
-    stroke.side = side * scale * grip
-    ball = placeServe(origin, stroke.aim, stroke)
-    const { landing, samples } = predict(ball, -1, 2)
-    if (landing && landing.z < 0 && Math.abs(landing.x - stroke.aim) < 0.09 &&
-        Math.abs(landing.z + stroke.depth) < 0.11 && samples.at(-1)?.z <= shortContact - closestStance) break
-  }
-  return ball
-}
 
 export function technique(depth, over, hand, power, high, spin, up = 0, skill, equipment, profile) {
   const chop = skill === chopSkill
@@ -83,6 +72,7 @@ export const overTable = (b, s = 1) => b.z * s < L - 0.13 && Math.abs(b.x) < W
 
 export function contact(p, b, s, hand, lunging = false, lift = 0, id) {
   const extra = extraReach(id)
+  const crouch = p.crouch ?? 0
   const dx = (b.x - p.x) * s * handedness(id),
     dz = (p.z - b.z) * s
   const over = overTable(b, s)
@@ -91,18 +81,19 @@ export function contact(p, b, s, hand, lunging = false, lift = 0, id) {
   const maxZ = (over ? 0.865 : 0.82) + extra
   const valid =
     Math.abs(lateral) < reach + extra &&
-    dz > 0.005 &&
+    b.z * s > 0 &&
+    dz > 0.005 - 0.095 * crouch &&
     dz < maxZ &&
     Math.hypot(dx - 0.07, dz - 0.13) < (lunging ? 0.935 : 0.81) + extra &&
-    b.y > 0.485 + lift &&
-    b.y < 1.94 + lift + extra
+    b.y > mix(lowBall, R, crouch) + lift &&
+    b.y < 1.94 + lift + extra - 0.36 * crouch
   // Full extension can save a ball, but only the inner part widens the sweet spot.
   const sweet = extra * 0.25
   const fit =
     1 -
     0.54 * (lateral / (reach + sweet)) ** 2 -
     0.29 * ((dz - 0.445) / (0.449 + sweet)) ** 2 -
-    0.29 * Math.abs(b.y - lift - 1.1) -
+    0.29 * Math.abs(b.y - lift - 1.1 + 0.37 * crouch) -
     0.075 * Math.hypot(p.vx, p.vz)
   return { valid, dx, dz, over, fit: clamp(fit, 0.02, 1) }
 }
@@ -111,7 +102,7 @@ export class Game {
   constructor(event = () => {}) {
     this.event = event
     this.keys = new Set()
-    this.level = 1
+    this._level = 1
     this.easyServe = true
     this.assist = true
     this.motion = { ...neutral }
@@ -144,10 +135,25 @@ export class Game {
     this.stopInput()
     this.ready()
   }
+  get level() {
+    return this._level
+  }
+  get hell() {
+    return this.level === HELL_LEVEL && !this.isPvp && !this.training
+  }
+  set level(value) {
+    const wasHell = this.hell
+    this._level = value
+    if (wasHell === this.hell) return
+    this.rivalId = this.hell ? 'manong' : undefined
+    this.manong = this.hell ? newManong() : null
+    this.conditions[1] = freshCondition(opponentOf(this))
+  }
   get athleteId() {
     return this._athleteId
   }
   set athleteId(id) {
+    id = playableId(id)
     if (this._athleteId === id) return
     const changedHand = handedness(id) !== this.direction
     this._athleteId = id
@@ -179,6 +185,8 @@ export class Game {
     return true
   }
   resetAbilities() {
+    if (this.human) this.human.shoutAge = this.human.emote = null
+    this.manong = this.hell ? newManong() : null
     this.hideServe = false
     this.skillActive = false
     this.skillUsed = false
@@ -200,17 +208,32 @@ export class Game {
     return skill?.passive || this.hookRules || (skill === shoutSkill && !this.training) ? skill : undefined
   }
   get canUseSkill() {
-    if (this.review || this.diveCut != null || this.timeout || this.skillActive || this.skillCooldown) return false
-    if (this.skill === shoutSkill) return ['ready', 'toss', 'play'].includes(this.phase)
+    if (this.skillActive || this.skillCooldown || this.phase === 'over') return false
+    if (this.skill === shoutSkill) return !this.shouting
+    if (this.review || this.diveCut != null || this.timeout) return false
     return this.skill === captainSkill && this.server === 1 && this.phase === 'ready'
+  }
+  get shouting() {
+    return this.human.shoutAge != null
+  }
+  // Emit once on acceptance. An armed skill may survive a let or a review.
+  emitSkillCast(skill, mine = true) {
+    const athleteId = mine ? this.athleteId : opponentOf(this).id
+    this.event('skillCast', { mine, athleteId, skill: skill.name })
   }
   useSkill() {
     if (!this.canUseSkill) return false
     this.skillActive = true
     if (this.skill === shoutSkill) {
       this.skillUsed = true
+      // The chant owns the racket. Discard buffered hits, including an
+      // assisted serve or a released shot still waiting for its first bounce.
+      this.held = this.queue = this.pendingServe = this.charging = null
+      this.human.airSwing = this.human.emote = null
+      this.human.wind = this.human.shoutAge = 0
       this.event('shout', { mine: true, ...applyShout(this.conditions) })
     }
+    this.emitSkillCast(this.skill)
     return true
   }
   setConcealment(value) {
@@ -224,6 +247,7 @@ export class Game {
   }
   ready() {
     this.phase = 'ready'
+    if (this.manong) this.manong.swapFrom = this.manong.drain = null
     this.diveCut = null
     this.charging = null
     this.launch = null
@@ -241,7 +265,9 @@ export class Game {
     this.clock = 0
     this.held = null
     this.queue = null
-    this.human = player(this.server === 1 ? this.startX : 0, 2.04)
+    // Crossing a point boundary must not cancel an action or shorten its lock.
+    const { shoutAge = null, emote = null } = this.human ?? {}
+    this.human = { ...player(this.server === 1 ? this.startX : 0, 2.04), shoutAge, emote }
     this.ai = player(this.server === -1 ? -styles[this.cpuStyle].start : 0, -1.94)
     this.ball = this.origin()
     this.receiver = 0
@@ -279,14 +305,28 @@ export class Game {
     if (this.diveCut >= diveTiming.cut) this.diveCut = null
   }
   jump(p = this.human) {
-    if (this.review || this.phase !== 'play' || this.diveCut != null || this.timeout || (p === this.human && this.recovering) ||
+    if (this.review || this.phase !== 'play' || this.diveCut != null || this.timeout ||
+        (p === this.human && (this.recovering || this.crouching || p.crouch > 0)) ||
         jumpAge(p, this.time) < jumpTiming.ready) return false
     p.jumpAt = this.time
-    if (p === this.human) this.resetSteps()
+    if (p === this.human) {
+      this.resetSteps()
+      const input = this.held ?? this.queue
+      if (input) this.airSwing(input.hand)
+    }
     if (!this.training) spendJump(this.conditions[p === this.human ? 0 : 1])
     return true
   }
-  get shuffle() {
+  // A shadow swing is visual only. Keep the actual last stroke available
+  // for serve reviews and leave ball ownership and the legal bounce intact.
+  airSwing(hand) {
+    const p = this.human
+    if (this.shouting || this.phase !== 'play' || this.review || this.diveCut != null || this.timeout ||
+        this.recovering || jumpAge(p, this.time) >= jumpTiming.land) return
+    p.emote = null
+    p.airSwing = { hand, time: this.time }
+  }
+  get crouching() {
     return this.keys.has('ShiftLeft') || this.keys.has('ShiftRight')
   }
   get activeDash() {
@@ -300,9 +340,7 @@ export class Game {
         jumpAge(this.human, this.time) < jumpTiming.land) return false
     // Use the live movement command, including the first frame of a dash.
     // The other combos' travel requirement and post-step grace do not apply.
-    const dash = this.activeDash
-    const x = dash ? dash.x : this.shuffle ? Number(this.keys.has('KeyD')) - Number(this.keys.has('KeyA')) : 0
-    return x === -this.direction
+    return !this.crouching && !this.human.crouch && this.activeDash?.x === -this.direction
   }
   keyDown(code, ms) {
     if (this.review || this.diveCut != null || this.timeout || this.keys.has(code)) return
@@ -310,8 +348,8 @@ export class Game {
     if (['point', 'over'].includes(this.phase) || this.recovering ||
         (this.phase === 'toss' && this.server === 1)) return
     if (jumpAge(this.human, this.time) < jumpTiming.land) return
-    if (this.shuffle && (code.startsWith('Shift') || directions[code]?.[0])) {
-      if (this.dash?.x) this.dash = null
+    if (this.crouching || this.human.crouch > 0) {
+      this.dash = null
       this.lastTap = null
       this.chain = null
       return
@@ -368,7 +406,7 @@ export class Game {
     // Only the airborne toss runs in real time. Both seats use the same
     // rally clock from racket contact, without the solo receive assist.
     if (this.isPvp) return this.phase === 'toss' ? 1 : pvpPace
-    const speed = this.pace * [1, 0.9, 0.82][this.level]
+    const speed = this.pace * [1, 0.9, 0.82, 0.87][this.level]
     if (!this.online && this.launch && this.server === -1 && (this.phase === 'toss' ||
         (this.phase === 'play' && this.rally === 1 && this.elapsed < 0.224))) {
       // Keep the readable brush window but shorten the lead-in and exit.
@@ -380,11 +418,11 @@ export class Game {
     if (this.assist && this.level < 2 && this.phase === 'play' && this.rally === 1 && this.receiver === 1)
       return speed * 0.84
     if (this.phase === 'toss' && this.server === 1 && this.ball.vy < 0 && this.ball.y < 1.54)
-      return speed * [0.39, 0.48, 0.63][this.level]
+      return speed * [0.39, 0.48, 0.63, 0.63][this.level]
     return speed
   }
   get pace() {
-    return this.isPvp ? pvpPace : [0.55, 0.72, 1][this.level]
+    return this.isPvp ? pvpPace : [0.55, 0.72, 1, 1][this.level]
   }
   get power() {
     if (this.pendingServe) return this.pendingServe.power
@@ -393,13 +431,14 @@ export class Game {
     return clamp((this.time - this.held.start) / (rallyChargeSeconds * this.pace), 0, 1)
   }
   press(hand) {
-    if (this.review || this.diveCut != null || this.recovering) return
+    if (this.shouting || this.review || this.diveCut != null || this.recovering) return
+    this.human.emote = null
     const serving = this.phase === 'toss' && this.server === 1
     if (serving && this.held) {
       this.held.hand = this.human.grip = hand
       return
     }
-    if (!serving && (this.phase !== 'play' || this.receiver !== 1)) return
+    if (!serving && (this.phase !== 'play' || this.receiver !== 1)) return this.airSwing(hand)
     const pending = this.held ?? this.queue
     if (pending) {
       if (serving || this.skill !== resilienceSkill || pending.hand === hand) return
@@ -423,9 +462,10 @@ export class Game {
     this.pendingServe = null
     this.held = { start: this.time, hand, duration: 0 }
     this.human.grip = hand
+    if (!serving) this.airSwing(hand)
   }
   release(hand) {
-    if (this.review || !this.held || this.held.hand !== hand) return
+    if (this.shouting || this.review || !this.held || this.held.hand !== hand) return
     if (this.phase === 'toss' && this.server === 1) {
       const power = this.power
       this.held = null
@@ -446,11 +486,13 @@ export class Game {
   beginToss() {
     if (this.timeout) return
     if (this.phase === 'ready' && this.server === 1) {
+      if (this.shouting) return
+      this.human.emote = null
       this.charging ??= this.time
     } else this.start()
   }
   releaseToss() {
-    if (this.charging === null) return
+    if (this.shouting || this.charging === null) return
     const charge = this.tossPower
     this.charging = null
     this.start(charge)
@@ -462,10 +504,12 @@ export class Game {
       return
     }
     if (this.phase === 'point') {
+      if (this.manong?.swapFrom && this.clock < 1.3) return
       this.ready()
       return
     }
-    if (this.phase !== 'ready') return
+    if (this.phase !== 'ready' || (this.server === 1 && this.shouting)) return
+    if (this.server === 1) this.human.emote = null
     const draw = this.aiDraw
     this.phase = 'toss'
     if (this.server === 1) this.resetSteps()
@@ -497,19 +541,20 @@ export class Game {
     const { kind, height } = this.launch
     // Opponent uses the same toss, brush, two-bounce and spin model.
     const cut = kind === 3 || Math.random() < 0.53
-    const speed = [0.48, 0.52, 0.58][this.level] + Math.random() * 0.21
+    const speed = [0.48, 0.52, 0.58, 0.75][this.level] + Math.random() * 0.21
     const motion = {
       speed,
-      up: cut ? -speed : speed * 0.55,
+      up: cut ? -speed : speed * (this.hell ? 0.85 : 0.55),
       across: clamp((kind === 2 ? 0.61 : kind === 0 ? -0.32 : 0) + rand() * 0.47, -1, 1),
-      aim: rand() * 0.77,
+      aim: this.hell ? -manongAim(this.human) : rand() * 0.77,
       pitch: cut ? -0.68 : 0.24,
     }
-    const stroke = serviceStroke(kind, 0.29 + Math.random() * [0.63, 0.50, 0.54][this.level], height, zone.ideal, motion)
+    const stroke = serviceStroke(kind, 0.29 + Math.random() * [0.63, 0.50, 0.54, 0.68][this.level], height, zone.ideal, motion)
     if (kind === 3) stroke.top = Math.min(stroke.top, -150)
     // Vary length independently of spin, including a fast deep cut serve.
     const length = Math.random()
-    if (length < [0.23, 0.35, 0.44][this.level]) {
+    const longChance = this.hell && this.human.z > 2.45 ? 0.22 : [0.23, 0.35, 0.44, 0.5][this.level]
+    if (length < longChance) {
       stroke.depth = 1.05 + 0.22 * Math.random()
       stroke.power = Math.max(0.8, stroke.power)
       // A wide stance plus full sidespin can curve the first bounce
@@ -517,9 +562,12 @@ export class Game {
       stroke.side = clamp(stroke.side, -80, 80)
     } else if (cut || length > 0.81) stroke.depth = 0.47 + 0.12 * Math.random()
     else stroke.depth = 0.68 + 0.22 * Math.random()
+    // A wide forehand start leaves less room for outward curve on the first bounce.
+    if (this.hell && kind === 0) stroke.side = Math.max(-47, stroke.side)
     return stroke
   }
   launchServe(charge) {
+    if (this.server === 1 && this.shouting) return
     const s = this.server,
       p = s === 1 ? this.human : this.ai
     const { kind, height } = this.launch
@@ -532,9 +580,7 @@ export class Game {
     this.launch.wind = p.wind
     this.launch.stroke = stroke
     this.pendingServe = null
-    this.ball = this.launch.randomSpin
-      ? captainServe(this.ball, stroke, surfaceFor(equipment, hand).grip)
-      : placeServe(this.ball, stroke.aim * s, stroke)
+    this.ball = placeServe(this.ball, stroke.aim * s, stroke)
     this.phase = 'play'
     this.clock = 0
     this.strike(
@@ -555,8 +601,10 @@ export class Game {
   challenge(side = 1) {
     return challenge(this, side)
   }
-  strike(p, s, hand, label, service = false, power = 0.5, quality = 1) {
+  strike(p, s, hand, label, service = false, power = 0.5, quality = 1, critical = false) {
     const b = this.ball
+    p.emote = null
+    p.airSwing = null
     if (label === '倒地爆冲') this.diveCut = 0
     const cost = this.training ? 0 : spendStroke(this.conditions[s === 1 ? 0 : 1], label, power, quality, service)
     p.swing = {
@@ -580,6 +628,7 @@ export class Game {
       short: Math.abs(b.z) < 1.22,
       high: ['放高球', '远台反拉'].includes(label),
     }
+    if (critical) p.swing.critical = true
     if (s === 1 && !service && label !== '倒地爆冲' && this.skill === resilienceSkill)
       p.swing.recoveryScale = resilienceSkill.recoveryScale
     p.grip = hand
@@ -600,7 +649,7 @@ export class Game {
     this.elapsed = 0
     this.plan = null
     const cpuReceives = !this.online && !this.training && s === 1 && samples.length
-    if (cpuReceives && !service) this.plan = cpuRallyPlan(this)
+    if (cpuReceives) this.plan = cpuRallyPlan(this, service)
     if (cpuReceives && !this.plan) {
       const optimal = samples.reduce((a, b) => (rank(a) > rank(b) ? a : b))
       function rank(k) {
@@ -610,9 +659,9 @@ export class Game {
       const x = optimal.x + (hand === 1 ? 0.39 : -0.155)
       const z = -clamp(-optimal.z + 0.4, 1.53, 3.15)
       const obscured = service && this.launch.hidden
-      const misread = service && (obscured || Math.random() < [0.48, 0.15, 0.01][this.level])
+      const misread = service && (obscured || Math.random() < [0.48, 0.15, 0.01, 0][this.level])
       const guessed = misread ? [-0.72, -0.12, 0.55][Math.floor(Math.random() * 3)] : clamp(-b.top / 165, -0.45, 0.72)
-      this.plan = { hand, x, z, delay: [0.34, 0.29, 0.21][this.level] + rand() * 0.055,
+      this.plan = { hand, x, z, delay: [0.34, 0.29, 0.21, 0.11][this.level] + rand() * 0.055,
         misread, motion: service ? { ...neutral, up: guessed, across: obscured ? rand() * 0.4 : -b.side / 380 } : neutral }
     }
     this.event('bat', Math.hypot(b.vx, b.vz))
@@ -645,13 +694,18 @@ export class Game {
             : z < 0
               ? '上步'
               : '退步'
-    const shuffle = this.shuffle && x && !quick
-    if (shuffle) this.step = '快速并步'
-    let speed = (quick ? (x ? 3.75 : 3.21) : shuffle ? 2.85 : 1.92) / Math.max(1, Math.hypot(x, z))
+    let speed = (quick ? (x ? 3.75 : 3.21) : 1.92) / Math.max(1, Math.hypot(x, z))
     speed *= playerForm.speed
     const cos = Math.cos(this.moveYaw), sin = Math.sin(this.moveYaw)
     const dx = x * cos + z * sin, dz = z * cos - x * sin
     const age = jumpAge(p, this.time)
+    const crouching = this.crouching && age >= jumpTiming.land && !this.recovering
+    p.crouch = clamp((p.crouch ?? 0) + (crouching ? t / crouchTiming.lower : -t / crouchTiming.rise), 0, 1)
+    if (p.airSwing && this.time - p.airSwing.time >= 0.51) p.airSwing = null
+    if (crouching || p.crouch > 0) {
+      this.step = crouching ? '下蹲' : '起身缓冲'
+      speed *= crouching ? 0.46 : 1 - 0.72 * Math.sqrt(p.crouch)
+    }
     if (age < jumpTiming.ready) {
       this.step = age < jumpTiming.land ? '跳跃' : '落地缓冲'
       speed *= age < jumpTiming.land ? 0.35 : 0.67
@@ -661,19 +715,34 @@ export class Game {
       this.step = this.diveAge < diveTiming.turn ? '倒地爆冲'
         : this.diveAge < diveTiming.rise ? '转身收腿' : '撑地起身'
     }
-    const locked = this.phase === 'toss' && this.server === 1
-    const setup = this.phase === 'ready' && this.server === 1
+    const tossing = phase === 'toss' && this.server === 1
+    const setup = phase === 'ready' && this.server === 1
+    if (tossing) speed *= 0.47
     const response = 1 - Math.exp(-t * (jumpLift(age) ? 5 : 17) * playerForm.response)
-    p.vx = mix(p.vx, locked ? 0 : dx * speed, response)
-    p.vz = mix(p.vz, locked ? 0 : dz * speed, response)
+    p.vx = mix(p.vx, dx * speed, response)
+    p.vz = mix(p.vz, dz * speed, response)
     const offset = styles[this.kind].offset * this.direction
     const xNext = p.x + p.vx * t,
       zNext = p.z + p.vz * t
-    p.x = clamp(xNext, setup ? -0.52 - offset : -2, setup ? 0.56 - offset : 2)
-    p.z = clamp(zNext, setup ? 1.89 : closestStance, setup ? 2.49 : 3.95)
+    if (tossing) {
+      // Once tossed, the ball travels vertically. Permit a short adjustment
+      // within arm's reach while keeping the toss fixed in court space.
+      p.x = clamp(xNext, this.ball.x - offset - 0.15, this.ball.x - offset + 0.15)
+      p.z = clamp(zNext, Math.max(1.84, this.ball.z + 0.34), this.ball.z + 0.58)
+    } else if (setup) {
+      p.x = clamp(xNext, -0.85 - offset, 0.85 - offset)
+      p.z = clamp(zNext, 1.84, 3.05)
+    } else {
+      // Slide around the two corners. An athlete along the sideline can
+      // close in on a wide short ball without walking through the table.
+      p.x = clamp(xNext, -2.85, 2.85)
+      if (p.z < closestStance && Math.abs(p.x) < sideStance)
+        p.x = Math.sign(p.x || 1) * sideStance
+      p.z = clamp(zNext, Math.abs(p.x) < sideStance ? closestStance : 0.48, 5.65)
+    }
     if (p.x !== xNext) p.vx = 0
     if (p.z !== zNext) p.vz = 0
-    if (quick && !locked) {
+    if (quick && !tossing) {
       // Combos depend on actual travel across the court, even after a camera turn.
       const tx = p.x - move.startX, tz = p.z - move.startZ
       if (tx * dx + tz * dz > 0.14 && Math.hypot(p.vx, p.vz) > 1.35) {
@@ -681,12 +750,12 @@ export class Game {
         this.chain = { x: lateral ? Math.sign(tx) : 0, z: lateral ? 0 : Math.sign(tz), until: this.time + 0.3 }
       }
     }
-    if (this.special && !this.recovering && this.time < this.special.until) this.step = this.special.label
+    if (this.special && !this.recovering && !p.crouch && this.time < this.special.until) this.step = this.special.label
     const pace = Math.hypot(p.vx, p.vz)
     p.phase += t * pace * (p.cross ? 4.3 : 6)
     if (live) exert(this.conditions[0], t, pace, playerForm.cost)
     p.wind = this.queue?.power ?? this.power
-    if (locked)
+    if (tossing)
       p.wind = clamp(0.08 + 0.21 * this.launch.charge + this.power * 0.8 + this.motion.speed * 0.12, 0, 1)
     if (this.online) return
     const a = this.ai,
@@ -696,7 +765,15 @@ export class Game {
     const cpuForm = form(!this.training && this.conditions[1])
     if (active && plan.attack && this.elapsed >= plan.jump && !plan.jumped)
       plan.jumped = this.jump(a)
-    const max = [1.59, 1.96, 2.48][this.level] * cpuForm.speed * (plan?.retreat ? 1.18 : 1)
+    let max = cpuSpeed[this.level] * cpuForm.speed * (plan?.retreat ? 1.18 : 1)
+    if (this.hell) {
+      // Lower for a dying ball beyond the end line. Use the player's
+      // reach, transition times and movement penalty, including on recovery.
+      const duck = active && !plan.attack && !this.remaining && this.ball.z < -L &&
+        this.ball.y < 0.74 && this.ball.vy < 0 && jumpAge(a, this.time) >= jumpTiming.land
+      a.crouch = clamp(a.crouch + (duck ? t / crouchTiming.lower : -t / crouchTiming.rise), 0, 1)
+      max *= duck ? 0.46 : 1 - 0.72 * Math.sqrt(a.crouch)
+    }
     const defend = rest && this.last === '放高球'
     const tx = active ? plan.x : rest ? 0.1 : a.x,
       tz = active ? plan.z : defend ? -2.86 : rest ? -1.94 : a.z
@@ -712,7 +789,7 @@ export class Game {
     a.cross = Math.abs(a.vx) > 1.82
     if (active) {
       a.grip = plan.hand
-      a.wind = clamp(1 - Math.abs(a.z - this.ball.z) * 0.5, 0, plan.attack ? 1 : plan.lob ? 0.28 : 0.63)
+      a.wind = clamp(1 - Math.abs(a.z - this.ball.z) * 0.5, 0, plan.charge ?? (plan.attack ? 1 : plan.lob ? 0.28 : 0.63))
     } else a.wind = this.phase === 'toss' && this.server === -1 ? this.launch.charge : 0
   }
   tryReturn() {
@@ -721,7 +798,7 @@ export class Game {
       p = ai ? this.ai : this.human,
       s = this.receiver,
       b = this.ball
-    if (!ai && this.recovering) return
+    if (!ai && (this.recovering || this.shouting)) return
     if (ai && (!this.plan || this.elapsed < this.plan.delay)) return
     const input = ai ? this.plan : this.queue || this.held
     if (!input) return
@@ -742,6 +819,7 @@ export class Game {
         else if (hand === 1 && hit.dx < -0.022 - extra) this.note = '正手够不到，向' + (dir > 0 ? '左' : '右') + '移或换反手'
         else if (hand === -1 && hit.dx > 0.279 + extra) this.note = '反手够不到，向' + (dir > 0 ? '右' : '左') + '移或换正手'
         else if (hit.dz <= 0) this.note = '挥拍太晚，球已过身'
+        else if (b.y <= lowBall && !p.crouch) this.note = '低球 · 按住 Shift 下蹲救球'
         else if (this.samples.at(-1)?.z < p.z - 0.85 - extra) this.note = '短球未接到，按 W 上步'
       }
       return
@@ -751,18 +829,37 @@ export class Game {
     const short = this.samples.at(-1)?.z * s < 1.45
     const contactDepth = short ? shortContact + extra : jumping ? airDepth : ai ? 0.49 : this.held ? 0.375 : 0.585
     if (hit.dz > contactDepth && b.y > 0.65 && !(short && b.vy < -0.75)) return
-    if (age < jumpTiming.hit && hit.dz > 0.1) return
-    if (jumping && hand === 1 && b.y < smashHeight && b.vy > 0 && hit.dz > 0.1) return
+    // Only wait for a smash if the rising ball will actually reach smash
+    // height in front of the player. Flat drives can be met on the way up.
+    if (jumping && hit.dz > 0.1) {
+      if (age < jumpTiming.hit && (hand === 1 ? b.y >= smashHeight : b.y >= 0.99)) return
+      if (hand === 1 && b.y < smashHeight && b.vy > 0 && this.samples.some(k =>
+        k.t > this.elapsed && k.t - this.elapsed + age <= jumpTiming.lastHit &&
+        k.y >= smashHeight && (p.z - k.z) * s > 0.1)) return
+    }
+    // Only a confirmed first contact draws the new spin. Both effects share
+    // one draw, even when a captain hides the serve. The toss, two bounces
+    // and review footage retain the original service motion and trajectory.
+    const lateSpin = this.isPvp && !ai && this.server === -1 && this.rally === 1 &&
+      (this.launch?.randomSpin || this.launch?.hidden)
+    if (lateSpin) {
+      const { spins } = captainSkill
+      const [top, side] = spins[Math.floor(Math.random() * spins.length)]
+      b.top = top
+      b.side = side
+      this.launch.receiveSpin = spinName(top, side)
+    }
     const motion = ai ? this.plan.motion ?? neutral : this.motion
     const charge = ai
-      ? clamp(0.36 + 0.075 * this.level + rand() * 0.24, 0.12, 0.83)
+      ? input.charge ?? clamp(0.36 + 0.075 * this.level + rand() * 0.24, 0.12, 0.83)
       : this.held
         ? this.power
         : input.power
-    const lob = ai && input.lob && p.z * s > 2.23
+    const save = (!ai || this.hell) && b.y <= lowBall
+    const lob = save || (ai && input.lob && p.z * s > 2.23)
     const effort = clamp(charge + motion.speed * 0.38, 0, 1)
     const penBlock = penBackhand(equipment, hand)
-    const jam = !penBlock && jammedFlick(this, p, s, hand, b, effort, motion.up)
+    const jam = !save && !penBlock && jammedFlick(this, p, s, hand, b, effort, motion.up)
     const air = jam || lob || penBlock ? '' : airShot(age, hand, b.y)
     const power = lob ? 0.27 : Math.max(effort, air ? 0.92 : ai && input.retreat ? 0.4 : 0)
     const skill = ai ? profile.skill : this.skill
@@ -788,14 +885,20 @@ export class Game {
     const stats = returnForm(!this.training && this.conditions[ai ? 1 : 0], hand, power, combo || label)
     const quality = clamp(hit.fit - movingPenalty - pressure + (combo || air ? 0.11 : 0) + stats.quality, 0, 1)
     const deviation = Math.max(0, 0.82 - quality) * (0.39 + power * 0.64)
-    let aim = ai ? rand() * [0.56, 0.83, 0.97][this.level] : motion.aim
+    let aim = ai ? input.aim ?? rand() * [0.56, 0.83, 0.97, 1][this.level] : motion.aim
     if (ai && this.rally === 1 && this.level < 2) aim = clamp(aim, -0.74, 0.35)
     if (ai && this.rally === 1 && this.level === 0) aim = -0.29
     if (ai && air === '大力扣杀') {
       const openSide = this.human.x > 0.08 ? -1 : this.human.x < -0.08 ? 1 : Math.sign(aim) || -1
-      aim = openSide * ([0.54, 0.72, 0.82][this.level] + rand() * 0.08)
+      aim = openSide * ([0.54, 0.72, 0.82, 0.88][this.level] + rand() * 0.08)
     }
-    const scatter = rand() * (0.025 + deviation) + (ai ? rand() * 0.14 * (2 - this.level) : 0)
+    if (ai && this.hell && Math.random() < manongSkills.criticalChance) {
+      this.ball = criticalDrive(b, aim * 0.659)
+      const attack = air || (hand === 1 ? '前冲弧圈' : '反手弧圈')
+      this.strike(p, s, hand, attack, false, 1, 1, true)
+      return
+    }
+    const scatter = rand() * (0.025 + deviation) + (ai ? rand() * 0.14 * Math.max(0, 2 - this.level) : 0)
     let x = aim * 0.659 + stats.spread * scatter
     let depth = 1.0 + stats.spread * (rand() * 0.144 + deviation * rand() * 0.73)
     let spin = 22 + power * 117,
@@ -803,7 +906,7 @@ export class Game {
       time
     let speed = (4.4 + power * 5.9) * (0.71 + 0.36 * quality)
     if (p.z * s > 2.2 && p.vz * s < -0.2) speed *= 1 + clamp(-p.vz * s * 0.075, 0, 0.24)
-    if (ai) speed *= [0.92, 0.89, 0.92][this.level]
+    if (ai) speed *= [0.92, 0.89, 0.92, 1][this.level]
     if (label === '摆短') {
       depth = 0.405 + rand() * 0.114 * stats.spread
       spin = -57
@@ -877,7 +980,7 @@ export class Game {
     } else if (air) {
       const smash = air === '大力扣杀'
       speed = (smash ? 16.8 : 11.3) * (0.78 + 0.22 * quality) * (0.8 + 0.2 * power)
-      if (ai) speed *= [0.83, 0.94, 1][this.level]
+      if (ai) speed *= [0.83, 0.94, 1, 1][this.level]
       spin = smash ? 54 : 187 + 23 * Math.max(0, motion.up)
       side *= smash ? 0.3 : 0.7
       depth = clamp(depth, 0.8, 1.19)
@@ -903,19 +1006,21 @@ export class Game {
     this.ball = drive(b, x, -s * depth, time, outgoing.top, outgoing.side, label === '摆短' ? 0.027 : 0.035)
     const error = jam ? 0 : (1 - quality) * (power + 0.24) * stats.spread
     this.ball.vy += rand() * 0.52 * error - 0.13 * error
-    const effect = receiveEffect(b, power, motion, hit.fit, s, this.rally === 1 && this.launch?.randomSpin)
+    const effect = receiveEffect(b, power, motion, hit.fit, s, lateSpin)
     // A clean read lets the receiver compensate for spin at contact.
     // Concealed serves always enter the guessing branch at every level.
     const cleanReceive = ai && this.rally === 1 && !this.plan.misread
-    const residual = kick * (jam ? 0 : lob || air ? 0.18 : cleanReceive ? [1, 0.55, 0.08][this.level] : 1)
+    const read = cleanReceive ? [1, 0.55, 0.08, 0.04][this.level] : ai && this.hell && this.rally > 1 ? 0.22 : 1
+    const residual = kick * (lateSpin ? 1 : jam ? 0 : lob || air ? 0.18 : read)
     this.ball.vx += rand() * 0.43 * error + effect.dx * residual
     this.ball.vy += effect.dy * residual
     if (!jam && ai && this.rally === 1 && this.plan.misread && Math.random() < clamp((Math.abs(b.top) + Math.abs(b.side)) / 145, 0.18, 0.88)) {
       this.ball.vy += b.top < -18 ? -1.6 : 0.95
       this.ball.vx += b.side * s * 0.013
-    } else if (ai && !jam && !air && !lob && Math.random() < (cleanReceive ? [0.15, 0.055, 0.005] : [0.15, 0.11, 0.06])[this.level] + Math.max(0, 0.45 - quality) * 0.25)
+    } else if (ai && !jam && !air && !lob && Math.random() < (cleanReceive ? [0.15, 0.055, 0.005, 0.002] : [0.15, 0.11, 0.06, 0.012])[this.level] + Math.max(0, 0.45 - quality) * 0.25)
       this.ball.vy -= 0.99
     this.strike(p, s, hand, combo || label, false, power, quality)
+    if (save) this.note = '低位救球 · 放高球'
     if (lateralLoop) this.note = lateralLoop
     if (!ai) {
       this.chain = null
@@ -954,12 +1059,18 @@ export class Game {
     this.pendingServe = null
     this.human.cross = false
     this.winner = winner
-    this.cause = cause
+    const failedReceive = this.isPvp && this.rally === 2 && this.remaining > 0 && this.launch?.receiveSpin
+    this.cause = failedReceive
+      ? (this.launch.randomSpin ? '藏锋' : '遮挡发球') + ' · ' + this.launch.receiveSpin + ' · ' + cause
+      : cause
     this.phase = Math.max(a, b) >= 11 && Math.abs(a - b) >= 2 ? 'over' : 'point'
     if (!this.online && !this.training) {
       if (this.phase === 'over') this.series.record(this.score)
       settlePoint(this.conditions, winner === 1 ? 0 : 1, this.rally, this.phase === 'over', this.score)
-      if (cpuNeedsTimeout(this)) this.requestTimeout(1)
+      if (this.hell) {
+        settleManong(this)
+        if (this.manong.swapFrom) this.emitSkillCast(swapSkill, false)
+      } else if (cpuNeedsTimeout(this)) this.requestTimeout(1)
     }
     this.clock = 0
     this.held = null
@@ -969,6 +1080,8 @@ export class Game {
     this.event('point', winner)
   }
   tick(t) {
+    // In PvP Match advances both seats together, even when ball ownership changes.
+    if (!this.isPvp) advanceActions(this.human, t / this.rate)
     if (this.review) return advanceReview(this, t)
     if (this.diveCut != null) return this.advanceDiveCut(t / this.rate)
     if (this.timeout) {
@@ -987,7 +1100,7 @@ export class Game {
         this.ai.x = mix(this.ai.x, this.server === 1 ? 0 : -styles[this.cpuStyle].start, k)
         this.ai.z = mix(this.ai.z, -1.94, k)
       }
-      if (this.clock > 1.22 && !this.recovering) this.ready()
+      if (this.clock > (this.manong?.swapFrom ? 2.1 : 1.22) && !this.recovering) this.ready()
       return
     }
     this.move(t)
@@ -1050,10 +1163,13 @@ export class Game {
       if (!this.training && this.rally > 1 && this.remaining === 0) {
         const receiver = s === 1 ? 0 : 1
         landedReturn(this.conditions[1 - receiver], this.conditions[receiver], this.last)
+        // Only a legal landing on the CPU half proves the critical was
+        // returned. The last CPU swing is replaced on its next contact.
+        if (this.hell && s === -1 && this.ai.swing?.critical) this.manong.shockNext = true
       }
       this.event('bounce', b.vy)
     }
-    if ((event === 'long' && this.remaining) || b.y < 0.4 || Math.abs(b.z) > 4.36) {
+    if ((event === 'long' && this.remaining) || b.y <= R) {
       this.point(
         this.remaining ? s : -s,
         this.remaining
@@ -1065,7 +1181,9 @@ export class Game {
       return
     }
     if (this.queue && this.time > this.queue.until) {
-      this.human.swing = {
+      // A jump-click has already played its swing. Do not replay a second
+      // standing miss when the buffered contact window expires.
+      if (!this.human.airSwing) this.human.swing = {
         time: this.time,
         ...b,
         x: this.human.x + 0.32 * this.queue.hand * this.direction,

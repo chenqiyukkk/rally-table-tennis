@@ -2,6 +2,7 @@ import os from 'node:os'
 import { statfs, writeFile, rename } from 'node:fs/promises'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { rankedLevels } from '../src/difficulty.js'
 
 const modes = ['menu', 'solo', 'rank', 'camp', 'tutorial', 'pvp']
 const minute = 60000
@@ -142,7 +143,7 @@ export function createMonitor({ dir, lobby, activeRanks, players, server, board 
         storageOk,
         ranked: activeRanks.size,
         registered: players.size,
-        boards: [board.records(1), board.records(2)],
+        boards: Object.fromEntries(rankedLevels.map(level => [level, board.records(level)])),
         host: {
           cpu,
           cores: previous.cores,

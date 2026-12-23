@@ -55,7 +55,8 @@ export function prepareStroke(game) {
   const hand = input?.hand ?? (lateral > 0.1 ? 1 : -1)
   if (!input && player.swing && swingAge(player.swing, game.time) < 0.31) return null
   const motion = cpu ? game.plan?.motion : game.motion
-  const power = cpu && !remote ? .55 : clamp((input?.power ?? game.power ?? 0) + (motion?.speed ?? 0)*.38,0,1)
+  const charge = cpu && !remote ? input.charge ?? 0.55 : input?.power ?? game.power ?? 0
+  const power = clamp(charge + (motion?.speed ?? 0) * 0.38, 0, 1)
   // Give the short flick and the penhold drive time to wind up before
   // crossing their thresholds. A released input has fixed power.
   const over = overTable(contact, s)

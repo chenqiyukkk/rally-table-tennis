@@ -113,25 +113,30 @@ test('the AI telegraphs the exact stroke it will execute', () => {
   }
 })
 
-test('Shift shuffles on either side without arming a crossover; release restores normal speed', () => {
+test('either Shift lowers the player and prevents dashing until the legs straighten', () => {
   for (const shift of ['ShiftLeft', 'ShiftRight']) {
     const g = receiving()
     g.keyDown(shift, 0)
     tap(g, 'KeyD', 10)
     g.keyDown('KeyD', 120)
     advance(g, 65)
-    assert.equal(g.step, '快速并步')
+    assert.equal(g.step, '下蹲')
+    assert.equal(g.human.crouch, 1)
     assert.equal(g.human.cross, false)
-    assert.ok(g.human.vx > 2.7 && g.human.vx < 3)
+    assert.ok(g.human.vx > 0.8 && g.human.vx < 1)
     assert.equal(g.chain, null)
     g.keyUp(shift)
-    advance(g, 66)
+    advance(g, 16)
+    assert.equal(g.step, '起身缓冲')
+    assert.ok(g.human.vx < 1)
+    assert.ok(g.human.crouch > 0 && g.human.crouch < 1)
+    advance(g, 62)
     assert.equal(g.step, '并步')
-    assert.ok(g.human.vx < 2)
+    assert.ok(g.human.vx > 1.75 && g.human.vx < 2)
   }
 })
 
-test('a forehand power loop only needs the live mirrored dash or shuffle, even on the first frame', (t) => {
+test('a forehand power loop needs a live mirrored dash, and holding Shift never triggers it', (t) => {
   t.mock.method(Math, 'random', () => 0.5)
   for (const id of ['ma', 'dazuo']) {
     for (const mode of ['double', 'hold', 'shift-first', 'shift-last']) {
@@ -158,8 +163,9 @@ test('a forehand power loop only needs the live mirrored dash or shuffle, even o
       g.press(1)
       g.held.start -= 0.41
       g.release(1)
-      assert.equal(g.last, '倒地爆冲', id + ' ' + mode)
-      assert.equal(g.diveCut, 0)
+      const dive = !mode.startsWith('shift')
+      assert.equal(g.last === '倒地爆冲', dive, id + ' ' + mode)
+      assert.equal(g.diveCut, dive ? 0 : null)
     }
   }
 })
@@ -185,6 +191,11 @@ test('walking, a finished step, the opposite direction and other strokes do not 
     g.keyDown(key, 430)
     assert.equal(drive(), false)
     g.keyUp(opposite)
+    assert.equal(drive(), false)
+    g.keyUp('ShiftRight')
+    g.keyUp(key)
+    tap(g, key, 550)
+    tap(g, key, 610)
     assert.equal(drive(), true)
     assert.equal(g.divingDrive(-1, 1, '反手弧圈'), false)
     assert.equal(g.divingDrive(1, 0.5, '正手弧圈'), false)

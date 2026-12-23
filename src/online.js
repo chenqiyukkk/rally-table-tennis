@@ -1,12 +1,15 @@
 import { Game } from './game.js'
 import { predict } from './physics.js'
 import { duelUI } from './duel.js'
+import { setupStandings } from './standings.js'
 import { Playback } from './playback.js'
 import { browserId } from './presence.js'
+import { fileProfiles, openFileDuel } from './file-duel.js'
 
 const $ = id=>document.getElementById(id)
 const lobby = $('lobby')
-export function multiplayer({ event, freeze, switchGame, look, rankStatus, roster, equipmentEditor, selectedAthlete, selectedEquipment, showPlayers, home, hud }) {
+const fromDisk = location.protocol === 'file:'
+export function multiplayer({ event, freeze, switchGame, look, rankStatus, roster, equipmentEditor, selectedAthlete, selectedEquipment, selectedWheel, voices, showPlayers, home, hud }) {
   let socket, match, playback, timer, pingAt, fromHome=false
   let lastMotion=0, motionKey=''
   const ping=$('pingMs')
@@ -22,11 +25,17 @@ export function multiplayer({ event, freeze, switchGame, look, rankStatus, roste
   function send(op,v,m){
     if(socket?.readyState!==1)return
     const equipment=op==='lockEquipment'?ui.equipment:undefined
-    socket.send(JSON.stringify({op,v,m,yaw:match?.moveYaw,id:ui.pair?.id,equipment}))
+    const vs=op==='lockEquipment'?true:undefined
+    const wheel=op==='lockEquipment'?selectedWheel():undefined
+    socket.send(JSON.stringify({op,v,m,yaw:match?.moveYaw,id:ui.pair?.id,equipment,vs,wheel}))
   }
   const ui=duelUI({send,roster,equipmentEditor,selectedAthlete,selectedEquipment,login:connect,logout(){close();open()}})
   function input(op,v){
     if(!match || match.phase==='over')return
+    if (match.human.emote && (op==='press' || (op==='charge' && match.server===1 && match.phase==='ready'))) {
+      playback.interruptEmote(match)
+      voices.sync(0,null)
+    }
     send(op,v,look.read(performance.now()/1000))
     // A quick swipe can begin and end between motion packets. Send the
     // next sample even when it matches the previous idle position.
@@ -34,7 +43,9 @@ export function multiplayer({ event, freeze, switchGame, look, rankStatus, roste
   }
   function frame(now,elapsed){
     const g=match
-    if(!g||g.waiting||g.timeout||g.phase==='over')return
+    if(!g||g.waiting)return
+    if (g.phase !== 'over') socket?.pulse?.()
+    if(g.timeout||g.phase==='over')return playback.render(g,now,elapsed)
     if(g.isPvp && now-playback.received>450 && !g.syncDelayed){
       g.syncDelayed=true
       showPing(null)
@@ -64,6 +75,10 @@ export function multiplayer({ event, freeze, switchGame, look, rankStatus, roste
     const changed=(s.athleteId && s.athleteId!==g.athleteId)||s.rivalId!==g.rivalId
     if(s.timeout&&!g.timeout)g.stopInput()
     Object.assign(g,s)
+    if (g.isPvp) {
+      voices.sync(0, g.human.emote)
+      voices.sync(1, g.ai.emote)
+    }
     if(changed)showPlayers(g)
     $('waiting').hidden=!s.waiting
     for(const [name,value] of s.events)event(name,value)
@@ -105,7 +120,7 @@ export function multiplayer({ event, freeze, switchGame, look, rankStatus, roste
     if(socket?.readyState===1)return send(op,v)
     if(socket)return
     const ranked=op==='rank-join'
-    const ws=socket=new WebSocket(endpoint())
+    const ws=socket=fromDisk ? openFileDuel() : new WebSocket(endpoint())
     timer=setTimeout(()=>fail('连接超时，请重试。'),10000)
     function fail(message){
       if(socket!==ws)return
@@ -123,7 +138,9 @@ export function multiplayer({ event, freeze, switchGame, look, rankStatus, roste
         rankStatus(message,false)
       }else open(message,menu)
     }
-    ws.onclose=()=>fail(ranked?'排位连接中断，请重试。':'连接中断，请重新登录。')
+    ws.onclose=()=>fail(fromDisk ? '本机球台已关闭，请重新登录。'
+      : match?.rated ? '排位连接中断，断线按弃权处理。重新登录可查看积分。'
+      : ranked?'排位连接中断，请重试。':'连接中断，请重新登录。')
     ws.onopen=()=>{
       if(socket!==ws)return
       clearTimeout(timer)
@@ -151,13 +168,16 @@ export function multiplayer({ event, freeze, switchGame, look, rankStatus, roste
         equipmentEditor.closePick()
         lobby.close()
         const pair=ui.pair
-        $('roomName').textContent=data.ranked?'人机排位':pair.random?'随机匹配':'房间 '+pair.code
+        $('roomName').textContent=data.ranked?'人机排位':pair.rated?(fromDisk?'本机排位':'联机排位'):pair.random?'随机匹配':'房间 '+pair.code
         $('pingMs').textContent=''
         match=new Game()
         match.online=true
         match.ranked=!!data.ranked
         match.level=data.ranked||0
-        if(pair) Object.assign(match,{rivalName:pair.rival.name,randomPair:pair.random,myLikes:pair.me.likes,rivalLikes:pair.rival.likes})
+        if(pair) Object.assign(match,{
+          rivalName:pair.rival.name,randomPair:pair.random,rated:!!pair.rated,
+          myLikes:pair.me.likes,rivalLikes:pair.rival.likes,
+        })
         playback=new Playback()
         motionKey=''
         switchGame(match)
@@ -176,16 +196,21 @@ export function multiplayer({ event, freeze, switchGame, look, rankStatus, roste
   }
   $('nextRival').onclick=()=>{
     if(!match?.randomPair||match.offline)return
+    const mode=match.rated?'rated':undefined
     endMatch()
     send('leave')
-    send('queue')
+    send('queue',mode)
   }
   $('leaveRoom').onclick=$('backSolo').onclick=back
   lobby.oncancel=e=>{e.preventDefault();back()}
-  if(location.protocol==='https:'||['localhost','127.0.0.1'].includes(location.hostname)){
+  if(fromDisk || location.protocol==='https:'||['localhost','127.0.0.1'].includes(location.hostname)){
     $('online').hidden=false
     const invite=location.hash.match(/^#room=([A-Z2-9]{6})$/)
-    if(invite){
+    if(fromDisk && (invite || location.hash==='#local')){
+      $('playerName').value=''
+      $('roomCode').value=invite?.[1] || ''
+      open('给第二位球员起一个不同的昵称。',true)
+    }else if(invite){
       $('roomCode').value=invite[1]
       open('好友邀请你打球，登录后即可加入。',true)
       history.replaceState(null,'',location.pathname)
@@ -219,6 +244,12 @@ export function multiplayer({ event, freeze, switchGame, look, rankStatus, roste
       ws.onclose=()=>{clearTimeout(timeout);reject(Error('closed'))}
     })
   }
+  setupStandings(() => ui.profile, (page,name) => fromDisk
+    ? fileProfiles().standings(page,name)
+    : rankRequest('pvp-board',{page,name},data => {
+    if(!Array.isArray(data.standings?.rows))throw Error('invalid standings')
+    return data.standings
+  }))
   function board(level) {
     return rankRequest('rank-list',level,data=>{
       if(!Array.isArray(data.ranks))throw Error('invalid ranking')

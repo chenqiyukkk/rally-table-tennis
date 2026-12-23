@@ -123,17 +123,19 @@ test('哟西！ respects morale limits and cooldowns, including replays, pause a
   g.conditions[0].morale = 97
   g.conditions[1].morale = 5
   g.timeout = { remaining: 1 }
-  assert.equal(g.useSkill(), false)
+  assert.equal(g.canUseSkill, true)
   g.timeout = null
   g.start()
   assert.equal(g.useSkill(), true)
   assert.deepEqual(g.conditions.map(c => c.morale), [100, 0])
   g.ready()
   assert.equal(g.useSkill(), false)
+  for (let i = 0; i < 500 && g.shouting; i++) g.tick(dt)
+  assert.equal(g.shouting, false)
   for (const left of [3, 2, 1, 0]) {
     g.point(-1, '出界')
     assert.equal(g.skillCooldown, left)
-    assert.equal(g.useSkill(), false)
+    assert.equal(g.canUseSkill, left === 0)
     g.ready()
     assert.equal(g.canUseSkill, left === 0)
   }

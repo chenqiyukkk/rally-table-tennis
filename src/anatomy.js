@@ -50,21 +50,21 @@ export function anatomy(root, s, shoe, glove, base, trim, dark, white) {
   const elbow = pivot(root, base, 0.036, prefix + 'Elbow')
   const wrist = pivot(root, glove, 0.026, prefix + 'Wrist')
   const cap = pivot(root, base, 0.05, prefix + 'Shoulder')
-  let size = 1
+  let size = 1, upperSize = 1, lowerSize = 1
   function drawLeg(a, k) {
     hip(a, size)
-    knee(k, size)
-    for (const f of [thigh, shorts, hem]) f(a, k, size)
-    for (const f of [calf, sock, stripe]) f(k, shoe.position, size)
+    knee(k, lowerSize)
+    for (const f of [thigh, shorts, hem]) f(a, k, upperSize)
+    for (const f of [calf, sock, stripe]) f(k, shoe.position, lowerSize)
   }
   function drawArm(a, e, h) {
     shoulder.position.copy(a)
-    cap(a, size)
-    elbow(e, size)
+    cap(a, upperSize)
+    elbow(e, lowerSize)
     wrist(h, size)
-    for (const f of [upper, sleeve, piping]) f(a, e, size)
-    forearm(e, h, size)
-    cuff(e, h, size)
+    for (const f of [upper, sleeve, piping]) f(a, e, upperSize)
+    forearm(e, h, lowerSize)
+    cuff(e, h, lowerSize)
   }
   const showArm = (visible) => {
     for (const part of [upper, sleeve, piping, elbow, forearm, cuff, wrist]) part.mesh.visible = visible
@@ -76,8 +76,11 @@ export function anatomy(root, s, shoe, glove, base, trim, dark, white) {
     drawArm,
     forearm,
     cuff,
-    setBuild: (compact) => {
-      size = compact ? 1.11 : 0.97
+    setBuild: (compact, strong) => {
+      size = strong ? 1.42 : compact ? 1.11 : 0.97
+      // Scale muscle volume without changing joint positions or the racket grip.
+      upperSize = strong ? 2.06 : size
+      lowerSize = strong ? 1.74 : size
     },
   }
 }
@@ -103,8 +106,9 @@ export function spine(root, base, trim, dark) {
   const badge = link(root, trim, 0.054, 0.16, 0.26)
   const belt = [link(root, dark, 0.042), link(root, dark, 0.042)]
   const upAxis = new T.Vector3(0, 1, 0)
-  return (body, yaw, left, right, track) => {
-    const k = track < 0 ? 1.13 : 1
+  let chest
+  return (body, yaw, left, right, track, strong) => {
+    const k = strong ? 1.65 : track < 0 ? 1.13 : 1
     collar.lerpVectors(left, right, 0.5)
     length.subVectors(collar, body.position)
     lower.set(0, length.length(), 0).lerp(length, 0.52)
@@ -126,8 +130,13 @@ export function spine(root, base, trim, dark) {
     L3(lumbar, k)
     T8(thorax, k)
     top(collar, k)
+    // Follow both shoulder joints through the swing without moving the racket's IK targets.
+    if (strong && !chest) chest = straps.map(() => link(root, base, 0.082, 0, 0.86, 0.94))
     for (let i = 0; i < 2; i++) {
-      straps[i](collar, i ? right : left, k)
+      const shoulder = i ? right : left
+      if (chest) chest[i].mesh.visible = strong
+      if (strong) chest[i](thorax, shoulder)
+      straps[i](collar, shoulder, k)
       end
         .set(i ? 0.105 : -0.105, 0, 0)
         .applyAxisAngle(upAxis, yaw)

@@ -8,11 +8,19 @@
       rel="icon"
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='15' fill='%230d262c'/%3E%3Ccircle cx='16' cy='16' r='13' fill='white'/%3E%3Cpath d='M5.61 23.81A13 13 0 0 0 26.39 8.19Z' fill='%23ffda36'/%3E%3C/svg%3E"
     />
-    <link rel="stylesheet" href="style.css?v=release-notes" />
+    <link rel="stylesheet" href="style.css?v=skill-casts-1" />
   </head>
   <body>
     <main id="court" aria-label="乒乓球比赛场地"></main>
     <div id="shade"></div>
+    <div id="shockShade" hidden aria-hidden="true"></div>
+    <section id="inversion" hidden role="status">
+      <strong>乾坤</strong>
+      <div><span>码农发动技能　·　交换比分</span>
+        <div class="reverse-score"><s id="scoreBefore"></s><i>⇄</i><b id="scoreAfter"></b></div>
+        <small>码农的体力与士气减半</small>
+      </div>
+    </section>
     <section id="diveCut" hidden role="status">
       <div><span id="divePlayer"></span><strong>倒地爆冲</strong></div>
       <div><b id="diveSpeed"></b> km/h</div>
@@ -77,7 +85,7 @@
         </button>
         <button id="homePvp" class="mode-tile">
           <svg viewBox="0 0 32 32"><circle cx="11" cy="10" r="5"/><path d="M2 27v-2a9 7 0 0 1 18 0v2M20 5a5 5 0 1 1 0 10M22 18q8 1 8 9"/></svg>
-          <span><b>联机对战</b><small id="roomCaption">随机匹配　/　好友约战</small></span><i>03</i>
+          <span><b>联机对战</b><small id="roomCaption">排位赛　/　随机匹配　/　好友约战</small></span><i>03</i>
         </button>
         <button id="homeCamp" class="mode-tile">
           <svg viewBox="0 0 32 32"><circle cx="15" cy="17" r="12"/><circle cx="15" cy="17" r="7"/><path d="M15 17 28 4m-5 5V4l5-2v3h3l-3 5z"/><circle cx="15" cy="17" r="1.5"/></svg>
@@ -352,7 +360,11 @@
   <button type="button" id="soloCharacters" class="player-choice" aria-haspopup="dialog" aria-controls="characters">
     <img alt="" /><span><b id="soloName"></b><small id="soloTrait"></small></span><strong>更换角色 ›</strong>
   </button>
-  <h3>对手难度</h3><div class="menu-row" id="soloLevels"><button data-level="0">初级</button><button data-level="1" class="selected">中级</button><button data-level="2">高级</button></div>
+  <h3>对手难度</h3>
+  <div class="menu-row" id="soloLevels" role="group" aria-label="对手难度">
+    <button data-level="0">初级</button><button data-level="1" class="selected">中级</button>
+    <button data-level="2">高级</button><button data-level="3">地狱</button>
+  </div>
   <p id="levelHint"></p>
   <h3>比赛局数</h3>
   <div id="formats" role="group" aria-label="人机比赛局数">
@@ -362,15 +374,16 @@
     <button data-bo="7" aria-pressed="false">BO7<small>七局四胜</small></button>
   </div>
   <button id="soloPractice" class="menu-choice"><b>自由练习</b><small id="formatHint">单局 · 11 分制，成绩不入榜</small></button>
-    </section><section class="rank-side"><fieldset id="rankControls"><legend>排位挑战</legend>
+    </section><section class="rank-side"><fieldset id="rankControls"><legend id="rankLabel">排位挑战</legend>
     <form id="rankForm"><label for="rankName">排行榜昵称</label>
       <input id="rankName" maxlength="16" autocomplete="off" placeholder="输入昵称（最多 16 字）" required />
-      <button id="rankPlay" type="submit">开始排位</button><small class="rank-local-note">排位固定单局，结束后才上传比分。</small>
+      <button id="rankPlay" type="submit" disabled aria-describedby="rankHint">开始排位</button>
+      <small class="rank-local-note" id="rankHint">选择高级或地狱难度即可参加排位。</small>
     </form>
   </fieldset>
   <details id="rankBoard" open><summary>净得分排行榜</summary>
-    <p>中级和高级分榜，净得分 = 你得的分 − 人机得的分。</p>
-    <div class="menu-row"><button data-board="1">中级榜</button><button data-board="2">高级榜</button></div>
+    <p>净得分 = 你的得分 − 人机得分。每个难度单独排名。</p>
+    <div class="menu-row"><button data-board="2">高级榜</button><button data-board="3">地狱榜</button></div>
     <p id="rankBoardStatus" role="status"></p><div class="rank-table-wrap"><table id="rankTable" aria-label="净得分排行榜"><thead><tr><th scope="col">名次</th><th scope="col">昵称</th><th scope="col">比分</th><th scope="col">净得分</th></tr></thead><tbody id="rankRows"></tbody></table></div>
   </details>
   <p id="soloMenuStatus" role="status"></p>
@@ -414,8 +427,8 @@
         <div class="resources" id="theirResources" aria-label="对方状态"></div>
         <button type="button" id="timeoutButton" title="每局一次，恢复已损体力的 45% 和 14 点士气，对方恢复已损体力的 20%"><kbd>T</kbd>战术暂停<span id="timeoutStatus"></span></button>
         <div id="effortCue" hidden></div>
-        <div id="shout" role="status" hidden><strong></strong><b></b><span></span></div>
-        <button id="skillButton" hidden><kbd>C</kbd><b id="skillLabel"></b><span id="skillStatus" role="status"></span></button>
+        <div id="myEmote" class="court-line" role="status" hidden></div>
+        <div id="theirEmote" class="court-line" role="status" hidden></div>
       </section>
       <nav><button id="homeButton" type="button" title="返回主菜单（也可按 Esc）">主菜单</button>
         <button id="view" title="切换视角 (V)">
@@ -460,6 +473,10 @@
       </div>
       <div id="seriesResults" hidden aria-label="各局比分"></div>
       <p id="reason" role="status"></p>
+      <div id="ratingResult" hidden aria-live="polite">
+        <span id="ratingChange"></span>
+        <button id="resultBoard" type="button" aria-haspopup="dialog">积分榜 ›</button>
+      </div>
       <div id="postMatch" hidden>
         <button id="likeRival" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10h4v11H3zM7 10l5-8q4 0 2 7h5q3 0 2 4l-2 8H7"/></svg><span id="likeLabel">给对手点赞</span></button>
         <span id="resultLikes" aria-live="polite"></span>
@@ -491,15 +508,28 @@
         <div id="counter"></div>
       </div>
     </div>
+    <div id="skillCasts" role="status" aria-live="polite"><div id="shout" hidden></div></div>
     <footer>
-      <section id="feet">
-        <div>
-          <svg viewBox="0 0 24 24">
-            <path d="M3 5l4 2 3-2 4 7 6 2q2 .6 2 3v2H2v-7zM3 16h18M11 8l-2 2m4 1-2 2" /></svg
-          ><b id="movement">准备姿势</b><span id="distance"></span>
-        </div>
-        <div class="sub"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 随视角移动　Shift 并步</div>
-      </section>
+      <div class="court-left">
+        <section id="feet">
+          <div>
+            <svg viewBox="0 0 24 24">
+              <path d="M3 5l4 2 3-2 4 7 6 2q2 .6 2 3v2H2v-7zM3 16h18M11 8l-2 2m4 1-2 2" /></svg
+            ><b id="movement">准备姿势</b><span id="distance"></span>
+          </div>
+          <div class="sub"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 双击快移　Shift 下蹲</div>
+        </section>
+        <section id="skillDock" aria-label="角色技能" hidden>
+          <button type="button" id="skillButton" hidden>
+            <span id="skillEmblem"></span>
+            <span class="skill-text">
+              <span class="skill-title"><b id="skillLabel"></b><small id="skillState" role="status"></small><span id="skillExtras"></span></span>
+              <span id="skillStatus"></span>
+            </span>
+            <kbd id="skillKey">C</kbd>
+          </button>
+        </section>
+      </div>
       <div id="middle">
         <div id="servePanel">
           <label id="hookOption" hidden><input id="hideServe" type="checkbox" /> B 头部遮挡（有判罚风险）</label>
@@ -512,11 +542,17 @@
         <div id="rally" hidden><b id="shot"></b><span id="hint"></span></div>
         <small id="serveCards" hidden></small>
       </div>
-      <section id="force">
-        <div><b id="powerText">击球力度</b><strong id="percent">0%</strong></div>
-        <div id="bar"><div id="fill"></div></div>
-        <div class="sub"><i class="mouse l"></i> 左键正手　<i class="mouse r"></i> 右键反手</div>
-      </section>
+      <div class="court-right">
+        <div id="hellStatus" hidden role="status">
+          <div id="hellIcons" aria-hidden="true"></div>
+          <b id="hellPassive"></b><span id="hellActive"></span>
+        </div>
+        <section id="force">
+          <div><b id="powerText">击球力度</b><strong id="percent">0%</strong></div>
+          <div id="bar"><div id="fill"></div></div>
+          <div class="sub"><i class="mouse l"></i> 左键正手　<i class="mouse r"></i> 右键反手</div>
+        </section>
+      </div>
     </footer>
     <button id="challengeServe" hidden aria-keyshortcuts="Space">
       <kbd>空格</kbd><b id="challengeAction">质疑发球遮挡</b><span id="reviewLeft"></span>
@@ -533,6 +569,31 @@
       <i id="reviewProgress"></i>
     </div>
     <div id="waiting" hidden>对手已暂停 · 等待继续</div>
+    <dialog id="standings" aria-labelledby="standingsTitle">
+      <div class="arena-bar">
+        <div><small>RALLY　 /　 PVP</small><h1 id="standingsTitle">排位积分榜</h1></div>
+        <button type="button" id="closeStandings" aria-label="关闭积分榜" autofocus>×</button>
+      </div>
+      <section class="my-standing">
+        <div><small>我的积分</small><b id="myRating"></b></div>
+        <div><small>当前名次</small><b id="myRank"></b></div>
+        <button id="locateRank" type="button">定位自己</button>
+      </section>
+      <p id="standingsStatus" role="status"></p>
+      <div class="standings-scroll">
+        <table aria-label="玩家排位积分">
+          <thead><tr><th>排名</th><th>球员</th><th>胜 · 负</th><th>积分</th></tr></thead>
+          <tbody id="standingsRows"></tbody>
+        </table>
+      </div>
+      <div class="standings-pages">
+        <button id="prevStandings" type="button" aria-label="上一页">‹</button>
+        <span id="standingsPage"></span>
+        <button id="nextStandings" type="button" aria-label="下一页">›</button>
+        <button id="refreshStandings" type="button">刷新</button>
+      </div>
+      <p class="standings-info">初始 1500 分，完成首场排位后上榜。同分对战胜负各变动 16 分，击败高分对手加分更多。普通匹配和好友局不计分。</p>
+    </dialog>
     <dialog id="lobby" aria-labelledby="lobbyTitle" data-screen="account">
       <div class="arena-bar">
         <div><small>RALLY　 /　 ONLINE</small><h1 id="lobbyTitle">联机对战</h1></div>
@@ -540,9 +601,14 @@
       </div>
       <section id="identity" hidden>
         <span class="online-light"></span><strong id="profileName"></strong>
-        <span id="profileLikes"></span><button id="signOut">退出登录</button>
+        <span id="profileRating"></span><span id="profileLikes"></span><button id="signOut">退出登录</button>
       </section>
       <p id="roomStatus" role="status"></p>
+      <section id="localDuel" hidden>
+        <button type="button" id="secondSeat">打开第二个窗口 ↗</button>
+        <a href="https://pingpong.jiajiaopingtai.top/" target="_blank" rel="noopener noreferrer">前往公网对战 ↗</a>
+      </section>
+      <p id="ratedRules" hidden>开赛后退出、断线或 45 秒未发球将判负。</p>
       <form id="accountForm">
         <label for="playerName">球员用户名</label>
         <input id="playerName" required maxlength="32" autocomplete="username" placeholder="输入 1–16 个字" />
@@ -553,9 +619,19 @@
         <small>只凭用户名登录，其他人也能使用你的名字。请用昵称，勿填真实个人信息。</small>
       </form>
       <section id="roomOptions" hidden>
+        <div id="ratedChoices">
+          <button id="findRated" type="button">
+            <svg viewBox="0 0 28 28" aria-hidden="true"><path d="M7 3h14v6a7 8 0 0 1-14 0zM7 5H3v3q0 5 5 5M21 5h4v3q0 5-5 5M14 17v5m-6 3h12l-2-3h-8z"/></svg>
+            <span><b>排位赛</b><small>按实力匹配 · 计入积分</small></span><i>→</i>
+          </button>
+          <button id="pvpBoard" type="button" aria-haspopup="dialog">
+            <svg viewBox="0 0 28 28" aria-hidden="true"><path d="M3 24V12h7v12zM10 24V5h8v19zM18 24v-8h7v8z"/></svg>
+            <span><b>积分榜</b><small>查看排名</small></span>
+          </button>
+        </div>
         <button id="findMatch">
           <svg viewBox="0 0 28 28" aria-hidden="true"><path d="M3 7h4c6 0 8 14 14 14h4m-5-5 5 5-5 5M3 21h4q2 0 4-3m5-8q2-3 5-3h4l-5-5m5 5-5 5"/></svg>
-          <span><b>随机匹配</b><small>寻找在线对手</small></span><i>→</i>
+          <span><b>随机匹配</b><small>自由切磋 · 不计积分</small></span><i>→</i>
         </button>
         <div class="friend-label">好友约战</div>
         <button id="createRoom">创建邀请房间</button>
@@ -563,9 +639,18 @@
           <input id="roomCode" aria-label="房间码" autocomplete="off" maxlength="6" placeholder="输入 6 位房间码" required />
           <button>加入房间</button>
         </form>
-        <button type="button" id="roomCharacters" aria-haspopup="dialog"></button>
+        <div class="room-loadout">
+          <button type="button" id="roomCharacters" aria-haspopup="dialog"></button>
+          <button type="button" id="roomEmotes" aria-haspopup="dialog" aria-controls="emoteMenu">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="4"/><path d="m5 5 4 4m6 6 4 4m0-14-4 4m-6 6-4 4"/></svg>
+            动作轮盘 <span id="emoteCount"></span> ›
+          </button>
+        </div>
       </section>
-      <section id="searching" hidden><div class="search-track"><i></i></div><time id="queueTime">00:00</time></section>
+      <section id="searching" hidden>
+        <div class="search-track" aria-hidden="true"><i></i></div>
+        <time id="queueTime">00:00</time>
+      </section>
       <section id="invite" hidden>
         <strong id="shareCode"></strong>
         <button id="copyRoom">复制邀请链接</button>
@@ -573,9 +658,9 @@
       </section>
       <div id="duel" hidden>
         <div class="versus">
-          <div class="duelist"><small>YOU　/　我方</small><b id="duelMe"></b><span id="leftLock"></span></div>
+          <div class="duelist"><small id="duelMeBadge"></small><b id="duelMe"></b><span id="leftLock"></span></div>
           <strong>VS</strong>
-          <div class="duelist"><small>RIVAL　/　对手</small><b id="duelRival"></b><span id="rightLock"></span></div>
+          <div class="duelist"><small id="duelRivalBadge"></small><b id="duelRival"></b><span id="rightLock"></span></div>
           <i aria-hidden="true"></i>
         </div>
         <section id="picks" data-step="character" hidden>
@@ -595,9 +680,80 @@
           </div>
         </section>
       </div>
+      <section id="showdown" hidden aria-label="比赛阵容" tabindex="-1">
+        <div class="showdown-head">
+          <span id="showdownMode"></span><strong>匹配成功</strong><span>11 分制单打</span>
+        </div>
+        <div class="showdown-stage">
+          <div class="showdown-vs" aria-hidden="true">
+            <strong>VS</strong>
+            <i></i>
+          </div>
+        </div>
+        <div class="showdown-foot">
+          <span>即将开赛</span>
+          <div aria-hidden="true"></div>
+        </div>
+      </section>
+      <template id="lineupTemplate">
+        <article class="lineup">
+          <div class="lineup-art">
+            <img alt="" />
+            <div class="lineup-heading">
+              <div><b class="lineup-character"></b><em class="lineup-serve">先发球</em></div>
+              <div>
+                <span class="lineup-seat"></span>
+                <strong class="lineup-name"></strong>
+                <span class="lineup-rating"></span>
+              </div>
+            </div>
+          </div>
+          <div class="lineup-data">
+            <div class="lineup-skills"></div>
+            <div class="lineup-kit">
+              <span class="lineup-blade"></span>
+              <span class="lineup-front"></span>
+              <span class="lineup-back"></span>
+            </div>
+          </div>
+        </article>
+      </template>
       <button id="cancelPair" hidden>取消匹配</button>
       <button id="backSolo">返回主菜单</button>
     </dialog>
+    <dialog id="emoteMenu" aria-labelledby="emoteTitle">
+      <div class="arena-bar">
+        <div><small>RALLY　 /　 EMOTES</small><h1 id="emoteTitle">动作轮盘</h1></div>
+        <button type="button" id="finishEmotes">完成</button>
+      </div>
+      <div class="emote-editor">
+        <section aria-label="编排轮盘">
+          <h2><i>01</i> 选择方向</h2>
+            <div id="emoteStage">
+              <div class="emote-dial" id="emoteSlots"></div>
+              <button type="button" id="emotePreview" title="结束预览，返回轮盘" hidden>
+                <canvas id="emoteCanvas" aria-hidden="true"></canvas>
+                <span>‹ 返回轮盘</span>
+                <strong id="emoteName"></strong>
+                <i aria-hidden="true"></i>
+              </button>
+            </div>
+          <div class="emote-tools">
+            <button type="button" id="clearEmote">卸下动作</button>
+            <button type="button" id="resetEmotes">恢复默认</button>
+          </div>
+        </section>
+        <section aria-label="选择动作">
+          <h2><i>02</i> 装入动作 <span id="emoteStatus" role="status"></span></h2>
+          <div id="emoteLibrary"></div>
+        </section>
+      </div>
+      <p>联机对战中，长按 <kbd>R</kbd> 后移动鼠标或按方向键选择，松开释放。引拍或挥拍会立即中断动作。</p>
+    </dialog>
+    <div id="emoteWheel" hidden>
+      <div class="emote-dial" id="emoteDial"></div>
+      <div class="emote-prompt">松开 <kbd>R</kbd> 释放　·　回到中心取消</div>
+    </div>
     <dialog id="menu">
       <div class="heading">
         <h1 id="title">暂停比赛</h1>
@@ -608,7 +764,7 @@
       <div class="setting">
         人机难度
         <div id="difficulty">
-          <button>入门</button><button class="selected">标准</button><button>专业</button>
+          <button>初级</button><button class="selected">中级</button><button>高级</button><button>地狱</button>
         </div>
       </div>
       <div class="setting">
@@ -646,26 +802,28 @@
           <dt>战术暂停 · T</dt>
           <dd>双方每局各一次。第一分结束后至下一次引拍前可按 T 暂停 6 秒。叫停方补回已损体力的 45%，士气增加 14 点，另一方也能补回已损体力的 20%。Esc 菜单没有恢复效果，好友对战时打开菜单比赛仍会继续。</dd>
           <dt>长臂猿与大左</dt>
-          <dd>长臂猿步速慢，正反手都能多够 14 厘米。大左左手持拍，左键打身体左侧的正手，右键打反手。按 C 振臂喊「哟西！」，士气 +12，落后时额外恢复双方士气差的 20%，体力最多恢复 5 点。对手士气 −8，冷却 3 分。</dd>
+          <dd>长臂猿步速慢，正反手都能多够 14 厘米。大左左手持拍，左键打身体左侧的正手，右键打反手。技能就绪时，比赛中随时按 C 可振臂连喊三声「哟西！」，双方都能听到，动画期间大左无法回球。士气 +12，落后时额外恢复双方士气差的 20%，体力最多恢复 5 点。对手士气 −8，冷却 3 分。</dd>
+          <dt>联机动作轮盘</dt>
+          <dd>在联机大厅的「动作轮盘」中，点喇叭预览动作和语音，点动作卡装入，最多 4 个。对局中长按 R，移动鼠标或按方向键选择，松开 R 释放，移回中心或按 Esc 取消。回合内也能使用，双方都能看到动作、听到语音。引拍或挥拍会立即打断动作。</dd>
           <dt>角色技能与勾手发球</dt>
-          <dd>队长在己方抛球前按 C 发动「藏锋」，冷却两分。联机时，任意发球随机加旋，对手接发时看不到旋转提示。人机时，勾手遮挡被裁判发现的概率降低 80%。按 Q / E 选勾手，按 B 切换头部遮挡。</dd>
+          <dd>按 Q / E 选勾手，按 B 切换头部遮挡。联机时，遮挡发球会在接发方触球前瞬间随机变旋。队长在己方抛球前按 C 发动「藏锋」，任意发球都能触发同一效果，冷却两分。人机时，「藏锋」让勾手遮挡被裁判发现的概率降低 80%。</dd>
           <dt>鹰眼回放</dt>
           <dd>对方抛球后、你回击前按空格质疑遮挡。裁判直接判你遮挡时，3 秒内按空格申诉。每人每场 2 次，失败才扣次数。确认遮挡则发球方失分，质疑失败继续接发，申诉成功重发。鹰眼结论不受技能影响。</dd>
           <dt>视角与摩擦</dt>
           <dd>
             慢移鼠标转动镜头，快速划动主要带动手和球拍。视角灵敏度调到 0%
-            可关闭鼠标转镜头。白圈指示目标。触球前上刷出上旋，下切出下旋，横扫出侧旋，斜划可混合。高抛和快速挥拍会增强旋转。按
+            可关闭鼠标转镜头。白圈指示目标。触球前上刷出上旋，下切出下旋，横扫出侧旋，斜划可混合。高抛和快速挥拍会增强旋转。短按
             R 回正视角。
           </dd>
           <dt>W A S D</dt>
           <dd>
-            W 朝画面前方，A 向画面左侧。第一人称侧身时，W 沿台边走，A 靠近对手。Shift + A / D 快速并步。
+            W 朝画面前方，A 向画面左侧。第一人称侧身时，W 沿台边走，A 靠近对手。双击方向键快移。按住 Shift 蹲下救低球，蹲姿移速较慢，松开后起身需要时间。球落地或在台上二跳前仍可抢救。
             双击方向键快移，第二下按住可持续移动。正面对手时，双击 D 后正手拉球可扑正手。大左的方向对调。
             另有侧身抢拉、上步拧拉和退台反拉。
           </dd>
           <dt>倒地爆冲</dt>
           <dd>
-            右手将双击 A 或按住 A + Shift 向左快移，左手将双击 D 或按住 D + Shift 向右快移。快移中用左键正手爆冲，击球力度超过 74% 即可，无需额外上刷。
+            右手将双击 A 向左快移，左手将双击 D 向右快移。快移中用左键正手爆冲，击球力度超过 74% 即可，无需额外上刷。
             特写期间球路暂停，联机双方同步观看。爆冲后要撑地转身，起身前不能再次击球。
           </dd>
           <dt>左右键击球</dt>
@@ -700,6 +858,6 @@
       </details>
       <div id="actions"><button id="restart">重新开局</button><button id="resume">继续比赛</button></div>
     </dialog>
-    <script src="rally.js?v=release-notes"></script>
+    <script src="rally.js?v=skill-casts-1"></script>
   </body>
 </html>

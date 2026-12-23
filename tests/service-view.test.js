@@ -180,10 +180,10 @@ test('both online seats use their own horizontal view, including held-key turns 
   for (let i = 0; i < 3; i++) m.update(0.1)
   for (const i of [0, 1]) {
     const g = m.games[i]
-    assert.ok(g.human.vz > 2.6 && Math.abs(g.human.vx) < 1e-6)
-    assert.equal(g.step, '快速并步')
+    assert.ok(g.human.vz > 0.75 && g.human.vz < 1 && Math.abs(g.human.vx) < 1e-6)
+    assert.equal(g.step, '下蹲')
     m.input(i, { op: 'motion', yaw: 0 })
   }
   m.update(0.1)
-  for (const g of m.games) assert.ok(g.human.vx > 1.5)
+  for (const g of m.games) assert.ok(g.human.vx > 0.45 && g.human.vx < 1)
 })

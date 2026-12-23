@@ -55,7 +55,7 @@ test('only the captain may arm a skill, and only before a match serve', () => {
 })
 
 test('captain affects only the initial call, an unappealed fault scores without replay', (t) => {
-  t.mock.method(Math, 'random', () => 0.3)
+  t.mock.method(Math, 'random', () => 0.12)
   const normal = captain(), guarded = captain()
   hook(normal)
   guarded.useSkill()
@@ -77,7 +77,7 @@ test('captain affects only the initial call, an unappealed fault scores without 
 })
 
 test('successful server appeal replays the same point, failed appeal costs one review and one point', (t) => {
-  t.mock.method(Math, 'random', () => 0.01)
+  t.mock.method(Math, 'random', () => 0.004)
   const g = captain()
   g.useSkill()
   hook(g, false)
@@ -217,57 +217,76 @@ test('only the penalized server can appeal from the inactive seat, including at 
   send(m, 0, 'challenge')
   assert.equal(m.current.review.appeal, true)
   send(m, 0, 'skill')
-  assert.equal(m.games[0].skillActive, false)
+  assert.equal(m.games[0].shouting, true)
+  assert.equal(m.current.review.appeal, true)
   advanceTo(m, 'over')
   assert.deepEqual(m.score, [0, 11])
   assert.deepEqual(m.state(0).credits, [1, 2])
   assert.deepEqual(m.state(1).credits, [2, 1])
 })
 
-test('PvP captain draws one spin at contact for either seat and all four service styles', (t) => {
+test('only a valid first receive changes spin, on either seat for all serves and hidden hooks', t => {
   let draw
-  t.mock.method(Math, 'random', () => draw)
-  for (const seat of [0, 1]) {
-    for (const kind of [0, 1, 2, 3]) {
-      const spins = new Set()
+  t.mock.method(Math, 'random', () => {
+    const value = draw
+    draw = 0.5
+    return value
+  })
+  for (const seat of [0, 1]) for (const kind of [0, 1, 2, 3]) {
+    const variants = kind === 2 ? [[false,true],[true,false],[true,true]] : [[false,true]]
+    for (const [hidden, armed] of variants) {
+      let original
       for (const [index, expected] of captainSkill.spins.entries()) {
-        draw = (index + 0.5) / captainSkill.spins.length
-        const m = new Match(['captain', 'captain'], seat)
-        send(m, seat, 'skill')
+        draw = 0.5
+        const m = new Match(armed ? ['captain','captain'] : ['ma','ma'], seat)
+        if (armed) send(m, seat, 'skill')
         for (let k = 0; k < kind; k++) send(m, seat, 'cycle', 1)
+        if (hidden) send(m, seat, 'conceal', true)
         serve(m, seat)
         const a = m.state(seat), b = m.state(1 - seat)
         assert.equal(a.launch.kind, kind)
-        assert.equal(a.launch.randomSpin, true)
+        assert.equal(!!a.launch.randomSpin, armed)
         assert.equal(m.current.hideServeSpin, true)
         assert.equal(m.games[seat].hideServeSpin, false)
-        const { top, side, depth, aim } = a.launch.stroke
-        assert.deepEqual([top, side], expected)
-        spins.add(spinName(top, side))
-        assert.ok(Math.abs(a.landing.x - aim) < 0.09 && Math.abs(a.landing.z + depth) < 0.11)
+        assert.equal(a.launch.receiveSpin, undefined)
         assert.equal(a.spin, b.spin)
         assert.equal(a.ball.top, b.ball.top)
         assert.equal(a.ball.side, b.ball.side)
         assert.equal(a.ball.vx, -b.ball.vx)
         assert.equal(a.ball.vz, -b.ball.vz)
+        original ??= {...a.launch.stroke}
+        assert.deepEqual(a.launch.stroke, original)
+        Object.assign(m.current.human, { x: b.landing.x + 0.156, z: 1.525 })
+        send(m, 1 - seat, 'press', -1)
+        m.update(0.05)
+        assert.equal(m.current.launch.receiveSpin, undefined)
+        draw = (index + 0.5) / captainSkill.spins.length
+        for (let i = 0; i < 200 && m.current.rally === 1; i++) m.update(0.01)
+        assert.equal(m.current.rally, 2)
+        for (const side of [0, 1]) {
+          assert.equal(m.state(side).launch.receiveSpin, spinName(...expected))
+          assert.deepEqual(m.state(side).launch.stroke, original)
+        }
       }
-      assert.equal(spins.size, 8)
     }
   }
 })
 
-test('reading captain spin and adjusting the brush or aim changes the first return', (t) => {
-  let draw
-  t.mock.method(Math, 'random', () => draw)
+test('late spin can force net, long and lateral returns, brushing and counter-aim still work', t => {
+  let draw = 0.5
+  t.mock.method(Math, 'random', () => {
+    const value = draw
+    draw = 0.5
+    return value
+  })
   function receive(name, up, aim = 0) {
     const index = captainSkill.spins.findIndex(([top, side]) => spinName(top, side) === name)
     assert.ok(index >= 0)
-    draw = (index + 0.5) / captainSkill.spins.length
     const m = new Match(['captain', 'ma'])
     send(m, 0, 'skill')
     serve(m, 0)
-    draw = 0.5 // Same contact scatter for each return.
-    Object.assign(m.current.human, { x: 0.156, z: 1.525 })
+    Object.assign(m.current.human, { x: m.current.landing.x + 0.156, z: 1.525 })
+    draw = (index + 0.5) / captainSkill.spins.length
     m.input(1, { op: 'press', v: -1, m: { up, aim } })
     for (let i = 0; i < 200 && m.current.rally === 1; i++) m.update(0.01)
     assert.equal(m.current.rally, 2)
@@ -277,15 +296,25 @@ test('reading captain spin and adjusting the brush or aim changes the first retu
     return m.state(1)
   }
   assert.match(receive('下旋', 0).cause, /下网/)
-  assert.match(receive('上旋', 0.75).cause, /出界/)
+  assert.match(receive('上旋', 0).cause, /出界/)
   for (const view of [receive('下旋', 0.75), receive('上旋', -0.75)]) {
     assert.equal(view.phase, 'play')
     assert.equal(view.remaining, 0)
     assert.deepEqual(view.score, [0, 0])
   }
-  assert.ok(receive('左侧旋', 0).landing.x < -0.1)
-  assert.ok(receive('右侧旋', 0).landing.x > 0.1)
-  assert.ok(receive('左侧旋', 0, 0.5).landing.x > 0.1)
+  assert.ok(receive('左侧旋', 0).landing.x < -0.2)
+  assert.ok(receive('右侧旋', 0).landing.x > 0.2)
+  assert.ok(Math.abs(receive('左侧旋', 0, 0.5).landing.x) < 0.12)
+})
+
+test('a previously penalized hidden hook can now pass the umpire but still lose on review', t => {
+  t.mock.method(Math, 'random', () => 0.25)
+  const g = captain()
+  hook(g)
+  assert.equal(g.review, null)
+  assert.equal(g.challenge(-1), true)
+  g.tick(4)
+  assert.deepEqual(g.score, [0,1])
 })
 
 test('PvP skills follow the server through ball handoff and cannot be retried or borrowed', (t) => {

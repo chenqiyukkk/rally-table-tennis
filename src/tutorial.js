@@ -5,7 +5,7 @@ import { normalizeEquipment } from './equipment.js'
 import { jpenSkill } from './characters.js'
 
 export const lessons = [
-  { name: '准备与站位', cue: '左键是正手，右键是反手。按 A 左移，再按 D 回中。按住 Shift 配合 A 或 D 快速并步，双击方向键快移。' },
+  { name: '准备与站位', cue: '左键是正手，右键是反手。按 A 左移，再按 D 回中。双击方向键快移。按住 Shift 下蹲救低球，移速变慢，松开后需要时间起身。' },
   {
     name: '正手攻球',
     cue: '来球到正手侧。鼠标不要刷，按住左键约 0.2 秒，球弹起后在身前触球。',

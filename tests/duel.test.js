@@ -54,6 +54,12 @@ test('only two locked players start, votes and likes are scoped to one finished 
   a.send('lock','heart');a.send('lock','fan')
   b.send('lock','__proto__')
   assert.equal(room.game,null)
+  for (const op of ['lockCharacter', 'lock']) {
+    b.send(op, 'manong')
+    assert.match(b.last.notice, /角色无效/)
+    assert.equal(room.locked[room.players.indexOf(b)], null)
+    assert.equal(room.game, null)
+  }
   b.send('lock','captain')
   assert.ok(a.last.start&&b.last.start)
   assert.equal(a.last.state.athleteId,'heart')

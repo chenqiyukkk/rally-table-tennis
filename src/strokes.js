@@ -213,6 +213,7 @@ export function shortAndDefensivePath(pose, hit, age, dx, depth, track) {
   const smash = label.includes('扣杀')
   const jumpSmash = label === '大力扣杀'
   const lob = label==='放高球'
+  const scoop = lob && y <= 0.485
   const block = label.includes('挡球')
   const brush = label==='摆短' ? .055 : label==='劈长' ? .215 : .13
   const rise = flick ? .24 : lob ? .4 : block ? .065 : 0
@@ -228,6 +229,7 @@ export function shortAndDefensivePath(pose, hit, age, dx, depth, track) {
     -Math.max(fore?.19:.37,depth-(block?.095:push?.19:.35))
   )
   if (flick) back.x -= .08*hand
+  if (scoop) back.y = Math.max(0.14, y - 0.075)
   if (block) back.x = mix(back.x,dx,.69)
   if (smash) {
     // On the backhand the elbow stays in front and the wrist loads by
@@ -253,7 +255,8 @@ export function shortAndDefensivePath(pose, hit, age, dx, depth, track) {
   center.lerp(v(compact?.095:.145,compact?.99:1.04,-.53),recover)
   pose.path.copy(center.sub(point))
   const pitch = chop?.73:push?.89:flick?-.22:lob?.58:smash?-.36:-.11
-  const tip = flick ? -.73*load+.59*end : (chop?.27:-.16)*load+(chop?-.38:.12)*end
+  const tip = scoop ? -.83 + .26*load + .98*end :
+    flick ? -.73*load+.59*end : (chop?.27:-.16)*load+(chop?-.38:.12)*end
   const yaw = .29+(fore?.44:.27)*load+(flick?1.13:.41)*end
   pose.orientation.copy(racket(hand,pitch+(flick?.45*load-.185*end:0),hand*yaw,tip))
   const turn = (fore?-1:1)*(load-end)

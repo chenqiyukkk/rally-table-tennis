@@ -72,6 +72,8 @@ try {
     await page.click('#useCharacter')
     await lockPicks(page)
   }
+  await pages[0].waitForSelector('#showdown')
+  lobby.tick(4.7, 1)
   for (const page of pages) await page.waitForSelector('#lobby', { state: 'hidden' })
   await pages[0].keyboard.press('v')
   await view(pages[0], 'first')
@@ -90,12 +92,10 @@ try {
     Object.assign(g, { phase: 'play', receiver: 1, remaining: 0, elapsed: 0, rally: 2, ball, samples: [ball] })
     match.input(seat, { op: 'press', v: 1 })
     g.held.start -= 0.35
-    if (seat) match.input(seat, { op: 'down', v: 'ShiftLeft' })
-    else {
-      match.input(seat, { op: 'down', v: 'KeyA' })
-      match.input(seat, { op: 'up', v: 'KeyA' })
-    }
-    match.input(seat, { op: 'down', v: seat ? 'KeyD' : 'KeyA' })
+    const key = seat ? 'KeyD' : 'KeyA'
+    match.input(seat, { op: 'down', v: key })
+    match.input(seat, { op: 'up', v: key })
+    match.input(seat, { op: 'down', v: key })
     match.input(seat, { op: 'release', v: 1, m: seat ? { up: 0.51, speed: 0.52 } : { up: 0, speed: 0 } })
     assert.equal(match.current.last, '倒地爆冲')
     lobby.tick(0, 3)

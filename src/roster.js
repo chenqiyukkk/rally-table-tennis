@@ -1,7 +1,9 @@
 import * as T from 'three'
 import { makeAthlete } from './athlete.js'
-import { athlete, athletes, captainSkill, reachSkill, shoutSkill, chopSkill, heartSkill, jpenSkill, opponentOf, resilienceSkill } from './characters.js'
+import { athlete, athletes, captainSkill, reachSkill, shoutSkill, chopSkill, heartSkill, jpenSkill, leftHandSkill, opponentOf, playableId, resilienceSkill, skillsOf } from './characters.js'
+import { skillColor, skillIcon } from './skill-icons.js'
 import { conditionProfile, form, shoutBoost } from './condition.js'
+import { shoutDuration } from './emotes.js'
 
 const $ = (id) => document.getElementById(id)
 const key = 'rally.athlete'
@@ -10,23 +12,17 @@ const pct = (n) => Math.round(100 * n) + '%'
 const chopBonus = '下旋 +' + pct(chopSkill.backspinScale - 1) + '　体耗 −' + pct(1 - chopSkill.costScale)
 const shoutEffect = '我方士气 +' + shoutSkill.gain + '，落后时额外恢复差值的 ' +
   pct(shoutSkill.catchUpRate) + '。体力 +' + shoutSkill.stamina + '，对手士气 −' + shoutSkill.loss + '。'
-const leftHandSkill = { name: '天生的左手将', passive: true }
 const descriptions = new Map([
   [jpenSkill, '装备日式直板时，六项能力各提升 ' + jpenSkill.bonus + ' 点。接出台球时按住右键，力度达到 ' +
     pct(jpenSkill.attackPower) + ' 即可打出直板反手攻。轻打可推挡，仍不能拧拉。'],
   [leftHandSkill, '左手持拍，身体左侧打正手，右侧打反手。左键仍为正手，右键仍为反手。双击 A 扑正手，双击 D 侧身。'],
-  [shoutSkill, '发接发或相持时按 C 振臂呐喊。' + shoutEffect + '冷却从下一分开始，重发不计。'],
+  [shoutSkill, '局内随时按 C 连喊三声，双方都能听到。振臂 ' + shoutDuration + ' 秒，期间不能发球或回球。' + shoutEffect + '冷却从下一分开始，重发不计。'],
   [reachSkill, '正反手横向触球半径、短球前伸距离和高球触球上限各增加 ' + Math.round(reachSkill.extra * 100) + ' 厘米。回球更稳，极限伸手时仍有失误风险。'],
-  [captainSkill, '己方抛球前发动。联机时，任意发球随机加旋，对手接发时看不到旋转提示。人机时，勾手遮挡被裁判发现的概率降低 80%，不影响鹰眼复核。'],
+  [captainSkill, '己方抛球前发动。联机时，任意发球都会在对手触球前瞬间随机加旋，接发方看不到旋转提示。与遮挡发球同时使用只变旋一次。人机时，勾手遮挡被裁判发现的概率降低 80%，不影响鹰眼复核。'],
   [resilienceSkill, '正反手后摇缩短 ' + pct(1 - resilienceSkill.recoveryScale) + '。接球按错键时，触球前按另一键即可换手并保留蓄力。刚松开原键也能补救。'],
   [heartSkill, '士气越低，换向和刹车越快，提前松键的容错时间越长，落点越准。55 点时手感正常，超过 55 点后效果反转。'],
   [chopSkill, '出台球下切力度达到 ' + pct(chopSkill.cutPower) + ' 即可削球。远台平挥从 ' + pct(chopSkill.farMin) + ' 到不足 ' + pct(chopSkill.farMax) + ' 也能削。削球' + chopBonus + '。'],
 ])
-
-// Keep all abilities in a single ordered list for search, filters and profile display.
-function skillsOf(profile) {
-  return [profile.leftHanded && leftHandSkill, profile.skill, ...(profile.additionalSkills ?? [])].filter(Boolean)
-}
 
 function element(tag, text) {
   const node = document.createElement(tag)
@@ -46,11 +42,12 @@ function showSkills(profile) {
     const item = element('article')
     item.className = 'skill-details ' + (skill.passive ? 'passive' : 'active')
     const title = element('div')
-    title.append(element('span', skill.passive ? '被动' : '主动'), element('b', skill.name))
-    if (!skill.passive) title.append(element('kbd', skill.key ?? 'C'))
+    item.style.setProperty('--skill', skillColor(skill))
+    title.append(skillIcon(skill), element('span', skill.passive ? '被动' : '主动'), element('b', skill.name))
+    if (!skill.passive && !profile.cpuOnly) title.append(element('kbd', skill.key ?? 'C'))
     const status = skill === jpenSkill ? (profile.blade === 'jpen' ? '日直已装备 · 已生效' : '需装备日式直板')
       : skill.cooldown ? '冷却 ' + skill.cooldown + ' 回合' : '无冷却'
-    title.append(element('small', status))
+    title.append(element('small', skill.status ?? status))
     item.append(title, element('p', descriptions.get(skill) ?? skill.description))
     list.append(item)
   }
@@ -65,7 +62,7 @@ export function showChoice(button, profile, subtitle) {
 
 // Allocate the preview only on the first visit. Its own scene keeps the match
 // skeleton and camera untouched, including while a room is being set up.
-function makePreview(canvas) {
+function makePreview(canvas, actionPreview = false) {
   const scene = new T.Scene()
   const draw = makeAthlete(scene, false)
   const renderer = new T.WebGLRenderer({ canvas, alpha: true, antialias: true })
@@ -77,24 +74,26 @@ function makePreview(canvas) {
   scene.add(light, rim, new T.HemisphereLight(0xffffff, 0xd2deff, 1.8))
   const p = { x: 0, z: 2, vx: 0, vz: 0, phase: 0, grip: 1, wind: 0.22 }
   const target = { x: 0.33, y: 1.39, z: 0.2, vz: 0, vy: 0 }
-  let angle = 0.36, lastX, last = -Infinity
+  let angle = actionPreview ? 0.12 : 0.36, lastX, last = -Infinity
   const rotate = (step) => {
     angle += step
     last = -Infinity
   }
-  $('rotateLeft').onclick = () => rotate(-Math.PI / 4)
-  $('rotateRight').onclick = () => rotate(Math.PI / 4)
-  canvas.onpointerdown = (e) => {
-    canvas.setPointerCapture(e.pointerId)
-    lastX = e.clientX
-  }
-  canvas.onpointermove = (e) => {
-    if (!canvas.hasPointerCapture(e.pointerId)) return
-    rotate((e.clientX - lastX) * 6 / canvas.clientWidth)
-    lastX = e.clientX
+  if (!actionPreview) {
+    $('rotateLeft').onclick = () => rotate(-Math.PI / 4)
+    $('rotateRight').onclick = () => rotate(Math.PI / 4)
+    canvas.onpointerdown = (e) => {
+      canvas.setPointerCapture(e.pointerId)
+      lastX = e.clientX
+    }
+    canvas.onpointermove = (e) => {
+      if (!canvas.hasPointerCapture(e.pointerId)) return
+      rotate((e.clientX - lastX) * 6 / canvas.clientWidth)
+      lastX = e.clientX
+    }
   }
   const reduced = matchMedia('(prefers-reduced-motion: reduce)')
-  return (profile, now, equipment) => {
+  return (profile, now, equipment, emote) => {
     if (now - last < 1000 / 24) return
     last = now
     const w = canvas.clientWidth, h = canvas.clientHeight
@@ -103,14 +102,16 @@ function makePreview(canvas) {
     if (canvas.width !== Math.floor(w * ratio) || canvas.height !== Math.floor(h * ratio)) {
       renderer.setSize(w * ratio, h * ratio, false)
     }
-    const half = Math.max(0.98, 0.8 * h / w)
+    // Three skills make the detail panel taller. Keep the opponent over the floor ring.
+    const half = actionPreview ? 1.36 : Math.max(0.98, (profile.cpuOnly ? 0.65 : 0.8) * h / w)
     camera.right = half * w / h
     camera.left = -camera.right
     camera.top = half
     camera.bottom = -half
     camera.position.set(4 * Math.sin(angle), 1.38, 1.84 - 4 * Math.cos(angle))
-    camera.lookAt(0, 0.745, 1.84)
+    camera.lookAt(0, actionPreview ? 0.945 : 0.745, 1.84)
     camera.updateProjectionMatrix()
+    p.emote = emote
     draw(p, target, reduced.matches ? 1 : now / 1000, false, false, 0, 0, 0, null, null, null, profile.track, profile.id, null, equipment)
     renderer.render(scene, camera)
   }
@@ -119,7 +120,7 @@ function makePreview(canvas) {
 export function setupRoster(onSelect, getEquipment) {
   const dialog = $('characters'), list = $('characterList'), search = $('rosterSearch')
   const filters = [...$('rosterFilters').children]
-  let selected, current, preview, render, onPick, equipment
+  let selected, current, preview, render, onPick, equipment, renderAction, action
   let visible, savedScroll = 0
   const cards = players.map((profile, i) => {
     const option = element('button')
@@ -132,7 +133,8 @@ export function setupRoster(onSelect, getEquipment) {
     pic.src = 'assets/' + profile.id + '.webp'
     const caption = element('span')
     caption.append(element('b', profile.name), element('small', profile.type))
-    const marker = element('strong', '✓ 出场')
+    const marker = element('strong', profile.cpuOnly ? '人机专属' : '✓ 出场')
+    if (profile.cpuOnly) option.classList.add('cpu-only')
     const number = element('i', String(i + 1).padStart(2, '0'))
     number.setAttribute('aria-hidden', 'true')
     option.append(number, pic, marker, caption)
@@ -199,16 +201,18 @@ export function setupRoster(onSelect, getEquipment) {
     $('characterStyle').textContent = profile.style
     $('characterType').textContent = profile.type
     $('characterTrait').textContent = profile.trait
-    const equipped = athlete(profile.id, equipment)
+    const kit = profile.cpuOnly ? undefined : equipment
+    const equipped = athlete(profile.id, kit)
     showRatings(equipped)
     showSkills(equipped)
-    $('useCharacter').textContent = current === profile ? '已选用 · 返回' :
+    $('useCharacter').disabled = !!profile.cpuOnly
+    $('useCharacter').textContent = profile.cpuOnly ? '地狱人机专属 · 不可选用' : current === profile ? '已选用 · 返回' :
       (onPick ? '本局选用' : '选用') + profile.name
     const entering = $('playerDetails').hidden
     view(true)
     if (entering) $('backCharacters').focus({ preventScroll: true })
     render ??= makePreview($('characterModel'))
-    render(profile, performance.now(), equipment)
+    render(profile, performance.now(), kit)
   }
   function back() {
     const card = visible.find(card => card.profile === preview)
@@ -223,14 +227,14 @@ export function setupRoster(onSelect, getEquipment) {
     inspect(visible[(index + step + visible.length) % visible.length].profile)
   }
   function open(pick, accept, kit) {
-    current = pick ?? selected
+    current = pick ? athlete(playableId(pick.id)) : selected
     onPick = accept
     equipment = kit ?? getEquipment()
     preview = null
     view(false)
     clearFilters()
     for (const { profile, option, marker } of cards) {
-      marker.hidden = profile !== current
+      marker.hidden = !profile.cpuOnly && profile !== current
       option.classList.toggle('equipped', profile === current)
     }
     dialog.showModal()
@@ -277,6 +281,7 @@ export function setupRoster(onSelect, getEquipment) {
   $('homeCharacters').onclick = $('soloCharacters').onclick = $('roomCharacters').onclick = () => open()
   $('closeCharacters').onclick = () => dialog.close()
   $('useCharacter').onclick = () => {
+    if (!preview || preview.cpuOnly) return
     if (onPick) onPick(preview.id)
     else if (selected !== preview) select(preview)
     dialog.close()
@@ -284,11 +289,23 @@ export function setupRoster(onSelect, getEquipment) {
   $('swapMotion').onchange = () => select($('swapMotion').checked ? athletes.fan : athletes.ma)
   let saved
   try { saved = localStorage.getItem(key) } catch {}
-  select(athlete(saved))
+  select(athlete(playableId(saved)))
   return {
     open,
     closePick() { if (onPick && dialog.open) dialog.close() },
-    draw(now) { if (dialog.open && preview) render(preview, now, equipment) },
+    previewEmote(id, canvas) {
+      renderAction ??= makePreview(canvas, true)
+      action = { id, start: performance.now(), age: 0 }
+      renderAction(selected, action.start, getEquipment(), action)
+      return () => { action = null }
+    },
+    draw(now) {
+      if (dialog.open && preview) render(preview, now, preview.cpuOnly ? undefined : equipment)
+      if (action) {
+        action.age = Math.max(0, (now - action.start) / 1000)
+        renderAction(selected, now, getEquipment(), action)
+      }
+    },
   }
 }
 
@@ -331,18 +348,51 @@ export function showPlayers(game) {
   $('pause').setAttribute('aria-label', settings)
 }
 
-export function skillHud(game, set) {
-  const skill = game.skill, button = $('skillButton')
-  button.hidden = !skill || game.phase === 'over'
-  if (button.hidden) return
-  button.disabled = !game.canUseSkill
-  button.classList.toggle('active', game.skillActive)
+let dockProfile
+function equipDock(profile, skill) {
+  dockProfile = profile
+  const button = $('skillButton')
+  button.style.setProperty('--skill', skillColor(skill))
+  $('skillEmblem').replaceChildren(skillIcon(skill))
+  $('skillLabel').textContent = skill.name
+  $('skillKey').textContent = skill.key ?? 'C'
+  if (skill.passive) button.removeAttribute('aria-keyshortcuts')
+  else button.setAttribute('aria-keyshortcuts', skill.key ?? 'C')
   button.classList.toggle('passive', !!skill.passive)
-  set('skillLabel', skill.name)
+  const extras = $('skillExtras')
+  extras.replaceChildren()
+  for (const other of skillsOf(profile)) {
+    if (other === skill || !other.passive) continue
+    const badge = element('span')
+    badge.title = '被动 · ' + other.name
+    badge.setAttribute('role', 'img')
+    badge.setAttribute('aria-label', badge.title)
+    badge.style.setProperty('--skill', skillColor(other))
+    badge.append(skillIcon(other))
+    extras.append(badge)
+  }
+}
+
+export function skillHud(game, set) {
+  const skill = game.skill, button = $('skillButton'), dock = $('skillDock')
+  const hidden = !skill || game.phase === 'over' || !!game.training
+  if (dock.hidden !== hidden) dock.hidden = button.hidden = hidden
+  if (hidden) return
+  const profile = athlete(game.athleteId)
+  if (dockProfile !== profile) equipDock(profile, skill)
+  const ready = game.canUseSkill
+  if (button.disabled !== !ready) button.disabled = !ready
+  button.classList.toggle('active', game.skillActive)
+  const inactive = skill === jpenSkill && game.equipment.blade !== 'jpen'
+  const cooldown = game.skillCooldown
+  button.classList.toggle('waiting', inactive || (!skill.passive && button.disabled && !game.skillActive))
+  const arc = (cooldown && skill.cooldown ? 1 - cooldown / skill.cooldown : 1) + 'turn'
+  if (button.style.getPropertyValue('--arc') !== arc) button.style.setProperty('--arc', arc)
+  set('skillState', skill.passive ? '被动' : cooldown ? '冷却中' : game.skillActive ? '已发动'
+    : ready ? '就绪' : '待命')
   if (skill === jpenSkill) {
     const attack = '反手攻 ≥ ' + pct(skill.attackPower)
-    set('skillStatus', game.equipment.blade !== 'jpen' ? '需装备日式直板' :
-      game.training ? '出台球 · ' + attack : '六维 +' + skill.bonus + ' · ' + attack)
+    set('skillStatus', inactive ? '需装备日式直板' : '六维 +' + skill.bonus + ' · ' + attack)
     return
   }
   if (skill === reachSkill) {
@@ -350,13 +400,17 @@ export function skillHud(game, set) {
     return
   }
   if (skill === shoutSkill) {
+    if (game.shouting) {
+      set('skillStatus', '无法击球 · ' + (Math.ceil((shoutDuration - game.human.shoutAge) * 10) / 10).toFixed(1) + ' 秒')
+      return
+    }
     const [me, rival] = game.conditions
     const gain = Math.min(shoutBoost(game.conditions), 100 - Math.round(me.morale))
     const loss = Math.min(skill.loss, Math.round(rival.morale))
     const energy = Math.min(skill.stamina, conditionProfile(me).stamina - Math.round(me.stamina))
     const preview = '士气 +' + gain + ' / −' + loss + (energy ? '　体力 +' + energy : '')
     set('skillStatus', game.skillCooldown ? '冷却 ' + game.skillCooldown + ' 回合'
-      : game.skillActive ? '本分已发动' : game.canUseSkill ? preview : '等待开球')
+      : game.skillActive ? '本分已发动' : ready ? preview : '等待开球')
     return
   }
   if (skill === heartSkill) {
@@ -367,7 +421,7 @@ export function skillHud(game, set) {
   }
   if (skill === chopSkill) {
     const chopped = game.human.swing?.label === '削球' && game.time - game.human.swing.time < 0.85
-    set('skillStatus', chopped ? (game.training ? '重削 · 下旋增强' : chopBonus) : '出台下切 ≥ ' + pct(chopSkill.cutPower))
+    set('skillStatus', chopped ? chopBonus : '出台下切 ≥ ' + pct(chopSkill.cutPower))
     return
   }
   if (skill === resilienceSkill) {
@@ -375,10 +429,14 @@ export function skillHud(game, set) {
     set('skillStatus', hand ? (hand === 1 ? '右键换反手' : '左键换正手') : '被动常驻')
     return
   }
-  const pvp = game.online && !game.ranked
+  if (skill !== captainSkill) {
+    set('skillStatus', cooldown ? '冷却 ' + cooldown + ' 回合' : skill.status ?? '')
+    return
+  }
+  const pvp = game.isPvp
   const status = game.skillCooldown ? '冷却 ' + game.skillCooldown + ' 回合'
     : game.skillActive && pvp ? (game.rally ? '随机旋转已发动' : '随机旋转已就绪')
     : game.skillActive ? (game.kind === 2 ? '本分已生效' : game.phase === 'ready' ? '切换勾手' : '未用勾手')
-    : game.canUseSkill ? (pvp ? '抛球前按 C 随机加旋' : '抛球前发动') : '等待发球'
+    : ready ? (pvp ? '抛球前发动 · 随机加旋' : '抛球前发动 · 勾手发球') : '等待发球'
   set('skillStatus', status)
 }

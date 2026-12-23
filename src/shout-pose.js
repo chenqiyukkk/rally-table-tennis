@@ -1,22 +1,34 @@
 import { MathUtils } from 'three'
+import { shoutDuration, shoutInterval } from './emotes.js'
 
 const smooth = MathUtils.smoothstep
 
-// In seconds, so the two accents stay aligned with the voice at any game speed.
-// Compress through the knees, drive the chest up, then snap the fist back in.
+// Three distinct knee loads and arm drives, with a longer final follow-through.
+// The rig is reflected after IK, so the free arm becomes 大左's right.
 export function shoutPose(t) {
-  if (t == null || t < 0 || t >= 1.25) return null
+  if (t == null || t < 0 || t >= shoutDuration) return null
+  const beat = Math.min(2, Math.floor(t / shoutInterval))
+  const age = t - beat * shoutInterval
   const pulse = (start, peak, hold, end) =>
-    smooth(t, start, peak) * (1 - smooth(t, hold, end))
-  const load = pulse(0, 0.125, 0.14, 0.32)
-  const rise = pulse(0.12, 0.345, 0.43, 0.61) + 0.72 * pulse(0.54, 0.665, 0.71, 0.94)
-  const punch = pulse(0.16, 0.38, 0.43, 0.57) + 0.72 * pulse(0.555, 0.68, 0.725, 0.875)
+    smooth(age, start, peak) * (1 - smooth(age, hold, end))
+  const load = pulse(0, 0.09, 0.11, 0.24)
+  const rise = pulse(0.08, 0.28, 0.38, 0.61)
+  const punch = (0.81 + 0.095 * beat) * pulse(0.11, 0.31, beat === 2 ? 0.51 : 0.38, beat === 2 ? 0.77 : 0.6)
   return {
-    weight: pulse(0, 0.155, 0.86, 1.25),
-    mouth: pulse(0.085, 0.22, 0.42, 0.54) + 0.84 * pulse(0.49, 0.61, 0.762, 0.935),
-    lift: -0.058 * load + 0.066 * rise,
-    lean: -0.115 * load + 0.42 * rise,
-    twist: -0.19 * load + 0.29 * punch,
-    punch,
+    weight: smooth(t, 0, 0.15) * (1 - smooth(t, shoutDuration - 0.24, shoutDuration)),
+    mouth: pulse(0.035, 0.16, 0.38, 0.55),
+    lift: -0.071 * load + 0.08 * rise,
+    lean: -0.32 - 0.14 * load + 0.39 * rise,
+    twist: -0.2 * load + 0.31 * punch,
+    tilt: -0.105 * punch,
+    shift: 0.032 * punch,
+    head: [0.2 - 0.03 * punch, -0.15 * punch, 0],
+    free: [-0.065 - 0.15 * punch, -0.13 + 0.59 * punch, -0.36 + 0.24 * punch],
+    grip: [0.2, -0.15 - 0.13 * punch, -0.29 + 0.19 * punch],
+    palm: [0.54 + 0.7 * punch, -0.32, -0.6],
+    blade: [-0.33, 0.4, -1.34 - 0.47 * punch],
+    freePole: [-0.86, -0.65, 0.24],
+    gripPole: [0.76, -0.51, 0.31],
+    fist: true,
   }
 }

@@ -217,12 +217,12 @@ export function receiveEffect(b, power, motion, fit, s, randomSpin = false) {
   const down = Math.max(0, -b.top - 33)
   const up = Math.max(0, b.top - 40)
   if (randomSpin) {
-    // A full charge alone cannot cancel the captain's spin. Brush against
+    // A full charge alone cannot cancel a late spin change. Brush against
     // the vertical kick and aim against the lateral drift on the first return.
     const grip = 1 - 0.2 * fit - 0.12 * power
-    const kick = clamp(up * 0.022 - down * 0.08, -1.6, 1.45)
+    const kick = clamp(up * 0.022 - down * 0.08, -2.2, 1.72)
     const counter = clamp(-Math.sign(kick) * motion.up / 0.75, -0.5, 1)
-    return { dx: b.side * s * 0.023 * grip, dy: kick * grip * (1 - counter) }
+    return { dx: b.side * s * 0.029 * grip, dy: kick * grip * (1 - counter) }
   }
   const absorb = clamp(0.17 + 0.72 * power + 0.43 * motion.up + 0.23 * fit, 0, 1)
   const lift = Math.min(1.82, down * 0.14) * (1 - absorb)

@@ -179,7 +179,7 @@ export function conditionHud(g, set, elapsed = 0) {
     )
   }
   if (!active) return
-  const opponent = g.online && !g.ranked ? '对手' : '电脑'
+  const opponent = g.isPvp ? '对手' : g.hell ? '码农' : '电脑'
   set('timeoutTitle', (active.seat === 0 ? '我方' : opponent) + '战术暂停')
   $('timeoutReason').hidden = g.phase !== 'point' || !!g.warning
   if (!$('timeoutReason').hidden)

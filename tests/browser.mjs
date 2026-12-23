@@ -217,7 +217,7 @@ try {
   // enters review. Overturning the call keeps service, score and credits.
   await key('Escape')
   await page.locator('#restart').click()
-  await page.evaluate(() => { Math.random = () => 0.05 })
+  await page.evaluate(() => { Math.random = () => 0.02 })
   await step(1)
   await key('e')
   await key('e')

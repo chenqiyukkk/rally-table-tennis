@@ -15,6 +15,42 @@ const scene = new T.Scene()
 const player = makeAthlete(scene, false)
 const cpu = makeAthlete(scene, true)
 
+// Validate the visible swing and crouch, not only the game-state flags.
+window.verifyMobility = () => {
+  const reports = []
+  for (const side of [1, -1]) for (const id of ['ma', 'dazuo']) for (const hand of [1, -1]) {
+    const update = side === 1 ? player : cpu
+    const root = scene.children.filter(o => o.isGroup)[side === 1 ? 0 : 1]
+    const joint = name => root.getObjectByName('Bip01_' + name).getWorldPosition(v())
+    const p = { x: 0, z: 2.5 * side, vx: 0, vz: 0, phase: 0, grip: hand, wind: 0 }
+    const hit = { x: (hand > 0 ? 0.4 : -0.15) * side * handedness(id), y: 0.18, z: 2.11 * side,
+      label: '放高球', power: 0.27, hand, time: 3 }
+    function draw(t) {
+      update({ ...p }, { ...hit, vz: -4 * side, vy: 1 }, t, false, false, 0, 0, 0,
+        null, null, null, athletes[id].track, id)
+      scene.updateMatrixWorld(true)
+      return contactPoint(root.getObjectByName('Racket'), hand)
+    }
+    draw(2)
+    const height = joint('Pelvis').y
+    p.crouch = 1
+    for (let i = 1; i <= 30; ++i) draw(2 + i / 60)
+    const drop = height - joint('Pelvis').y
+    const feet = Math.max(...['L_Foot', 'R_Foot'].map(name => Math.abs(joint(name).y - 0.108)))
+    p.swing = hit
+    const contact = draw(3).distanceTo(v(hit.x, hit.y, hit.z))
+    p.swing = null
+    p.crouch = 0
+    p.jumpAt = 4
+    const idle = draw(4.21)
+    p.airSwing = { hand, time: 4.105 }
+    const air = draw(4.21)
+    const follow = draw(4.34)
+    reports.push({ side, id, hand, drop, feet, contact, travel: air.distanceTo(follow), change: air.distanceTo(idle) })
+  }
+  return reports
+}
+
 // Check the solved elbow and bat in the player's frame. A correct target
 // alone would miss a later generic backhand override or a flipped grip.
 window.verifyFlick = () => {
@@ -233,7 +269,7 @@ window.verifyNewPlayers = () => {
     const bat = root.getObjectByName('Racket')
     const joint = name => root.getObjectByName('Right' + name).getWorldPosition(v())
     // Switch back to a righty in the same render instance to catch stale reflections.
-    for (const id of ['dazuo', 'gibbon', 'ma']) {
+    for (const id of ['dazuo', 'gibbon', 'manong', 'ma']) {
       const dir = id === 'dazuo' ? -1 : 1
       for (const hand of [1, -1]) {
         const width = id === 'gibbon' ? (hand === 1 ? 0.91 : -0.69) : (hand === 1 ? 0.42 : -0.18)
@@ -248,6 +284,8 @@ window.verifyNewPlayers = () => {
           impact: contactPoint(bat, hand).distanceTo(v(hit.x, hit.y, hit.z)),
           grip: bat.localToWorld(wristOffset.clone()).distanceTo(joint('Wrist')),
           shoulder: (joint('Shoulder').x - root.getObjectByName('LeftShoulder').getWorldPosition(v()).x) * side * dir,
+          shoulderRadius: root.getObjectByName('RightShoulder').scale.x,
+          kneeRadius: root.getObjectByName('RightKnee').scale.x,
           arm: joint('Shoulder').distanceTo(joint('Elbow')) + joint('Elbow').distanceTo(joint('Wrist')),
         })
       }

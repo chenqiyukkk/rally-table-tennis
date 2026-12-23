@@ -2,7 +2,7 @@
 // at its character-specific maximum. Morale can rise above its opening value.
 export const captainSkill = {
   name: '藏锋', cooldown: 2, penaltyFactor: 0.2,
-  // [topspin, sidespin] in rad/s at contact. Backspin loses more speed on the two bounces.
+  // [topspin, sidespin] in rad/s just before the receiving racket makes contact.
   spins: [[195, 0], [-180, 0], [0, -96], [0, 96], [170, -78], [170, 78], [-175, -50], [-175, 50]],
 }
 export const resilienceSkill = { name: '高额韧性', passive: true, recoveryScale: 0.35 }
@@ -12,8 +12,14 @@ export const chopSkill = {
   backspinScale: 1.4, costScale: 0.30,
 }
 export const reachSkill = { name: '长臂护台', passive: true, extra: 0.14, quality: 0.055 }
+export const leftHandSkill = { name: '天生的左手将', passive: true }
 export const shoutSkill = { name: '哟西！', cooldown: 3, gain: 12, catchUpRate: 0.20, loss: 8, stamina: 5 }
 export const jpenSkill = { name: '日直精通', passive: true, bonus: 3, attackPower: 0.55 }
+export const manongSkills = { drain: 3, criticalChance: 0.15 }
+export const swapSkill = {
+  name: '乾坤', status: '每局限 1 次',
+  description: '落后 1 至 5 分时，可以交换双方比分，代价是当前体力和士气各减半。',
+}
 export const athletes = {
   ma: {
     id: 'ma', name: '小蓝', track: 1, color: '#41d6f1', style: '舒展引拍 · 正手抢攻',
@@ -76,6 +82,30 @@ export const athletes = {
     stamina: 81, morale: 66, speed: 97, cost: 1.04, decay: 0.61, sensitivity: 0.98,
     jpenBackhandAttack: true, skill: jpenSkill,
   },
+  manong: {
+    id: 'manong', name: '码农', track: 1, color: '#ff785e', style: '地狱难度 · 人机专属',
+    type: '全能型', trait: '两面强攻，擅长在相持中突然提速。等他使出乾坤，趁他体力减半时抢攻。',
+    forehand: 100, backhand: 100, power: 100,
+    stamina: 100, morale: 100, speed: 100, cost: 1, decay: 0.5, sensitivity: 1,
+    cpuOnly: true,
+    skill: {
+      name: '泣血', passive: true, status: '每 2 回合',
+      description: '每打完 2 分，吸取对手体力和士气各 ' + manongSkills.drain + ' 点。重发不计。',
+    },
+    additionalSkills: [
+      {
+        name: '会心', passive: true, status: '回球时触发',
+        description: '回球时有 ' + Math.round(manongSkills.criticalChance * 100) +
+          '% 概率打出带拖尾的致命一击，球速与旋转拉满。对手若接回，下一回合视线会震荡。',
+      },
+      swapSkill,
+    ],
+  },
+}
+
+// Keep the roster, match intro and court effects on the same skill list.
+export function skillsOf(profile) {
+  return [profile.leftHanded && leftHandSkill, profile.skill, ...(profile.additionalSkills ?? [])].filter(Boolean)
 }
 
 // The two seats can pick the same character with different blades. Keep the
@@ -88,6 +118,12 @@ for (const key of ['speed', 'forehand', 'backhand', 'power', 'morale', 'stamina'
 export function athlete(id, equipment) {
   const profile = typeof id === 'string' && Object.hasOwn(athletes, id) ? athletes[id] : athletes.ma
   return profile === athletes.liuge && equipment?.blade === 'jpen' ? penLiuge : profile
+}
+
+// The gallery renders every profile. Only human-playable IDs may enter a player seat.
+export function playableId(id) {
+  const profile = athlete(id)
+  return profile.cpuOnly ? athletes.ma.id : profile.id
 }
 
 // Convert court X to the player's forehand side. Mouse buttons always name the stroke.

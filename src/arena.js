@@ -68,26 +68,510 @@ export function shadow(parent, w, h, opacity = 0.7) {
   })
   return decal(parent, radial, 0, 0.003, 0, w, h, true, opacity)
 }
-function batch(group) {
+function batch(group, surface = new T.MeshStandardMaterial({ vertexColors: true })) {
   const set = []
   group.updateMatrixWorld(true)
-  for (const o of group.children) {
-    let g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone()
+  group.traverse((o) => {
+    if (!o.isMesh) return
+    const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone()
     g.applyMatrix4(o.matrixWorld)
-    const c = o.material.color,
-      cols = new Float32Array(g.attributes.position.count * 3)
-    for (let i = 0; i < cols.length; i += 3) c.toArray(cols, i)
-    g.setAttribute('color', new T.BufferAttribute(cols, 3))
+    if (surface.vertexColors) {
+      const cols = new Float32Array(g.attributes.position.count * 3)
+      for (let i = 0; i < cols.length; i += 3) o.material.color.toArray(cols, i)
+      g.setAttribute('color', new T.BufferAttribute(cols, 3))
+    }
     set.push(g)
-  }
+  })
   group.clear()
-  mesh(mergeGeometries(set), new T.MeshStandardMaterial({ vertexColors: true }), group)
+  mesh(mergeGeometries(set), surface, group)
 }
+
+const courtWidth = 8.4,
+  courtLength = 14.4
+const black = 0x0c1322,
+  graphite = 0x212e43,
+  alloy = 0x68778b,
+  pearl = 0xecf6ff
+const rose = 0xf34169,
+  wine = 0x931f46
+const ends = [-1, 1]
+
+// A small tile of fibre grain is cheaper to generate than reading back a full-size floor.
+function grain(c, w, h, amplitude) {
+  const tile = document.createElement('canvas')
+  tile.width = tile.height = 128
+  const ctx = tile.getContext('2d')
+  const pixels = ctx.createImageData(128, 128)
+  let seed = 73
+  for (let i = 0; i < pixels.data.length; i += 4) {
+    seed = (seed * 16807) % 2147483647
+    const n = seed / 2147483647 - 0.5
+    const value = n < 0 ? 0 : 255
+    pixels.data[i] = pixels.data[i + 1] = pixels.data[i + 2] = value
+    pixels.data[i + 3] = amplitude * Math.abs(n)
+  }
+  ctx.putImageData(pixels, 0, 0)
+  c.fillStyle = c.createPattern(tile, 'repeat')
+  c.fillRect(0, 0, w, h)
+}
+
+function pool(c, x, y, rx, ry, color) {
+  c.save()
+  c.translate(x, y)
+  c.scale(rx, ry)
+  const g = c.createRadialGradient(0, 0, 0, 0, 0, 1)
+  g.addColorStop(0, color)
+  g.addColorStop(1, 'transparent')
+  c.fillStyle = g
+  c.fillRect(-1, -1, 2, 2)
+  c.restore()
+}
+
+function floorMap(c, w, h) {
+  const g = c.createRadialGradient(w / 2, h / 2, 90, w / 2, h / 2, h * 0.58)
+  g.addColorStop(0, '#b33553')
+  g.addColorStop(0.55, '#972541')
+  g.addColorStop(1, '#55152c')
+  c.fillStyle = g
+  c.fillRect(0, 0, w, h)
+  c.save()
+  // Use court metres for seams, printing, and the baked contact shadows.
+  c.translate(w / 2, h / 2)
+  c.scale(w / courtWidth, h / courtLength)
+  for (let i = -2; i <= 2; i++) {
+    c.fillStyle = '#330a280f'
+    c.fillRect(i * 1.6 - 0.005, -courtLength / 2, 0.01, courtLength)
+    c.fillStyle = '#ffaaa011'
+    c.fillRect(i * 1.6 + 0.006, -courtLength / 2, 0.006, courtLength)
+  }
+  for (const s of ends) {
+    c.save()
+    c.rotate((s * PI) / 2)
+    pool(c, 0, -2.02, 3.35, 1.68, '#ff99892a')
+    c.translate(0, -2.06)
+    c.scale(0.01, 0.01)
+    word(c, 0, -7, 34, '#ffebe5b8')
+    c.fillStyle = '#ffe3db99'
+    c.font = 'bold 9px Arial'
+    c.textAlign = 'center'
+    c.fillText('C E N T R E    C O U R T', -2, 21)
+    c.restore()
+    c.save()
+    if (s === 1) c.rotate(PI)
+    // Tone-on-tone swoops keep the centre of play clean.
+    for (let i = 0; i < 12; i++) {
+      c.strokeStyle = '#ffb6c128'
+      c.lineWidth = 0.018
+      c.beginPath()
+      c.moveTo(-4.2, 3 + i * 0.13)
+      c.bezierCurveTo(-2.4, 6.4 + i * 0.15, -0.25, 4.45 + i * 0.2, 2.65, 7.2)
+      c.stroke()
+    }
+    c.fillStyle = '#21081832'
+    c.fillRect(-courtWidth / 2, -courtLength / 2, 0.19, courtLength)
+    c.fillRect(-courtWidth / 2, -courtLength / 2, courtWidth, 0.19)
+    pool(c, -courtWidth / 2 - 0.04, 0, 0.32, 9.5, '#ff477939')
+    pool(c, 0, -courtLength / 2 - 0.04, 6, 0.36, '#ff477939')
+    c.restore()
+    pool(c, 0, s * 0.95, 1.08, 0.36, '#150b1eee')
+    for (const t of ends) pool(c, t * 0.49, s * 0.96, 0.4, 0.24, '#100819f9')
+  }
+  pool(c, 0, 0, 1.9, 2.6, '#150a1bda')
+  pool(c, 0, 0, 1.25, 1.95, '#130919ba')
+  c.restore()
+  grain(c, w, h, 24)
+}
+
+// Swept ribs. Each profile is a closed pair of quadratic curves in local XY.
+function rib(group, color, z, depth, x, y, mid, farY, gauge) {
+  const path = new T.Shape()
+  path.moveTo(-x, y)
+  path.quadraticCurveTo(0, mid, x, farY)
+  path.lineTo(x, farY + gauge)
+  path.quadraticCurveTo(0, mid + gauge, -x, y + gauge)
+  path.closePath()
+  mesh(
+    new T.ExtrudeGeometry(path, { depth, curveSegments: 16, bevelEnabled: false }),
+    color,
+    group,
+    0,
+    0,
+    z - depth / 2,
+  )
+}
+
+function pedestal(solid, lights) {
+  for (const s of ends) {
+    const z = s * 0.96
+    // Mount the end frames and the crown of each arch to the underside.
+    box(solid, black, 0, 0.683, z, 1.4, 0.088, 0.14)
+    box(solid, graphite, s * 0.48, 0.67, 0, 0.127, 0.114, 0.33)
+    box(solid, black, 0, 0.047, z, 1.32, 0.074, 0.16)
+    box(solid, graphite, 0, 0.088, z, 1.27, 0.038, 0.143)
+    for (const t of ends) {
+      box(solid, graphite, 0.49 * t, 0.022, z, 0.26, 0.044, 0.19)
+      box(solid, alloy, 0.49 * t, 0.04, z, 0.25, 0.006, 0.193)
+      box(solid, black, 0.48 * t, 0.625, z, 0.32, 0.046, 0.23)
+      // Each light strip sits flush with its own rib, including on the far end.
+      const side = t * s
+      const y = side > 0 ? 0.095 : 0.515,
+        to = side > 0 ? 0.515 : 0.095
+      rib(solid, t > 0 ? graphite : black, z + t * 0.04, 0.076, 0.56, y, 0.1, to, 0.105)
+      rib(lights, rose, z + t * 0.04 + s * 0.039, 0.004, 0.56, y + 0.018, 0.118, to + 0.018, 0.012)
+    }
+    box(solid, black, 0, 0.255, s * 1.051, 0.227, 0.131, 0.024)
+    for (let j = -1; j <= 1; j++) {
+      box(lights, 0xffccd0, 0.039 * j, 0.253, s * 1.064, 0.021, 0.077, 0.005).rotation.z = -0.36 * s
+    }
+    for (const [group, color, offset, depth, y, mid, gauge] of [
+      [solid, black, 0, 0.1, 0.069, 0.963, 0.11],
+      [lights, rose, 0.052, 0.004, 0.086, 0.98, 0.012],
+    ]) {
+      const part = new T.Group()
+      part.position.x = s * (0.48 + offset)
+      part.rotation.y = PI / 2
+      group.add(part)
+      rib(part, color, 0, depth, 1.014, y, mid, y, gauge)
+    }
+  }
+}
+
+function makeTable(scene, solid, lights) {
+  pedestal(solid, lights)
+  // The top plane, sidelines and net use the collision model's metre coordinates.
+  box(solid, 0x081938, 0, H - 0.019, 0, W * 2, 0.037, L * 2)
+  const top = texture(1024, 1536, (c, w, h) => {
+    c.fillStyle = '#073d73'
+    c.fillRect(0, 0, w, h)
+    for (const s of ends) pool(c, w / 2, h / 2 + s * 477, 800, 655, '#308ada49')
+    // Soft occlusion along the lower tape.
+    pool(c, w / 2, h / 2, w, 39, '#06112f55')
+    grain(c, w, h, 13)
+    // Mipmaps keep the 3 mm line continuous even when it projects below one pixel.
+    const line = (0.003 / (2 * W)) * w
+    c.fillStyle = '#eaf6ff'
+    c.fillRect((w - line) / 2, 0, line, h)
+  })
+  const surface = new T.MeshStandardMaterial({ map: top, roughness: 0.84 })
+  mesh(new T.PlaneGeometry(2 * W, 2 * L), surface, scene, 0, H, 0).rotation.x = -PI / 2
+  const apron = texture(1536, 96, (c, w, h) => {
+    c.fillStyle = '#0a1428'
+    c.fillRect(0, 0, w, h)
+    for (const s of ends) {
+      pool(c, w / 2 + s * 530, 0, 460, 144, '#2a4467b5')
+      c.save()
+      c.translate(w / 2 + s * 681, 0)
+      c.transform(1, 0, -0.45, 1, 0, 0)
+      for (let i = 0; i < 7; i++) {
+        c.fillStyle = i === 3 ? '#ed3760' : '#cf47686a'
+        c.fillRect(-73 + i * 26, 0, 11, h)
+      }
+      c.restore()
+    }
+    word(c, w / 2, h / 2, 73, '#e8edf9')
+  })
+  const aprons = new T.Group()
+  scene.add(aprons)
+  for (const s of ends) {
+    box(solid, pearl, s * (W - 0.01), H + 0.0003, 0, 0.02, 0.0005, 2 * L)
+    box(solid, pearl, 0, H + 0.0003, s * (L - 0.01), W * 2 - 0.04, 0.0005, 0.02)
+    for (const [angle, span, distance] of [
+      [s === 1 ? 0 : PI, W * 2, L],
+      [(s * PI) / 2, L * 2, W],
+    ]) {
+      const x = Math.sin(angle),
+        z = Math.cos(angle)
+      const rim = (g, color, y, h, d, inset) =>
+        (box(g, color, x * (distance - inset), H - y, z * (distance - inset), span - 0.004, h, d).rotation.y =
+          angle)
+      rim(lights, rose, 0.021, 0.015, 0.012, 0.005)
+      rim(solid, black, 0.075, 0.096, 0.064, 0.042)
+      rim(solid, wine, 0.119, 0.012, 0.046, 0.032)
+      rim(lights, rose, 0.114, 0.005, 0.006, 0.008)
+      const pieces = span > 2 ? 2 : 1
+      for (let i = 0; i < pieces; i++) {
+        const shift = ((i + 0.5 - pieces / 2) * span) / pieces
+        mesh(
+          new T.PlaneGeometry(span / pieces - 0.025, 0.08),
+          black,
+          aprons,
+          x * (distance - 0.008) + z * shift,
+          H - 0.07,
+          z * (distance - 0.008) - x * shift,
+        ).rotation.y = angle
+      }
+    }
+  }
+  batch(aprons, new T.MeshBasicMaterial({ map: apron }))
+  const postX = W + NET - H
+  for (const s of ends) {
+    const x = s * (postX - 0.014)
+    box(solid, graphite, s * (W + 0.048), H - 0.043, 0, 0.208, 0.044, 0.065)
+    box(solid, black, x, H + 0.048, 0, 0.028, 0.205, 0.036)
+    box(solid, alloy, x, NET - 0.006, 0, 0.028, 0.012, 0.04)
+    box(solid, rose, x, H + 0.031, 0, 0.029, 0.021, 0.037)
+    box(solid, black, s * (W + 0.016), H - 0.097, 0, 0.028, 0.105, 0.046)
+    box(solid, graphite, s * (W - 0.006), H - 0.143, 0, 0.078, 0.019, 0.045)
+    mesh(new T.CylinderGeometry(0.009, 0.009, 0.075, 10), alloy, solid, s * (W - 0.027), H - 0.158)
+    mesh(new T.CylinderGeometry(0.023, 0.023, 0.019, 12), black, solid, s * (W - 0.027), H - 0.197)
+  }
+  const net = texture(
+    256,
+    64,
+    (c, w, h) => {
+      c.fillStyle = '#061428'
+      for (let i = 0; i < w; i += 8) c.fillRect(i, 0, 2, h)
+      for (let i = 0; i < h; i += 8) c.fillRect(0, i, w, 2)
+    },
+    true,
+  )
+  net.repeat.set(4.75, 1.5)
+  const cloth = decal(scene, net, 0, (H + NET) / 2, 0, 2 * postX - 0.03, NET - H)
+  cloth.material.side = T.DoubleSide
+  cloth.material.forceSinglePass = true
+  box(solid, pearl, 0, NET - 0.006, 0, 2 * postX - 0.043, 0.012, 0.005)
+  box(solid, graphite, 0, H + 0.003, 0, 2 * postX - 0.039, 0.006, 0.004)
+}
+
+function surrounds(scene, solid, lights) {
+  const map = texture(2048, 192, (c, w, h) => {
+    const g = c.createLinearGradient(0, 0, 0, h)
+    g.addColorStop(0, '#1c2a4e')
+    g.addColorStop(1, '#09152d')
+    c.fillStyle = g
+    c.fillRect(0, 0, w, h)
+    for (const x of [384, 1664]) {
+      pool(c, x, h, 440, h * 2, '#1743869c')
+      word(c, x, h * 0.5, 82, '#c2d4ee')
+    }
+    pool(c, w / 2, h, 395, 350, '#c51c575e')
+    for (let j = 0; j < 8; j++) {
+      c.strokeStyle = j === 0 ? '#e34578' : '#dd477655'
+      c.lineWidth = j === 0 ? 6 : 3
+      c.beginPath()
+      c.moveTo(571, h + 8)
+      c.bezierCurveTo(885 + j * 40, 138, 889 + j * 42, 7, 1094 + j * 40, -6)
+      c.stroke()
+    }
+    for (let i = 1; i < 3; i++) {
+      c.fillStyle = '#01081b77'
+      c.fillRect((i * w) / 3, 0, 5, h)
+    }
+  })
+  const screens = new T.Group()
+  scene.add(screens)
+  for (const s of ends) {
+    for (const [span, d, angle, n] of [
+      [courtWidth, courtLength / 2, s === 1 ? 0 : PI, 1],
+      [courtLength, courtWidth / 2, (s * PI) / 2, 2],
+    ]) {
+      const x = Math.sin(angle),
+        z = Math.cos(angle)
+      box(solid, black, -d * x, 0.375, -d * z, span + 0.06, 0.75, 0.065).rotation.y = angle
+      box(lights, 0x8e375d, -d * x, 0.746, -d * z, span, 0.011, 0.071).rotation.y = angle
+      for (let i = 0; i < n; i++) {
+        const offset = ((i + 0.5) / n - 0.5) * span
+        mesh(
+          new T.PlaneGeometry(span / n - 0.015, 0.72),
+          black,
+          screens,
+          (0.034 - d) * x + z * offset,
+          0.376,
+          (0.034 - d) * z - x * offset,
+        ).rotation.y = angle
+      }
+    }
+  }
+  batch(screens, new T.MeshBasicMaterial({ map }))
+}
+
+// The audience is only ever viewed from the court. Model the visible side of
+// each torso and face as a curved shell, baking in the shade under the lights.
+function spectator(rows) {
+  const positions = [],
+    shades = [],
+    index = []
+  rows.forEach(([y, radius, depth, shade], i) => {
+    for (let j = 0; j < 4; j++) {
+      const edge = !j || j === 3
+      positions.push(radius * [-1, -0.49, 0.49, 1][j], y, edge ? -0.02 : depth)
+      const v = edge ? 0.48 * shade : shade
+      shades.push(v, v, v)
+      if (i && j) {
+        const k = 4 * i + j
+        index.push(k - 5, k - 4, k, k - 5, k, k - 1)
+      }
+    }
+  })
+  const shell = new T.BufferGeometry()
+  shell.setAttribute('position', new T.Float32BufferAttribute(positions, 3))
+  shell.setAttribute('color', new T.Float32BufferAttribute(shades, 3))
+  shell.setIndex(index)
+  return shell
+}
+
+function stands(scene, solid, lights) {
+  const crowdMaterial = new T.MeshBasicMaterial({ vertexColors: true })
+  const colors = [0x1b3052, 0x2b3b51, 0x37475f, 0x19263e, 0x354471, 0x682842, 0x266279, 0x30273e, 0x727288]
+  const dummy = new T.Object3D(),
+    tint = new T.Color()
+  let seed = 19
+  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647
+  const profiles = [
+    spectator([
+      [-0.59, 0.19, 0.16, 0.08],
+      [-0.44, 0.25, 0.18, 0.31],
+      [-0.202, 0.214, 0.165, 0.78],
+      [-0.145, 0.086, 0.132, 0.98],
+    ]),
+    spectator([
+      [-0.16, 0.061, 0.118, 0.26],
+      [-0.036, 0.115, 0.162, 0.86],
+      [0.066, 0.127, 0.151, 0.29],
+      [0.136, 0.068, 0.052, 0.07],
+    ]),
+  ]
+  const ribbon = texture(1536, 128, (c, w, h) => {
+    c.fillStyle = '#101838'
+    c.fillRect(0, 0, w, h)
+    for (const x of [0, w]) pool(c, x, 0, w * 0.27, h * 3, '#4a82ea77')
+    pool(c, w / 2, h, 380, 330, '#d33d7057')
+    c.fillStyle = '#a3bfe1'
+    c.font = 'italic bold 49px Arial'
+    c.textAlign = 'center'
+    c.fillText('T A B L E   T E N N I S', w / 2, 81)
+    for (const x of [226, 1310]) word(c, x, 61, 58, '#bad4fa')
+  })
+  const fascias = new T.Group()
+  scene.add(fascias)
+  for (let a = 0; a < 4; a++) {
+    const angle = (PI * a) / 2
+    const near = a % 2 ? 6.15 : 9.85
+    const extent = a % 2 ? 9.85 : 6.15
+    const panels = new T.Group(),
+      rails = new T.Group(),
+      signs = new T.Group()
+    for (const [p, g] of [
+      [solid, panels],
+      [lights, rails],
+      [fascias, signs],
+    ]) {
+      p.add(g)
+      g.rotation.y = angle
+    }
+    const people = new T.Group()
+    people.rotation.y = angle
+    scene.add(people)
+    const rows = 8,
+      pitch = 0.585,
+      rowDepth = 0.76
+    const capacity = rows * (2 * Math.floor((extent + (rows - 1) * rowDepth) / pitch) + 1)
+    const crowd = profiles.map((geo) => new T.InstancedMesh(geo, crowdMaterial, capacity))
+    people.add(...crowd)
+    let count = 0
+    function instance(m, x, y, z, w, h, d, color) {
+      dummy.position.set(x, y, z)
+      dummy.scale.set(w, h, d)
+      dummy.rotation.y = random() * 0.61 - 0.31
+      dummy.updateMatrix()
+      m.setMatrixAt(count, dummy.matrix)
+      m.setColorAt(count, tint.setHex(color))
+    }
+    box(panels, black, 0, 0.63, -near, extent * 2, 1.26, 0.19)
+    box(rails, 0x47648c, 0, 1.26, 0.12 - near, extent * 2, 0.026, 0.055)
+    box(rails, 0x263856, 0, 1.18, 0.12 - near, extent * 2, 0.019, 0.03)
+    for (let i = -4; i <= 4; i++) {
+      const x = (extent * i) / 4
+      box(panels, 0x1b2437, x, 0.62, 0.1 - near, 0.036, 1.24, 0.052)
+      box(rails, 0x4f72a6, x, 1.039, 0.13 - near, 0.038, 0.14, 0.008)
+    }
+    for (let j = 0; j < rows; j++) {
+      const z = -(near + 0.37 + j * rowDepth)
+      const halfSpan = extent + j * rowDepth
+      const y = 0.84 + j * 0.47 + (j >= 4 ? 0.84 : 0)
+      box(panels, 0x09112a, 0, y - 0.14, z, halfSpan * 2 + rowDepth, 0.68, 0.8)
+      box(panels, 0x142141, 0, y + 0.264, z, halfSpan * 2, 0.15, 0.5)
+      if (j === 4) {
+        const n = a % 2 ? 4 : 3
+        box(panels, black, 0, y - 0.03, z + 0.48, halfSpan * 2, 0.7, 0.14)
+        box(rails, 0x30639a, 0, y + 0.255, z + 0.56, halfSpan * 2, 0.025, 0.04)
+        box(rails, 0xa13d61, 0, y - 0.326, z + 0.56, halfSpan * 2, 0.025, 0.04)
+        for (let k = 0; k < n; k++) {
+          mesh(
+            new T.PlaneGeometry((halfSpan * 2) / n, 0.54),
+            black,
+            signs,
+            halfSpan * ((2 * k + 1) / n - 1),
+            y - 0.04,
+            z + 0.562,
+          )
+        }
+      }
+      const seats = Math.floor((halfSpan - 0.3) / pitch)
+      for (let i = -seats; i <= seats; i++) {
+        const x = i * pitch
+        if (Math.abs(i) % 9 === 5) {
+          box(rails, 0x6689ba, x, y + 0.204, z + 0.38, 0.39, 0.018, 0.042)
+          continue
+        }
+        if (random() < 0.11) continue
+        const h = y + 0.758 + random() * 0.17
+        const width = 0.9 + random() * 0.25
+        instance(crowd[0], x, h, z, width, 1, 1, colors[Math.floor(random() * colors.length)])
+        instance(
+          crowd[1],
+          x + (random() - 0.5) * 0.074,
+          h,
+          z + 0.04,
+          width,
+          1,
+          1,
+          random() < 0.45 ? 0x775255 : 0x624542,
+        )
+        count++
+      }
+    }
+    for (const m of crowd) m.count = count
+    box(panels, 0x121b34, 0, 6, -near - 6.18, extent * 2 + 13, 6.1, 0.14)
+    for (let i = -5; i <= 5; i++) {
+      const x = i * 3.1
+      box(panels, 0x1d3051, x, 7.19, -near - 6.04, 0.166, 3.55, 0.14)
+      box(rails, 0x6290b9, x, 6.2, -near - 5.83, 2.93, 0.051, 0.04)
+    }
+  }
+  batch(fascias, new T.MeshBasicMaterial({ map: ribbon }))
+}
+
+function canopy(scene, solid, lights) {
+  const halos = new T.Group()
+  scene.add(halos)
+  box(solid, 0x0b1726, 0, 9.4, 0, 32, 0.2, 33)
+  for (let j = -5; j <= 5; j++) {
+    box(solid, 0x1d334a, 0, 8.74, j * 3, 32, 0.19, 0.18)
+    box(solid, 0x132638, 0, 8.08, j * 3, 32, 0.13, 0.12)
+    for (let i = -10; i < 10; i++)
+      box(solid, 0x1a2d3c, i * 1.6, 8.41, j * 3, 1.74, 0.061, 0.061).rotation.z = i % 2 ? 0.39 : -0.39
+    if (Math.abs(j) > 3) continue
+    for (const x of [-6.5, -3.25, 3.25, 6.5]) {
+      box(solid, 0x182a38, x, 7.96, j * 3, 1.65, 0.18, 0.47)
+      for (let k = -2; k <= 2; k++) box(lights, 0xc0dcff, x + k * 0.304, 7.853, j * 3, 0.274, 0.033, 0.37)
+      mesh(new T.PlaneGeometry(4.7, 2.7), pearl, halos, x, 7.8, j * 3).rotation.x = PI / 2
+    }
+  }
+  for (let i = -4; i <= 4; i++) box(solid, 0x203549, i * 3.25, 8.98, 0, 0.18, 0.28, 31)
+  const map = texture(128, 64, (c) => {
+    pool(c, 64, 32, 64, 32, '#4182f66e')
+    pool(c, 64, 32, 33, 12, '#dbf4ffdf')
+  })
+  batch(
+    halos,
+    new T.MeshBasicMaterial({ map, transparent: true, depthWrite: false, blending: T.AdditiveBlending }),
+  )
+}
+
 export function makeArena(scene) {
   scene.background = new T.Color(0x091523)
-  scene.fog = new T.FogExp2(0x0a192b, 0.067)
-  const solid = new T.Group()
-  scene.add(solid)
+  scene.fog = new T.FogExp2(0x091529, 0.055)
   scene.add(new T.HemisphereLight(0xfffaff, 0xb2cadc, 1.52))
   const main = new T.DirectionalLight(0xfff5e9, 2.17)
   main.position.set(-3, 8, 4)
@@ -95,199 +579,20 @@ export function makeArena(scene) {
   const rim = new T.DirectionalLight(0xc6e9ff, 2.45)
   rim.position.set(2, 4, -6)
   scene.add(rim)
-  const floor = texture(2048, 2048, (c, w, h) => {
-    const g = c.createRadialGradient(1024, 1010, 40, 1024, 1010, 1220)
-    g.addColorStop(0, '#377786')
-    g.addColorStop(0.44, '#275865')
-    g.addColorStop(1, '#102734')
-    c.fillStyle = g
-    c.fillRect(0, 0, w, h)
-    c.lineWidth = 2
-    c.strokeStyle = '#c7fbff55'
-    c.strokeRect(504, 260, 1040, 1528)
-    c.strokeStyle = '#bdd9e711'
-    c.lineWidth = 1
-    for (let i = 0; i < 16; i++) {
-      c.beginPath()
-      c.moveTo(i * 128, 0)
-      c.lineTo(i * 128, h)
-      c.stroke()
-    }
-    for (let s of [-1, 1]) {
-      c.save()
-      c.translate(1024 + s * 347, 1024)
-      c.rotate((s * PI) / 2)
-      word(c, 0, 0, 62, '#c1e4e68c')
-      c.restore()
-      for (let i = 0; i < 5; i++) {
-        c.save()
-        c.translate(1024 + 498 * s, 1410 + i * 30)
-        c.transform(1, 0, -0.45 * s, 1, 0, 0)
-        c.fillStyle = '#c1e4e65a'
-        c.fillRect(-35, 0, 70, 16)
-        c.restore()
-      }
-    }
-    const a = c.getImageData(0, 0, w, h)
-    for (let i = 0; i < a.data.length; i += 4) {
-      let b = (Math.random() - 0.5) * 9
-      for (let k = 0; k < 3; k++) a.data[i + k] += b
-    }
-    c.putImageData(a, 0, 0)
-  })
-  const ground = mesh(new T.PlaneGeometry(14, 14), new T.MeshBasicMaterial({ map: floor }), scene)
-  ground.rotation.x = -PI / 2
-  shadow(scene, 3.7, 5.6, 0.68)
-  const white = 0xe8fbff,
-    steel = 0x132030,
-    blue = 0x0a4d8b
-  // Table with separate aprons, cross braces, locking casters and net clamps.
-  box(solid, 0x0759ad, 0, H - 0.026, 0, 2 * W, 0.052, 2 * L)
-  const logo = texture(768, 152, (c, w, h) => word(c, w / 2, h / 2, 140))
-  for (const s of [-1, 1]) {
-    box(solid, white, s * (W - 0.01), H + 0.0005, 0, 0.02, 0.001, L * 2)
-    box(solid, white, 0, H + 0.0006, s * (L - 0.01), W * 2, 0.001, 0.02)
-    box(solid, steel, 0, H - 0.078, s * (L - 0.03), W * 2 - 0.02, 0.07, 0.043)
-    box(solid, steel, s * (W - 0.029), H - 0.077, 0, 0.044, 0.071, L * 2 - 0.025)
-    box(solid, 0x2bb2f2, 0, H - 0.106, s * (L - 0.007), W * 2 - 0.02, 0.006, 0.002)
-    box(solid, steel, 0, 0.195, s * 0.91, 1.27, 0.075, 0.065)
-    for (const u of [-1, 1]) {
-      const x = 0.58 * u,
-        z = 0.91 * s
-      box(solid, steel, x, 0.397, z, 0.077, 0.58, 0.078)
-      box(solid, blue, x, 0.115, z, 0.085, 0.066, 0.084)
-      box(solid, steel, x, 0.387, z - s * 0.181, 0.052, 0.628, 0.049).rotation.x = -0.61 * s
-      mesh(new T.CylinderGeometry(0.055, 0.055, 0.047, 18), 0x0a1017, solid, x, 0.058, z).rotation.z = PI / 2
-      shadow(scene, 0.48, 0.55, 0.92).position.set(x, 0.003, z)
-    }
-    box(solid, steel, s * (W + 0.05), 0.707, 0, 0.2, 0.036, 0.061)
-    box(solid, steel, s * (W + 0.146), 0.813, 0, 0.024, 0.23, 0.031)
-    box(solid, white, s * (W + 0.146), 0.925, 0, 0.025, 0.013, 0.032)
-  }
-  decal(scene, logo, 0, H - 0.076, L - 0.007, 0.217, 0.043)
-  box(solid, white, 0, H + 0.0005, 0, 0.004, 0.001, 2 * L)
-  const net = texture(
-    512,
-    64,
-    (c, w, h) => {
-      c.fillStyle = '#08192afb'
-      for (let i = 0; i < w; i += 8) c.fillRect(i, 0, 2, h)
-      for (let j = 0; j < h; j += 8) c.fillRect(0, j, w, 2)
-    },
-    true,
+  const solid = new T.Group(),
+    lights = new T.Group()
+  scene.add(solid, lights)
+  box(solid, 0x101b30, 0, -0.032, 0, 29, 0.05, 33)
+  const ground = mesh(
+    new T.PlaneGeometry(courtWidth, courtLength),
+    new T.MeshBasicMaterial({ map: texture(1280, 2048, floorMap) }),
+    scene,
   )
-  net.repeat.set(2.25, 1.5)
-  const cloth = decal(scene, net, 0, H + 0.076, 0, 1.81, 0.151)
-  cloth.material.side = T.DoubleSide
-  box(solid, white, 0, NET - 0.007, 0, 1.816, 0.015, 0.008)
-  box(solid, steel, 0, H + 0.004, 0, 1.81, 0.008, 0.005)
-  // Court surrounds and advertising
-  const ad = texture(1024, 256, (c, w, h) => {
-    c.fillStyle = '#11273d'
-    c.fillRect(0, 0, w, h)
-    c.transform(1, 0, -0.45, 1, 0, 0)
-    for (let i = 0; i < 6; i++) {
-      c.fillStyle = ['#17334e', '#285071', '#286081', '#bbf544', '#193755', '#203e5e'][i]
-      c.fillRect(50 + 49 * i, 0, 39, 260)
-    }
-    c.resetTransform()
-    word(c, 676, 129, 110, '#e6eef7')
-  })
-  const ad2 = texture(1024, 256, (c, w, h) => {
-    c.fillStyle = '#0b1c31'
-    c.fillRect(0, 0, w, h)
-    c.textAlign = 'center'
-    c.font = 'italic 900 77px Arial'
-    c.fillStyle = '#d7e7f5'
-    c.fillText('TABLE TENNIS', 512, 152)
-    c.fillStyle = '#c3fc44'
-    c.fillRect(105, 99, 14, 55)
-    c.fillRect(908, 99, 14, 55)
-  })
-  for (let i = -1; i <= 1; i++) {
-    box(solid, 0x0a1623, i * 2.82, 0.345, -4.72, 2.815, 0.69, 0.07)
-    decal(scene, i % 2 === 0 ? ad : ad2, i * 2.82, 0.345, -4.68, 2.78, 0.64)
-  }
-  for (let i = -2; i <= 1; i++) {
-    for (let s of [-1, 1]) {
-      box(solid, 0x0a1623, s * 4.24, 0.345, 1.82 + i * 2.6, 0.065, 0.69, 2.59)
-      decal(scene, i % 2 === 0 ? ad : ad2, s * 4.2, 0.345, 1.82 + i * 2.6, 2.55, 0.64).rotation.y =
-        (-s * PI) / 2
-    }
-  }
-  // Tiered stands. Instancing keeps the spectators inexpensive.
-  const crowd = new T.InstancedMesh(new T.IcosahedronGeometry(1, 0), new T.MeshLambertMaterial(), 4200)
-  const dummy = new T.Object3D()
-  let count = 0,
-    seed = 19
-  function rand() {
-    seed = (seed * 16807) % 2147483647
-    return seed / 2147483647
-  }
-  function instance(x, y, z, w, h, d, c) {
-    dummy.position.set(x, y, z)
-    dummy.scale.set(w, h, d)
-    dummy.rotation.y = rand() * 3
-    dummy.updateMatrix()
-    crowd.setMatrixAt(count, dummy.matrix)
-    crowd.setColorAt(count++, new T.Color(c))
-  }
-  const colors = [0x172438, 0x102339, 0x20314a, 0x263648, 0x142c4c, 0x42303c, 0x29435c, 0x162334]
-  for (let j = 0; j < 9; j++) {
-    const z = -6.5 - j * 0.82,
-      y = 0.34 + j * 0.49
-    box(solid, 0x071221, 0, y - 0.33, z, 30, 0.6, 0.86)
-    for (let i = -22; i <= 22; i++) {
-      const x = i * 0.6 + (j % 2) * 0.15
-      if (Math.abs(i) % 10 === 5) {
-        box(solid, 0x748caf, x, y, z + 0.38, 0.45, 0.024, 0.03)
-        continue
-      }
-      instance(x, y + 0.29, z, 0.278, 0.4, 0.19, 0x112138)
-      if (rand() < 0.16) continue
-      const h = y + 0.7 + rand() * 0.22
-      instance(x, h - 0.32, z + 0.1, 0.28, 0.34, 0.17, colors[Math.floor(rand() * colors.length)])
-      instance(x, h, z + 0.13, 0.115, 0.155, 0.117, rand() < 0.5 ? 0x654d48 : 0x3d383e)
-      instance(x, h + 0.077, z + 0.12, 0.126, 0.105, 0.129, 0x131420)
-    }
-  }
-  crowd.count = count
-  scene.add(crowd)
-  const strip = material(0xc0e9ff, true)
-  const glow = texture(128, 128, (c) => {
-    let g = c.createRadialGradient(64, 64, 0, 64, 64, 64)
-    g.addColorStop(0, '#d9faffee')
-    g.addColorStop(0.14, '#68bdff77')
-    g.addColorStop(1, '#3b9bff00')
-    c.fillStyle = g
-    c.fillRect(0, 0, 128, 128)
-  })
-  box(solid, 0x091423, 0, 2.55, -8.84, 29, 0.64, 0.3)
-  box(scene, material(0x38a7f7, true), 0, 2.31, -8.68, 29, 0.026, 0.04)
-  for (let i = -5; i <= 5; i++) {
-    box(scene, strip, i * 2.6, 2.77, -8.68, 2.24, 0.032, 0.04)
-    decal(scene, glow, i * 2.6, 2.77, -8.65, 4, 0.48, false, 0.7)
-    decal(scene, logo, i * 2.6, 2.54, -8.68, 1.02, 0.21, false, 0.74)
-  }
-  for (let s of [-1, 1]) {
-    box(solid, 0x0a172a, s * 6.2, 1.4, 0, 0.3, 3, 12)
-    box(scene, strip, s * 6, 2, 0, 0.05, 0.05, 12)
-    for (let i = 0; i < 7; i++) box(solid, 0x163653, s * 6, 1, -6 + i, 0.065, 2, 0.12)
-  }
-  // Overhead trusses and floodlights come into view on a high toss.
-  box(solid, 0x0b1726, 0, 9.4, -2, 32, 0.2, 31)
-  for (let j = -4; j <= 3; j++) {
-    box(solid, 0x1d334a, 0, 8.74, j * 3, 32, 0.19, 0.18)
-    box(solid, 0x132638, 0, 8.08, j * 3, 32, 0.13, 0.12)
-    for (let i = -10; i < 10; i++)
-      box(solid, 0x1a2d3c, i * 1.6, 8.41, j * 3, 1.74, 0.061, 0.061).rotation.z = i % 2 ? 0.39 : -0.39
-    if (j < 2 && j >= -3)
-      for (const x of [-6.5, -3.25, 3.25, 6.5]) {
-        box(solid, 0x182a38, x, 7.96, j * 3, 1.65, 0.18, 0.47)
-        box(scene, strip, x, 7.855, j * 3, 1.55, 0.03, 0.38)
-        decal(scene, glow, x, 7.8, j * 3, 3.7, 2.6, true, 0.51).rotation.x = PI / 2
-      }
-  }
-  for (let i = -4; i <= 4; i++) box(solid, 0x203549, i * 3.25, 8.98, 0, 0.18, 0.28, 31)
+  ground.rotation.x = -PI / 2
+  makeTable(scene, solid, lights)
+  surrounds(scene, solid, lights)
+  stands(scene, solid, lights)
+  canopy(scene, solid, lights)
   batch(solid)
+  batch(lights, new T.MeshBasicMaterial({ vertexColors: true }))
 }

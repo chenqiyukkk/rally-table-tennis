@@ -2,6 +2,7 @@ import { Game, isMoveKey } from '../src/game.js'
 import { clamp, dt } from '../src/physics.js'
 import { neutral } from '../src/motion.js'
 import { normalizeEquipment } from '../src/equipment.js'
+import { shoutSkill } from '../src/characters.js'
 
 export class RankedGame {
   constructor(level, name, board, athleteId = 'ma', equipment) {
@@ -23,7 +24,9 @@ export class RankedGame {
       g.stopInput();g.charging=null;g.queue=null
       return
     }
-    if(g.phase==='over' || this.paused || g.timeout) return
+    if(g.phase==='over' || this.paused) return
+    if(op==='skill' && g.skill===shoutSkill) return g.useSkill()
+    if(g.timeout) return
     if(op==='challenge') return g.challenge()
     if(op==='conceal') return g.setConcealment(v)
     if(g.review || g.diveCut!=null) {
@@ -68,7 +71,7 @@ export class RankedGame {
   state() {
     const g=this.g, s={events:this.events,rankMessage:this.rankMessage,diveCut:g.diveCut,
       pvpHooks:true,credits:g.credits,review:g.review,reviewQueued:g.reviewQueued,challenged:g.challenged,hideServe:g.hideServe,
-      equipment:g.equipment,rivalEquipment:g.rivalEquipment,
+      equipment:g.equipment,rivalEquipment:g.rivalEquipment,rivalId:g.rivalId,manong:g.manong,
       athleteId:g.athleteId,skillActive:g.skillActive,skillCooldown:g.skillCooldown,conditions:g.conditions,timeout:g.timeout,warning:g.warning}
     for(const k of ['phase','time','clock','launch','rally','last','spin','remaining','elapsed','cause','held','queue','pendingServe','charging','kind','human','step','special','cpuStyle','ai','ball','landing','score','winner','server','receiver','feedback','note'])
       s[k]=g[k]

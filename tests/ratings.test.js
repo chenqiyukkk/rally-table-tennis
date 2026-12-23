@@ -1,21 +1,39 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { athlete, athletes, jpenSkill } from '../src/characters.js'
+import { athlete, athletes, jpenSkill, playableId } from '../src/characters.js'
 import { normalizeEquipment } from '../src/equipment.js'
 import { form, freshCondition, returnForm } from '../src/condition.js'
 import { Game } from '../src/game.js'
 import { blank } from '../src/physics.js'
 import { Match } from '../server/match.js'
 
-test('the six ratings share a 100-point scale and a small five-point skill premium', () => {
+const playable = Object.values(athletes).filter(a => !a.cpuOnly)
+
+test('the six ratings share a 100-point scale, only the hell opponent has six hundreds', () => {
   for (const a of Object.values(athletes)) {
     const ratings = [a.speed, a.stamina, a.morale, a.forehand, a.backhand, a.power]
     assert.ok(ratings.every((n) => Number.isInteger(n) && n > 0 && n <= 100))
     assert.equal(
       ratings.reduce((sum, n) => sum + n),
-      a.skill ? 500 : 495,
+      a.id === 'manong' ? 600 : a.skill ? 500 : 495,
     )
   }
+})
+
+test('the hell opponent is visible but cannot occupy either player seat', () => {
+  const boss = athlete('manong')
+  assert.equal(boss.name, '码农')
+  assert.equal(boss.cpuOnly, true)
+  assert.deepEqual([boss.skill, ...boss.additionalSkills].map(s => s.name), ['泣血', '会心', '乾坤'])
+  assert.equal(playableId(boss.id), 'ma')
+  for (const a of playable) assert.equal(playableId(a.id), a.id)
+  const g = new Game()
+  g.athleteId = 'fan'
+  g.athleteId = 'manong'
+  assert.equal(g.athleteId, 'ma')
+  assert.equal(g.conditions[0].id, 'ma')
+  const match = new Match(['manong', 'manong'])
+  for (const game of match.games) assert.deepEqual(game.conditions.map(c => c.id), ['ma', 'ma'])
 })
 
 test('Liu’s penhold mastery improves all six ratings and both wings only while equipped', () => {
@@ -64,7 +82,8 @@ test('the chosen hand changes precision and spin independently of attack power',
     const strong = a.forehand > a.backhand ? 1 : -1
     const best = returnForm(c, strong, 1, '扣杀')
     const other = returnForm(c, -strong, 1, '扣杀')
-    assert.ok(best.quality > other.quality && best.spread < other.spread && best.spin > other.spin)
+    if (a.id === 'manong') assert.deepEqual(best, other)
+    else assert.ok(best.quality > other.quality && best.spread < other.spread && best.spin > other.spin)
     assert.equal(best.strength, other.strength)
     for (const label of ['摆短', '劈长', '搓球', '削球', '放高球', '正手挡球', '反手挡球']) {
       assert.equal(returnForm(c, strong, 0.6, label).strength, form(c, 0.6).strength)
@@ -105,7 +124,7 @@ test('match returns use the striking seat and final hand, training stays neutral
     g.ball.top,
     (22 + input * 117) * returnForm(freshCondition(athletes.fan), -1, input, g.last).spin,
   )
-  for (const a of Object.values(athletes)) {
+  for (const a of playable) {
     const drill = new Game()
     drill.training = true
     drill.athleteId = a.id
@@ -123,7 +142,7 @@ test('off-centre drives reward each specialist while keeping every wing playable
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
     return seed / 4294967296
   })
-  for (const a of Object.values(athletes)) {
+  for (const a of playable) {
     const totals = [1, -1].map((hand) => {
       let landed = 0
       for (let n = 1; n <= 500; n++) {

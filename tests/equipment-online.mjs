@@ -154,6 +154,29 @@ try {
   await guest.waitForSelector('#equipmentMenu', { state: 'hidden' })
   assert.match(await guest.innerText('#pickRubber'), /生胶/)
   await guest.click('#lockEquipment')
+  async function preview(names, stage) {
+    for (const [i, page] of pages.entries()) {
+      await page.waitForSelector('#showdown')
+      assert.deepEqual(await page.locator('.lineup-character').allTextContents(), names)
+      assert.deepEqual(await page.locator('.lineup-name').allTextContents(), ['equipment-0', 'equipment-1'])
+      assert.equal(await page.innerText('.lineup[data-mine=true] .lineup-name'), 'equipment-' + i)
+      assert.equal(await page.locator('.lineup-serve:visible').count(), 1)
+      assert.equal(await page.locator('.lineup-serve:visible').evaluate(el =>
+        Number(el.closest('article').dataset.seat)), room.first)
+      assert.deepEqual(await page.locator('.lineup-blade').allTextContents(), ['日式直板', '横板'])
+      assert.deepEqual(await page.locator('.lineup-front').allTextContents(), ['正手 长胶', '正手 反胶'])
+      assert.deepEqual(await page.locator('.lineup-back').allTextContents(), ['反手 同面', '反手 生胶'])
+      assert.deepEqual(await page.locator('.lineup-back').evaluateAll(els =>
+        els.map(el => el.style.getPropertyValue('--rubber'))), ['#21a4fe', '#345678'])
+      await page.locator('.lineup-art img').evaluateAll(els => Promise.all(els.map(el => el.decode())))
+      assert.equal(await page.locator('#showdown').evaluate(el => el.getAnimations({ subtree: true }).length), 0)
+      await checkPanel(page, '#showdown', stage)
+    }
+    assert.equal(room.game, null, 'neither seat can start a serve under the VS overlay')
+  }
+  await preview(['大左', '大左'], 'lineup')
+  assert.match(await guest.innerText('.lineup[data-seat="0"] .lineup-skills'), /天生的左手将[\s\S]*哟西！/)
+  lobby.tick(4.7, 1)
   for (const page of pages) await page.waitForSelector('#lobby', { state: 'hidden' })
   const match = clients[0].room.game
   const state = match.state(0)
@@ -220,6 +243,10 @@ try {
     await page.click('#saveEquipment')
     await page.click('#lockEquipment')
   }
+  await preview(['柳哥', '柳哥'], 'rematch')
+  assert.doesNotMatch(await host.innerText('.lineup[data-seat="0"] .lineup-skills'), /未生效/)
+  assert.match(await host.innerText('.lineup[data-seat="1"] .lineup-skills'), /日直精通.*未生效/)
+  lobby.tick(4.7, 1)
   for (const [i, page] of pages.entries()) {
     await page.waitForSelector('#lobby', { state: 'hidden' })
     await page.waitForSelector('#skillButton.passive')
