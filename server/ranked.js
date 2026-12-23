@@ -69,7 +69,7 @@ export class RankedGame {
     }
   }
   state() {
-    const g=this.g, s={events:this.events,rankMessage:this.rankMessage,diveCut:g.diveCut,
+    const g=this.g, s={events:this.events,rankMessage:this.rankMessage,diveCut:g.diveCut,dash:g.dash,
       pvpHooks:true,credits:g.credits,review:g.review,reviewQueued:g.reviewQueued,challenged:g.challenged,hideServe:g.hideServe,
       equipment:g.equipment,rivalEquipment:g.rivalEquipment,rivalId:g.rivalId,manong:g.manong,
       athleteId:g.athleteId,skillActive:g.skillActive,skillCooldown:g.skillCooldown,conditions:g.conditions,timeout:g.timeout,warning:g.warning}

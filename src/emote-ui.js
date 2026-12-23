@@ -20,8 +20,10 @@ const icons = {
   cheer: 'M5 13h6L24 6v19l-13-6H5a3 3 0 0 1 0-6M11 13v6M6 19l3 9h5l-3-9M28 12q4 3 0 7M13 8l-2-5m-2 7L5 7',
   heart: 'M16 28 5 17C-3 8 9-2 16 9c7-11 19-1 11 8zM8 13q0-2 2-2M24 23l3 3m0-6 3 1M3 20l-1 2',
   empty: 'M7 16h18M16 7v18',
-  speaker: 'M4 12h6l7-6v20l-7-6H4zM22 11q5 5 0 10m4-14q9 9 0 18',
 }
+
+// Representative frame of each row rendered by tools/emote-poses.mjs.
+const still = { beckon: 6, groove: 9, crown: 12, spin: 6, flex: 6, listen: 10, bow: 10, dab: 10, cheer: 13, heart: 11 }
 
 function icon(id) {
   return `<svg aria-hidden="true" viewBox="0 0 32 32"><path d="${icons[id]}"/></svg>`
@@ -82,14 +84,19 @@ function setupEditor(slots, onPreview) {
   const preview = $('emotePreview')
   let playing
   let selected = 0
-  for (const { id, name, line } of Object.values(emotes)) {
+  const actions = Object.values(emotes)
+  for (const [row, { id, name, line, duration }] of actions.entries()) {
     const item = document.createElement('div')
     item.innerHTML = `
-      <button type="button" data-emote="${id}">${icon(id)}
-        <span><b>${name}</b><i></i><small>${line}</small></span>
+      <button type="button" data-preview="${id}" title="实机预览并试听 · ${name}" aria-label="实机预览并试听${name}"
+        aria-controls="emotePreview" aria-expanded="false">
+        <span class="emote-sample" aria-hidden="true"
+          style="--row:${100 * row / (actions.length - 1)}%;--still:${100 * still[id] / 19}%;--duration:${duration}s"></span>
+        <span class="emote-play" aria-hidden="true">预览</span>
       </button>
-      <button type="button" data-preview="${id}" title="预览动作并试听${name}" aria-label="预览动作并试听${name}"
-        aria-controls="emotePreview" aria-expanded="false">${icon('speaker')}</button>`
+      <button type="button" data-emote="${id}">
+        <span><b>${name}</b><i></i><small>${line}</small></span>
+      </button>`
     library.append(item)
   }
   function endPreview() {
@@ -112,6 +119,8 @@ function setupEditor(slots, onPreview) {
     button.setAttribute('aria-expanded', 'true')
     dial.hidden = true
     preview.hidden = false
+    const bounds = preview.getBoundingClientRect()
+    if (bounds.top < 0 || bounds.bottom > innerHeight) preview.scrollIntoView({ block: 'nearest' })
     const stop = onPreview(action.id, $('emoteCanvas'))
     const bar = preview.querySelector('i').animate(
       [{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }], { duration, fill: 'forwards' },
@@ -183,7 +192,7 @@ function setupEditor(slots, onPreview) {
     save('已恢复默认')
   }
   $('roomEmotes').onclick = () => {
-    $('emoteStatus').textContent = '点喇叭预览 · 自动保存'
+    $('emoteStatus').textContent = '点图预览 · 点名称装入'
     menu.showModal()
     dial.children[selected].focus({ preventScroll: true })
   }
@@ -201,7 +210,7 @@ export function setupEmotes({ canOpen, onPlay, onPreview, onTap, onToggle }) {
   const cursor = document.createElement('i')
   cursor.className = 'emote-cursor'
   dial.append(cursor)
-  let timer, x, y, radius, selected
+  let timer, x, y, radius, selected, renderedSlots
 
   function cancel() {
     if (timer) clearTimeout(timer)
@@ -221,7 +230,10 @@ export function setupEmotes({ canOpen, onPlay, onPreview, onTap, onToggle }) {
     timer = null
     if (!canOpen()) return
     onToggle?.()
-    game.fill(slots)
+    if (!renderedSlots || slots.some((id, i) => id !== renderedSlots[i])) {
+      game.fill(slots)
+      renderedSlots = [...slots]
+    }
     selected = null
     select(-1)
     wheel.hidden = false

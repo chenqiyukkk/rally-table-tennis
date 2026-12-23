@@ -29,9 +29,10 @@ export function courtVoices(isMuted) {
   }
   clip('shout', 0)
   return {
-    preload() {
+    preload(slots) {
+      if (isMuted()) return
       clip('shout', 1)
-      for (const id of Object.keys(emotes)) clip(id, 0)
+      for (const id of slots) if (id) clip(id, 0)
     },
     shout(mine) {
       const seat = mine ? 0 : 1

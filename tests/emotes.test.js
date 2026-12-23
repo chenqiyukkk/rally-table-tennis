@@ -180,3 +180,32 @@ test('a point break and tactical timeout allow both shouts without resetting the
   g.reset()
   assert.ok(g.canUseSkill)
 })
+
+test('uneven packets cannot reverse either emote and a replacement starts at its own age', () => {
+  const m = new Match()
+  input(m, 0, 'emote', 'spin')
+  input(m, 1, 'emote', 'groove')
+  const playback = new Playback()
+  step(m, 0.7)
+  const snapshot = () => structuredClone(m.state(0))
+  const first = snapshot()
+  const g = { ...playback.accept({ state: first }, 100), rate: 0.55 }
+  playback.render(g, 190, 0.09)
+  const prior = g.human.emote.age
+  step(m, .036)
+  const late = snapshot()
+  Object.assign(g, playback.accept({ state: late }, 200))
+  playback.render(g, 200, .01)
+  for (const key of ['human', 'ai']) {
+    assert.ok(g[key].emote.age > prior && g[key].emote.age < prior + .02)
+    assert.ok(Math.abs(late[key].emote.age - .736) < 1e-6)
+  }
+  input(m, 0, 'emote', 'spin')
+  Object.assign(g, playback.accept({ state: snapshot() }, 210))
+  playback.render(g, 214, .014)
+  assert.equal(g.human.emote.age, .004)
+  assert.ok(g.ai.emote.age > prior)
+  playback.interruptEmote(g)
+  playback.render(g, 230, .016)
+  assert.equal(g.human.emote, null)
+})

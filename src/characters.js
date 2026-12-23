@@ -1,10 +1,6 @@
 // Ratings (0–100) are shared by the roster and simulation. Stamina starts
 // at its character-specific maximum. Morale can rise above its opening value.
-export const captainSkill = {
-  name: '藏锋', cooldown: 2, penaltyFactor: 0.2,
-  // [topspin, sidespin] in rad/s just before the receiving racket makes contact.
-  spins: [[195, 0], [-180, 0], [0, -96], [0, 96], [170, -78], [170, 78], [-175, -50], [-175, 50]],
-}
+export const captainSkill = { name: '藏锋', cooldown: 2, penaltyFactor: 0.2 }
 export const resilienceSkill = { name: '高额韧性', passive: true, recoveryScale: 0.35 }
 export const heartSkill = { name: '大心脏', passive: true }
 export const chopSkill = {

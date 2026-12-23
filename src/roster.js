@@ -15,10 +15,10 @@ const shoutEffect = '我方士气 +' + shoutSkill.gain + '，落后时额外恢�
 const descriptions = new Map([
   [jpenSkill, '装备日式直板时，六项能力各提升 ' + jpenSkill.bonus + ' 点。接出台球时按住右键，力度达到 ' +
     pct(jpenSkill.attackPower) + ' 即可打出直板反手攻。轻打可推挡，仍不能拧拉。'],
-  [leftHandSkill, '左手持拍，身体左侧打正手，右侧打反手。左键仍为正手，右键仍为反手。双击 A 扑正手，双击 D 侧身。'],
+  [leftHandSkill, '左手持拍，身体左侧打正手，右侧打反手。左键仍为正手，右键仍为反手。双击并按住 A 扑正手，双击并按住 D 侧身。'],
   [shoutSkill, '局内随时按 C 连喊三声，双方都能听到。振臂 ' + shoutDuration + ' 秒，期间不能发球或回球。' + shoutEffect + '冷却从下一分开始，重发不计。'],
   [reachSkill, '正反手横向触球半径、短球前伸距离和高球触球上限各增加 ' + Math.round(reachSkill.extra * 100) + ' 厘米。回球更稳，极限伸手时仍有失误风险。'],
-  [captainSkill, '己方抛球前发动。联机时，任意发球都会在对手触球前瞬间随机加旋，接发方看不到旋转提示。与遮挡发球同时使用只变旋一次。人机时，勾手遮挡被裁判发现的概率降低 80%，不影响鹰眼复核。'],
+  [captainSkill, '己方抛球前发动。联机时，任意发球都能让球在对手接发触拍后向随机方向弹出。接发前隐藏旋转提示，与遮挡发球同时使用只触发一次。人机时，勾手遮挡被裁判发现的概率降低 80%，不影响鹰眼复核。'],
   [resilienceSkill, '正反手后摇缩短 ' + pct(1 - resilienceSkill.recoveryScale) + '。接球按错键时，触球前按另一键即可换手并保留蓄力。刚松开原键也能补救。'],
   [heartSkill, '士气越低，换向和刹车越快，提前松键的容错时间越长，落点越准。55 点时手感正常，超过 55 点后效果反转。'],
   [chopSkill, '出台球下切力度达到 ' + pct(chopSkill.cutPower) + ' 即可削球。远台平挥从 ' + pct(chopSkill.farMin) + ' 到不足 ' + pct(chopSkill.farMax) + ' 也能削。削球' + chopBonus + '。'],
@@ -435,8 +435,8 @@ export function skillHud(game, set) {
   }
   const pvp = game.isPvp
   const status = game.skillCooldown ? '冷却 ' + game.skillCooldown + ' 回合'
-    : game.skillActive && pvp ? (game.rally ? '随机旋转已发动' : '随机旋转已就绪')
+    : game.skillActive && pvp ? (game.rally ? '触拍弹飞已发动' : '触拍弹飞已就绪')
     : game.skillActive ? (game.kind === 2 ? '本分已生效' : game.phase === 'ready' ? '切换勾手' : '未用勾手')
-    : ready ? (pvp ? '抛球前发动 · 随机加旋' : '抛球前发动 · 勾手发球') : '等待发球'
+    : ready ? (pvp ? '抛球前发动 · 触拍弹飞' : '抛球前发动 · 勾手发球') : '等待发球'
   set('skillStatus', status)
 }

@@ -2,6 +2,7 @@ import { athlete, jpenSkill, playableId, skillsOf } from './characters.js'
 import { showChoice } from './roster.js'
 import { skillColor, skillIcon } from './skill-icons.js'
 import { bladeNames, normalizeEquipment, rubberNames } from './equipment.js'
+import { lastRankedPick } from './rank-loadout.js'
 const $ = id=>document.getElementById(id)
 const lobby=$('lobby')
 const text=(id,value)=>{ $(id).textContent=value }
@@ -152,7 +153,7 @@ export function duelUI({send,login,logout,roster,equipmentEditor,selectedAthlete
       equipment={...normalizeEquipment(draft),savedBackhand:draft.savedBackhand??draft.backhand}
       showEquipment()
       $('lockEquipment').focus({preventScroll:true})
-    }, picked)
+    }, picked, pair.rated)
   }
   $('pickEquipment').onclick=editEquipment
   function updateButtons() {
@@ -192,13 +193,14 @@ export function duelUI({send,login,logout,roster,equipmentEditor,selectedAthlete
   function paired(data) {
     pair=data
     lockPending=null
-    if (!pair.again || !equipment) equipment=normalizeEquipment(selectedEquipment?.())
     me=data.me
+    const last=pair.rated && lastRankedPick('pvp',me.name)
+    if (!pair.again || !equipment) equipment=last?.equipment ?? normalizeEquipment(selectedEquipment?.())
     text('duelMe',me.name)
     text('duelRival',pair.rival.name)
     text('duelMeBadge','我方　/　'+points(me))
     text('duelRivalBadge','对手　/　'+points(pair.rival))
-    choose(pair.again && picked ? picked.id : selectedAthlete())
+    choose(pair.again && picked ? picked.id : last?.athleteId ?? selectedAthlete())
     locks([null,null])
     const title=mode(pair)+'　·　'+(pair.serve?'我方先发':'对手先发')
     screen('intro',title)

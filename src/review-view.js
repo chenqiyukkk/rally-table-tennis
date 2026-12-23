@@ -10,19 +10,19 @@ export function reviewHud(g, set) {
   const r = g.review
   const live = g.phase === 'toss' || (g.phase === 'play' && g.rally === 1)
   const button = $('challengeServe')
-  button.hidden = !g.canChallengeServe
+  button.toggleAttribute('hidden', !g.canChallengeServe)
   if (!button.hidden) {
     set('challengeAction', r ? '提出异议' : '质疑发球遮挡')
     set('reviewLeft', g.credits[0] + ' / 2')
   }
-  $('serveCards').hidden = !g.hookRules || !!g.timeout || !(live || g.phase === 'ready') || !button.hidden
+  $('serveCards').toggleAttribute('hidden', !g.hookRules || !!g.timeout || !(live || g.phase === 'ready') || !button.hidden)
   if (!$('serveCards').hidden) {
     set('serveCards', g.reviewQueued ? '已申请鹰眼 · 等待触球' :
       '剩余质疑　我方 ' + g.credits[0] + '　对方 ' + g.credits[1])
   }
-  $('serveCall').hidden = !r || r.stage === 'replay'
+  $('serveCall').toggleAttribute('hidden', !r || r.stage === 'replay')
   const replay = r?.stage === 'replay'
-  $('reviewPanel').hidden = !replay
+  $('reviewPanel').toggleAttribute('hidden', !replay)
   document.body.classList.toggle('reviewing', replay)
   if (!r) return
   if (!replay) {

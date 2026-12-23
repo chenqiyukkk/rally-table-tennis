@@ -5,8 +5,6 @@ import { Match } from '../server/match.js'
 import { Camp } from '../src/camp.js'
 import { Tutorial } from '../src/tutorial.js'
 import { dt } from '../src/physics.js'
-import { captainSkill } from '../src/characters.js'
-import { spinName } from '../src/motion.js'
 
 function captain() {
   const g = new Game()
@@ -225,86 +223,92 @@ test('only the penalized server can appeal from the inactive seat, including at 
   assert.deepEqual(m.state(1).credits, [2, 1])
 })
 
-test('only a valid first receive changes spin, on either seat for all serves and hidden hooks', t => {
-  let draw
-  t.mock.method(Math, 'random', () => {
-    const value = draw
-    draw = 0.5
-    return value
-  })
+function receiveServe(m, seat, hand = -1, motion = {}) {
+  const receiver = 1 - seat
+  Object.assign(m.current.human, { x: m.current.landing.x + (hand < 0 ? 0.156 : -0.404), z: 1.525 })
+  m.input(receiver, { op: 'press', v: hand, m: motion })
+  m.update(0.05)
+  assert.equal(m.current.launch.deflected, undefined)
+  for (let i = 0; i < 600 && m.current.rally === 1; i++) m.update(dt)
+  assert.equal(m.current.rally, 2)
+  assert.equal(m.active, seat)
+  assert.equal(m.games[receiver].hideServeSpin, false)
+  return m.state(receiver)
+}
+
+test('only a valid first receive redirects a captain serve or hidden hook once, on either seat', t => {
+  const random = t.mock.method(Math, 'random', () => 0.5)
+  const speed = b => Math.hypot(b.vx, b.vy, b.vz)
   for (const seat of [0, 1]) for (const kind of [0, 1, 2, 3]) {
-    const variants = kind === 2 ? [[false,true],[true,false],[true,true]] : [[false,true]]
+    function setup(hidden, armed) {
+      const m = new Match(['captain', 'captain'], seat)
+      if (armed) send(m, seat, 'skill')
+      for (let k = 0; k < kind; k++) send(m, seat, 'cycle', 1)
+      if (hidden) send(m, seat, 'conceal', true)
+      serve(m, seat)
+      return m
+    }
+    const control = setup(false, false)
+    const incoming = { ...control.current.ball }
+    const start = random.mock.callCount()
+    const normal = receiveServe(control, seat)
+    const ordinaryDraws = random.mock.callCount() - start
+    assert.equal(normal.launch.deflected, undefined)
+    const variants = kind === 2 ? [[false, true], [true, false], [true, true]] : [[false, true]]
     for (const [hidden, armed] of variants) {
-      let original
-      for (const [index, expected] of captainSkill.spins.entries()) {
-        draw = 0.5
-        const m = new Match(armed ? ['captain','captain'] : ['ma','ma'], seat)
-        if (armed) send(m, seat, 'skill')
-        for (let k = 0; k < kind; k++) send(m, seat, 'cycle', 1)
-        if (hidden) send(m, seat, 'conceal', true)
-        serve(m, seat)
-        const a = m.state(seat), b = m.state(1 - seat)
-        assert.equal(a.launch.kind, kind)
-        assert.equal(!!a.launch.randomSpin, armed)
-        assert.equal(m.current.hideServeSpin, true)
-        assert.equal(m.games[seat].hideServeSpin, false)
-        assert.equal(a.launch.receiveSpin, undefined)
-        assert.equal(a.spin, b.spin)
-        assert.equal(a.ball.top, b.ball.top)
-        assert.equal(a.ball.side, b.ball.side)
-        assert.equal(a.ball.vx, -b.ball.vx)
-        assert.equal(a.ball.vz, -b.ball.vz)
-        original ??= {...a.launch.stroke}
-        assert.deepEqual(a.launch.stroke, original)
-        Object.assign(m.current.human, { x: b.landing.x + 0.156, z: 1.525 })
-        send(m, 1 - seat, 'press', -1)
-        m.update(0.05)
-        assert.equal(m.current.launch.receiveSpin, undefined)
-        draw = (index + 0.5) / captainSkill.spins.length
-        for (let i = 0; i < 200 && m.current.rally === 1; i++) m.update(0.01)
-        assert.equal(m.current.rally, 2)
-        for (const side of [0, 1]) {
-          assert.equal(m.state(side).launch.receiveSpin, spinName(...expected))
-          assert.deepEqual(m.state(side).launch.stroke, original)
-        }
-      }
+      const m = setup(hidden, armed)
+      assert.equal(m.current.launch.kind, kind)
+      assert.equal(!!m.current.launch.captainServe, armed)
+      assert.equal(m.current.hideServeSpin, true)
+      assert.equal(m.games[seat].hideServeSpin, false)
+      assert.deepEqual(m.current.ball, incoming)
+      const before = random.mock.callCount()
+      const received = receiveServe(m, seat)
+      assert.equal(random.mock.callCount() - before, ordinaryDraws + 2, 'one yaw and pitch, even when stacked')
+      assert.deepEqual(received.launch.stroke, normal.launch.stroke)
+      assert.equal(received.launch.deflected, true)
+      assert.equal(received.ball.top, normal.ball.top)
+      assert.equal(received.ball.side, normal.ball.side)
+      assert.ok(Math.abs(speed(received.ball) - speed(normal.ball)) < 1e-8)
+      const server = m.state(seat)
+      assert.equal(server.launch.deflected, true)
+      assert.equal(server.ball.vx, -received.ball.vx)
+      assert.equal(server.ball.vy, received.ball.vy)
+      assert.equal(server.ball.vz, -received.ball.vz)
     }
   }
 })
 
-test('late spin can force net, long and lateral returns, brushing and counter-aim still work', t => {
+test('deflection can skid, pop high or land legally even after a failed challenge', t => {
   let draw = 0.5
-  t.mock.method(Math, 'random', () => {
-    const value = draw
+  t.mock.method(Math, 'random', () => draw)
+  for (const [value, aim, legal] of [[0.01, 1, false], [0.38, -1, true], [0.99, -1, false]]) {
     draw = 0.5
-    return value
-  })
-  function receive(name, up, aim = 0) {
-    const index = captainSkill.spins.findIndex(([top, side]) => spinName(top, side) === name)
-    assert.ok(index >= 0)
-    const m = new Match(['captain', 'ma'])
+    const m = new Match(['captain', 'ma'], 0, [null, { blade: 'jpen', forehand: { type: 'long' } }])
     send(m, 0, 'skill')
     serve(m, 0)
-    Object.assign(m.current.human, { x: m.current.landing.x + 0.156, z: 1.525 })
-    draw = (index + 0.5) / captainSkill.spins.length
-    m.input(1, { op: 'press', v: -1, m: { up, aim } })
-    for (let i = 0; i < 200 && m.current.rally === 1; i++) m.update(0.01)
-    assert.equal(m.current.rally, 2)
-    assert.equal(m.games[1].hideServeSpin, false)
-    assert.equal(m.active, 0)
-    for (let i = 0; i < 200 && m.current.phase === 'play' && m.current.remaining; i++) m.update(0.01)
-    return m.state(1)
+    send(m, 1, 'challenge')
+    const incoming = { ...m.current.ball }
+    for (let i = 0; i < 1200 && m.current.review; i++) m.update(dt)
+    assert.equal(m.current.review, null)
+    assert.equal(m.current.launch.deflected, undefined)
+    assert.equal(m.current.hideServeSpin, true)
+    assert.deepEqual(m.current.credits, [1, 2])
+    assert.equal(m.current.rally, 1)
+    assert.deepEqual(m.current.ball, incoming)
+    draw = value
+    const { ball } = receiveServe(m, 0, 1, { up: 1, aim })
+    if (!legal) assert.ok(ball.vx * aim < 0 && ball.vy * aim < 0)
+    for (let i = 0; i < 400 && m.current.phase === 'play' && m.current.remaining; i++) m.update(0.01)
+    if (legal) {
+      assert.equal(m.current.phase, 'play')
+      assert.equal(m.current.remaining, 0)
+      assert.deepEqual(m.score, [0, 0])
+    } else {
+      assert.match(m.current.cause, /^藏锋 · 触拍弹飞/)
+      assert.deepEqual(m.score, [1, 0])
+    }
   }
-  assert.match(receive('下旋', 0).cause, /下网/)
-  assert.match(receive('上旋', 0).cause, /出界/)
-  for (const view of [receive('下旋', 0.75), receive('上旋', -0.75)]) {
-    assert.equal(view.phase, 'play')
-    assert.equal(view.remaining, 0)
-    assert.deepEqual(view.score, [0, 0])
-  }
-  assert.ok(receive('左侧旋', 0).landing.x < -0.2)
-  assert.ok(receive('右侧旋', 0).landing.x > 0.2)
-  assert.ok(Math.abs(receive('左侧旋', 0, 0.5).landing.x) < 0.12)
 })
 
 test('a previously penalized hidden hook can now pass the umpire but still lose on review', t => {
@@ -329,7 +333,7 @@ test('PvP skills follow the server through ball handoff and cannot be retried or
   send(m, 0, 'cycle', 1)
   send(m, 0, 'skill')
   serve(m, 0)
-  assert.equal(m.current.launch.randomSpin, true)
+  assert.equal(m.current.launch.captainServe, true)
   assert.equal(m.current.launch.penaltyFactor, undefined)
   send(m, 1, 'challenge')
   assert.equal(m.current.phase, 'play')
@@ -341,7 +345,7 @@ test('PvP skills follow the server through ball handoff and cannot be retried or
   send(m, 0, 'conceal', true)
   send(m, 0, 'skill')
   serve(m, 0)
-  assert.equal(m.current.launch.randomSpin, undefined)
+  assert.equal(m.current.launch.captainServe, undefined)
   assert.equal(m.current.launch.penaltyFactor, undefined)
   send(m, 1, 'challenge')
   assert.equal(m.current.review.stage, 'replay')
@@ -356,7 +360,7 @@ test('PvP skills follow the server through ball handoff and cannot be retried or
   send(m, 0, 'challenge')
   assert.equal(m.current.review.stage, 'replay')
   assert.equal(m.state(1).skillActive, true)
-  assert.equal(m.current.launch.randomSpin, true)
+  assert.equal(m.current.launch.captainServe, true)
   advanceTo(m, 'point')
   assert.equal(m.state(1).skillCooldown, 2)
   assert.equal(m.state(0).skillCooldown, 0)

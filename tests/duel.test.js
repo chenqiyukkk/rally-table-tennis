@@ -186,3 +186,26 @@ test('delta playback matches full snapshots with no drift, stale scores or repea
   assert.ok(playing>5)
   assert.ok(delta<full*.7)
 })
+
+test('a slow file host sends active poses by elapsed time, with a quieter idle court', t => {
+  const {lobby, client} = fixture(t)
+  const a = client(), b = client()
+  a.send('register', 'slow1')
+  b.send('register', 'slow2')
+  a.send('create')
+  b.send('join', a.room.code)
+  a.send('lock', 'ma')
+  b.send('lock', 'fan')
+  a.send('emote', 'spin')
+  const packets = []
+  for (let frame = 1; frame <= 90; frame++) {
+    const last = a.last
+    lobby.tick(1 / 30, frame)
+    if (last !== a.last) packets.push(frame)
+  }
+  const active = packets.filter(frame => frame <= 46)
+  assert.ok(active.length >= 40 && active.length <= 46)
+  assert.ok(active.every((frame,i) => !i || frame - active[i-1] <= 2))
+  const idle = packets.filter(frame => frame > 60)
+  assert.ok(idle.length >= 7 && idle.length <= 9)
+})

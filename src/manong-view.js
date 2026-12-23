@@ -69,12 +69,12 @@ export function drawManong(g, camera, reduced, set) {
   if (!state && status.hidden) return
   const inversion = $('inversion')
   const shade = $('shockShade')
-  status.hidden = !state
+  status.toggleAttribute('hidden', !state)
   const swapping = state?.swapFrom && g.phase === 'point'
-  inversion.hidden = !swapping
+  inversion.toggleAttribute('hidden', !swapping)
   const live = g.phase === 'toss' || g.phase === 'play'
   const shaking = state?.shock && live && !g.review && !g.timeout && g.diveCut == null
-  shade.hidden = !shaking
+  shade.toggleAttribute('hidden', !shaking)
   if (!state) return
   const icons = $('hellIcons')
   if (!icons.childElementCount) {

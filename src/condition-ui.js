@@ -59,7 +59,7 @@ function createMeters(prefix) {
   })
   const summary = document.createElement('p')
   summary.className = 'resource-summary'
-  summary.hidden = true
+  summary.toggleAttribute('hidden', true)
   resources.append(summary)
   let lastGame, lastCondition, lastScore, lastContact, lastMood, breakSeat, resting
   return (g, c, swing, set, elapsed) => {
@@ -123,7 +123,7 @@ function createMeters(prefix) {
         summary.append(detail)
       }
     }
-    summary.hidden = reset || !c.lastPoint || g.warning || !['point', 'over'].includes(g.phase)
+    summary.toggleAttribute('hidden', reset || !c.lastPoint || g.warning || !['point', 'over'].includes(g.phase))
     lastGame = g
     lastCondition = c
     lastScore = score
@@ -155,18 +155,18 @@ function effortTip([c, rival]) {
 export function conditionHud(g, set, elapsed = 0) {
   const panel = $('timeoutPanel')
   const active = g.timeout
-  panel.hidden = !active || !!g.training
+  panel.toggleAttribute('hidden', !active || !!g.training)
   const cue = !g.training && g.phase === 'play' ? effortTip(g.conditions) : ''
-  $('effortCue').hidden = !cue
+  $('effortCue').toggleAttribute('hidden', !cue)
   if (cue) set('effortCue', cue)
-  $('timeoutButton').hidden = !!g.training || !!cue || g.phase === 'over'
-  $('moraleChange').hidden = !!g.training || g.warning || !['point', 'over'].includes(g.phase)
+  $('timeoutButton').toggleAttribute('hidden', !!g.training || !!cue || g.phase === 'over')
+  $('moraleChange').toggleAttribute('hidden', !!g.training || g.warning || !['point', 'over'].includes(g.phase))
   if (g.training) return
   const [a, b] = g.conditions
   mine(g, a, g.human.swing, set, elapsed)
   rival(g, b, g.ai.swing, set, elapsed)
   const ok = canTakeTimeout(g, 0)
-  $('timeoutButton').disabled = !ok
+  $('timeoutButton').toggleAttribute('disabled', !ok)
   set('timeoutStatus', a.timeoutUsed ? '本局已用' : active ? '暂停中' : ok ? '恢复状态' : '两分之间可用')
   if (!$('moraleChange').hidden) {
     const mineWon = g.winner === 1
@@ -181,7 +181,7 @@ export function conditionHud(g, set, elapsed = 0) {
   if (!active) return
   const opponent = g.isPvp ? '对手' : g.hell ? '码农' : '电脑'
   set('timeoutTitle', (active.seat === 0 ? '我方' : opponent) + '战术暂停')
-  $('timeoutReason').hidden = g.phase !== 'point' || !!g.warning
+  $('timeoutReason').toggleAttribute('hidden', g.phase !== 'point' || !!g.warning)
   if (!$('timeoutReason').hidden)
     set(
       'timeoutReason',

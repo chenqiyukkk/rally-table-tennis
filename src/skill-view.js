@@ -70,7 +70,7 @@ export function skillView(scene, reduceMotion) {
       burst.start(mine, skillColor(skill))
       if (skill === swapSkill) return // The live score exchange has its own title.
       const detail = skill === captainSkill
-        ? (pvp ? '接发瞬间变旋' : '勾手遮挡判罚率 −80%')
+        ? (pvp ? '触拍后随机弹飞' : '勾手遮挡判罚率 −80%')
         : skill.status
       announce(mine, profile, skill, detail)
     },

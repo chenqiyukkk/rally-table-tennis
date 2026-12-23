@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import * as T from 'three'
 import { practiceFrame, stanceWidth, strokePose } from '../src/capture.js'
-import { trainingBall, spinBall, contactEffect } from '../src/feedback.js'
+import { trainingBall, spinBall, contactEffect, ballTrail } from '../src/feedback.js'
 
 test('each track has its own stance, forehand, backhand and service aligned at contact', () => {
   assert.notEqual(stanceWidth(1), stanceWidth(-1))
@@ -105,4 +105,28 @@ test('contact feedback originates at the hit, scales with power and fades withou
   assert.equal(burst.visible, false)
   assert.equal(camera.position.length(), 0)
   assert.equal(camera.quaternion.w, 1)
+})
+
+test('the normal ball trail uses one tapered batch and clears its previous path on reset', () => {
+  const scene = new T.Scene()
+  const trail = ballTrail(scene)
+  const dots = scene.children[0]
+  assert.ok(dots.isInstancedMesh && !dots.visible)
+  for (let i = 0; i < 22; i++) trail.sample({ x: i, y: -i, z: i / 2 })
+  assert.equal(scene.children.length, 1)
+  assert.equal(dots.count, 13)
+  const matrix = new T.Matrix4()
+  const alpha = dots.geometry.attributes.color
+  assert.ok(alpha.isInstancedBufferAttribute)
+  for (let i = 0; i < dots.count; i++) {
+    dots.getMatrixAt(i, matrix)
+    const x = 21 - i
+    assert.deepEqual(new T.Vector3().setFromMatrixPosition(matrix).toArray(), [x, -x, x / 2])
+    assert.ok(Math.abs(matrix.elements[0] - (1 - i / 14)) < 1e-6)
+    assert.ok(Math.abs(alpha.getW(i) - .33 * (1 - i / 13)) < 1e-6)
+  }
+  trail.clear()
+  assert.equal(dots.visible, false)
+  trail.sample({ x: 0, y: 1, z: 2 })
+  assert.ok(dots.visible && dots.count === 1)
 })

@@ -240,7 +240,7 @@ export class Match {
       }
       if (g.phase === 'over') break
       other.time += dt
-      other.move(dt, g.phase)
+      other.move(dt, g.phase, g.rate)
       g.tick(dt)
       this.settle()
     }
@@ -285,6 +285,7 @@ export class Match {
       charging,
       kind,
       human,
+      dash: p.dash,
       step,
       special,
       cpuStyle: rival.kind,

@@ -37,6 +37,15 @@ try {
     if (pose.id === 'ma') assert.ok(pose.shoulderRadius < 0.06 && pose.kneeRadius < 0.05)
   }
   console.log('New player contacts and switching hands:', characters.length)
+  const cameras = await page.evaluate(() => window.verifyEmoteCamera())
+  assert.equal(cameras.length, 20)
+  for (const sample of cameras) {
+    assert.ok(sample.error < 0.0001 && sample.rotationError < 0.0001 && sample.cancelled, JSON.stringify(sample))
+    if (sample.action === 'spin')
+      assert.ok(Math.abs(sample.turn - (sample.id === 'ma' ? 1 : -1) * 2 * Math.PI) < 0.05, JSON.stringify(sample))
+    if (sample.action === 'bow') assert.ok(sample.depth < -0.9, JSON.stringify(sample))
+  }
+  console.log('First-person emotes, head alignment, complete mirrored turns and cancellation:', cameras.length)
   const mobility = await page.evaluate(() => window.verifyMobility())
   for (const sample of mobility) {
     assert.ok(sample.drop > 0.23 && sample.feet < 0.001 && sample.contact < 0.0001, JSON.stringify(sample))

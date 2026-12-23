@@ -5,6 +5,7 @@ import { setupStandings } from './standings.js'
 import { Playback } from './playback.js'
 import { browserId } from './presence.js'
 import { fileProfiles, openFileDuel } from './file-duel.js'
+import { rememberRankedPick } from './rank-loadout.js'
 
 const $ = id=>document.getElementById(id)
 const lobby = $('lobby')
@@ -185,7 +186,10 @@ export function multiplayer({ event, freeze, switchGame, look, rankStatus, roste
         measurePing()
       }
       if(data.state||data.patch)apply(data)
-      if(data.start && data.state) hud()
+      if(data.start && data.state) {
+        if(match.rated)rememberRankedPick('pvp',ui.profile.name,data.state)
+        hud()
+      }
     }
   }
   $('likeRival').onclick=()=>{

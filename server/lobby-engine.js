@@ -255,7 +255,12 @@ export function createLobbyEngine(store, send, sendState, {randomInt, randomUUID
       if (ended) finish(room)
       const idle = !gesturing && (game.timeout || (game.current.phase==='ready' && !game.games.some(p=>
         p.charging!==null || p.human.vx || p.human.vz)))
-      if (!ended && !room.dirty && !game.events.length && frame%(idle?10:3)) continue
+      // A file-hosted court can be driven by the foreground tab at 30 Hz
+      // or less. Counting ticks there would outrun the 90 ms client buffer.
+      const interval = idle ? 0.12 : 0.036
+      room.syncAge = (room.syncAge ?? 0) + seconds
+      if (!ended && !room.dirty && !game.events.length && seconds && room.syncAge + 1e-8 < interval) continue
+      room.syncAge = room.syncAge < 2 * interval ? Math.max(0, room.syncAge - interval) : 0
       room.players.forEach((ws,i)=>sendState(ws,game,i,false))
       game.events.length=0
       room.dirty=false

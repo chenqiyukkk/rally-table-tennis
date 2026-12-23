@@ -35,7 +35,7 @@ try {
   await page.route('**/*', async route => {
     const path = new URL(route.request().url()).pathname.slice(1)
     if (!path) return route.fulfill({ contentType: 'text/html; charset=utf-8', body: html })
-    if (['style.css', 'src/emote-ui.js', 'src/emotes.js'].includes(path)) return route.fulfill({ path })
+    if (['style.css', 'assets/emote-poses.webp', 'src/emote-ui.js', 'src/emotes.js'].includes(path)) return route.fulfill({ path })
     return route.fulfill({ status: 404 })
   })
   const shot = name => process.env.PREVIEW && page.screenshot({ path: '.deploy/emote-ui-' + name + '.png' })
@@ -48,6 +48,19 @@ try {
   await page.goto('http://127.0.0.1/')
   await page.click('#roomEmotes')
   assert.equal(await page.locator('[data-emote]').count(), 10)
+  const previews = page.locator('#emoteLibrary [data-preview] .emote-sample')
+  const rows = await previews.evaluateAll(nodes => nodes.map(node => {
+    const style = getComputedStyle(node)
+    return { sheet: style.backgroundImage, row: style.backgroundPositionY, width: node.clientWidth }
+  }))
+  assert.equal(new Set(rows.map(r => r.row)).size, 10)
+  assert.ok(rows.every(r => r.sheet.includes('emote-poses.webp') && r.width >= 36))
+  await page.evaluate(async () => {
+    const sheet = new Image()
+    sheet.src = 'assets/emote-poses.webp'
+    await sheet.decode()
+    if (sheet.width / 20 !== sheet.height / 10) throw Error('Unexpected emote frame size')
+  })
   assert.deepEqual(await slots(), ['beckon', 'groove', 'crown', 'spin'])
   for (const [width, height] of [[1120, 720], [1440, 900], [690, 540], [560, 360], [360, 640], [320, 560]]) {
     await page.setViewportSize({ width, height })

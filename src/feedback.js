@@ -3,7 +3,8 @@ import { clamp } from './physics.js'
 
 // A hard seam between two hemispheres. Both the ball and its occluded
 // silhouette share the same mesh colours and rotation.
-export function trainingBall(radius = 0.025) {
+const visualRadius = 0.025
+export function trainingBall(radius = visualRadius) {
   const geometry = new T.SphereGeometry(radius, 40, 24).toNonIndexed()
   const pos = geometry.getAttribute('position')
   const colors = new Float32Array(pos.count * 3)
@@ -24,6 +25,47 @@ export function trainingBall(radius = 0.025) {
 
 export function resetBall(ball) {
   ball.rotation.set(-Math.PI / 2, 0.75, 0)
+}
+
+// The seam belongs to the live ball only. Draw all fading dots in one
+// call, with a per-instance alpha and a shared small sphere.
+export function ballTrail(scene, radius = visualRadius) {
+  const size = 13
+  const shape = new T.SphereGeometry(radius, 10, 6)
+  const tint = new T.InstancedBufferAttribute(new Float32Array(size * 4), 4)
+  shape.setAttribute('color', tint)
+  const dots = new T.InstancedMesh(shape, new T.MeshBasicMaterial({
+    color: 0xfff9d0, transparent: true, depthWrite: false, vertexColors: true,
+  }), size)
+  dots.frustumCulled = false
+  dots.instanceMatrix.setUsage(T.DynamicDrawUsage)
+  dots.count = 0
+  dots.visible = false
+  scene.add(dots)
+  const transforms = dots.instanceMatrix.array
+  for (let i = 0; i < size; i++) {
+    tint.setXYZW(i, 1, 1, 1, (1 - i / size) * 0.33)
+    transforms[16*i] = transforms[16*i + 5] = transforms[16*i + 10] = 1 - i / (size + 1)
+  }
+  return {
+    clear() {
+      dots.count = 0
+      dots.visible = false
+    },
+    sample({ x, y, z }) {
+      dots.count = Math.min(size, dots.count + 1)
+      for (let i = (dots.count - 1) * 16 + 12; i > 12; i -= 16) {
+        transforms[i] = transforms[i - 16]
+        transforms[i + 1] = transforms[i - 15]
+        transforms[i + 2] = transforms[i - 14]
+      }
+      transforms[12] = x
+      transforms[13] = y
+      transforms[14] = z
+      dots.instanceMatrix.needsUpdate = true
+      dots.visible = true
+    },
+  }
 }
 
 const omega = new T.Vector3(),

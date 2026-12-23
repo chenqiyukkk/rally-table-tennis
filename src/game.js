@@ -28,11 +28,24 @@ const pvpPace = 0.55
 const closestStance = 1.47
 const sideStance = W + 0.38
 const crouchTiming = { lower: 0.075, rise: 0.215 }
+const dashHold = 0.12 // Wall seconds on the second press, regardless of rally speed.
 const lowBall = 0.485
 const directions = { KeyA: [-1, 0], KeyD: [1, 0], KeyW: [0, -1], KeyS: [0, 1] }
 export const isMoveKey = (code) =>
   typeof code === 'string' && (Object.hasOwn(directions, code) || code === 'ShiftLeft' || code === 'ShiftRight')
 const rand = () => 2 * Math.random() - 1
+
+// Both PvP seats receive facing -Z. Redirect the actual outgoing velocity
+// after racket and rubber effects, keeping the shot's speed and spin.
+function deflectReturn(ball) {
+  const yaw = rand() * Math.PI / 4 // 45° to either side
+  const pitch = (15 + rand() * 30) * Math.PI / 180 // from a downward skid to a high pop
+  const speed = Math.hypot(ball.vx, ball.vy, ball.vz)
+  const horizontal = speed * Math.cos(pitch)
+  ball.vx = horizontal * Math.sin(yaw)
+  ball.vy = speed * Math.sin(pitch)
+  ball.vz = -horizontal * Math.cos(yaw)
+}
 
 export function technique(depth, over, hand, power, high, spin, up = 0, skill, equipment, profile) {
   const chop = skill === chopSkill
@@ -200,7 +213,7 @@ export class Game {
   }
   get hideServeSpin() {
     return this.server === -1 && (this.phase === 'toss' || (this.phase === 'play' && this.rally === 1)) &&
-      (this.launch?.randomSpin === true || (this.hookRules && this.launch?.kind === 2))
+      (this.launch?.captainServe === true || (this.hookRules && this.launch?.kind === 2))
   }
   get skill() {
     const skill = athlete(this.athleteId).skill
@@ -329,10 +342,6 @@ export class Game {
   get crouching() {
     return this.keys.has('ShiftLeft') || this.keys.has('ShiftRight')
   }
-  get activeDash() {
-    const move = this.dash
-    return move && (this.time - move.begin < (move.x ? 0.157 : 0.173) || this.keys.has(move.code)) ? move : null
-  }
   divingDrive(hand, power, stroke) {
     // A charged forehand already produces topspin without a timed swipe.
     // Let the normal stroke classifier keep cuts and smashes separate.
@@ -340,7 +349,7 @@ export class Game {
         jumpAge(this.human, this.time) < jumpTiming.land) return false
     // Use the live movement command, including the first frame of a dash.
     // The other combos' travel requirement and post-step grace do not apply.
-    return !this.crouching && !this.human.crouch && this.activeDash?.x === -this.direction
+    return !this.crouching && !this.human.crouch && this.dash?.x === -this.direction
   }
   keyDown(code, ms) {
     if (this.review || this.diveCut != null || this.timeout || this.keys.has(code)) return
@@ -356,18 +365,13 @@ export class Game {
     }
     if (!directions[code]) return
     const prior = this.lastTap
-    if (this.dash?.code !== code) {
-      this.dash = null
-      this.chain = null
-    }
-    if (prior?.code === code && ms >= prior.ms && ms - prior.ms <= 300) {
-      const [x, z] = directions[code]
-      this.dash = { code, x, z, begin: this.time, startX: this.human.x, startZ: this.human.z }
-      this.lastTap = null
-    } else this.lastTap = { code, ms }
+    this.dash = this.chain = null
+    const repeat = prior?.code === code && ms >= prior.ms && ms - prior.ms <= 300
+    this.lastTap = { code, ms, repeat, held: 0 }
   }
   keyUp(code) {
     this.keys.delete(code)
+    if (this.dash?.code === code) this.dash = null
   }
   get forgiving() {
     return this.easyServe
@@ -526,9 +530,8 @@ export class Game {
       this.launch.hidden = this.hookRules && (ai ? Math.random() < 0.32 : this.hideServe)
       this.launch.headGap = 0.13 + Math.random() * 0.20
     }
-    const pvp = this.online && !this.ranked
-    if (!ai && this.skillActive && this.skill === captainSkill && (pvp || kind === 2)) {
-      if (pvp) this.launch.randomSpin = true
+    if (!ai && this.skillActive && this.skill === captainSkill && (this.isPvp || kind === 2)) {
+      if (this.isPvp) this.launch.captainServe = true
       else this.launch.penaltyFactor = this.skill.penaltyFactor
       this.skillUsed = true
     }
@@ -666,19 +669,27 @@ export class Game {
     }
     this.event('bat', Math.hypot(b.vx, b.vz))
   }
-  move(t, phase = this.phase) {
-    const p = this.human,
-      key = (k) => Number(this.keys.has(k))
+  move(t, phase = this.phase, matchRate) {
+    const p = this.human
     const live = !this.training && (phase === 'play' || phase === 'toss')
     const playerForm = form(!this.training && this.conditions[0])
-    let x = key('KeyD') - key('KeyA'),
-      z = key('KeyS') - key('KeyW')
-    const move = this.activeDash
+    // Every tap moves immediately at walking speed. A short release can
+    // arm the next press, but never commits the player to a full stride.
+    const tap = this.lastTap
+    if (tap && this.keys.has(tap.code)) {
+      tap.held += t / (matchRate ?? this.rate)
+      if (tap.held >= dashHold) {
+        this.lastTap = null
+        if (tap.repeat) {
+          const [x, z] = directions[tap.code]
+          this.dash = { code: tap.code, x, z, begin: this.time, startX: p.x, startZ: p.z }
+        }
+      }
+    }
+    const move = this.dash
     const quick = !!move
-    if (quick) {
-      x = move.x
-      z = move.z
-    } else this.dash = null
+    const x = quick ? move.x : this.keys.has('KeyD') - this.keys.has('KeyA')
+    const z = quick ? move.z : this.keys.has('KeyS') - this.keys.has('KeyW')
     p.cross = !!(quick && x)
     p.crossPhase = p.cross ? (this.time - move.begin) / 0.177 : 0
     this.step = !(x || z)
@@ -721,6 +732,12 @@ export class Game {
     const response = 1 - Math.exp(-t * (jumpLift(age) ? 5 : 17) * playerForm.response)
     p.vx = mix(p.vx, dx * speed, response)
     p.vz = mix(p.vz, dz * speed, response)
+    // The last fraction of a millimetre per second otherwise prevents
+    // idle snapshots indefinitely. Preserve braking and direction changes.
+    if (!x && !z) {
+      if (Math.abs(p.vx) < 0.001) p.vx = 0
+      if (Math.abs(p.vz) < 0.001) p.vz = 0
+    }
     const offset = styles[this.kind].offset * this.direction
     const xNext = p.x + p.vx * t,
       zNext = p.z + p.vz * t
@@ -836,18 +853,6 @@ export class Game {
       if (hand === 1 && b.y < smashHeight && b.vy > 0 && this.samples.some(k =>
         k.t > this.elapsed && k.t - this.elapsed + age <= jumpTiming.lastHit &&
         k.y >= smashHeight && (p.z - k.z) * s > 0.1)) return
-    }
-    // Only a confirmed first contact draws the new spin. Both effects share
-    // one draw, even when a captain hides the serve. The toss, two bounces
-    // and review footage retain the original service motion and trajectory.
-    const lateSpin = this.isPvp && !ai && this.server === -1 && this.rally === 1 &&
-      (this.launch?.randomSpin || this.launch?.hidden)
-    if (lateSpin) {
-      const { spins } = captainSkill
-      const [top, side] = spins[Math.floor(Math.random() * spins.length)]
-      b.top = top
-      b.side = side
-      this.launch.receiveSpin = spinName(top, side)
     }
     const motion = ai ? this.plan.motion ?? neutral : this.motion
     const charge = ai
@@ -1006,12 +1011,12 @@ export class Game {
     this.ball = drive(b, x, -s * depth, time, outgoing.top, outgoing.side, label === '摆短' ? 0.027 : 0.035)
     const error = jam ? 0 : (1 - quality) * (power + 0.24) * stats.spread
     this.ball.vy += rand() * 0.52 * error - 0.13 * error
-    const effect = receiveEffect(b, power, motion, hit.fit, s, lateSpin)
+    const effect = receiveEffect(b, power, motion, hit.fit, s)
     // A clean read lets the receiver compensate for spin at contact.
     // Concealed serves always enter the guessing branch at every level.
     const cleanReceive = ai && this.rally === 1 && !this.plan.misread
     const read = cleanReceive ? [1, 0.55, 0.08, 0.04][this.level] : ai && this.hell && this.rally > 1 ? 0.22 : 1
-    const residual = kick * (lateSpin ? 1 : jam ? 0 : lob || air ? 0.18 : read)
+    const residual = kick * (jam ? 0 : lob || air ? 0.18 : read)
     this.ball.vx += rand() * 0.43 * error + effect.dx * residual
     this.ball.vy += effect.dy * residual
     if (!jam && ai && this.rally === 1 && this.plan.misread && Math.random() < clamp((Math.abs(b.top) + Math.abs(b.side)) / 145, 0.18, 0.88)) {
@@ -1019,6 +1024,14 @@ export class Game {
       this.ball.vx += b.side * s * 0.013
     } else if (ai && !jam && !air && !lob && Math.random() < (cleanReceive ? [0.15, 0.055, 0.005, 0.002] : [0.15, 0.11, 0.06, 0.012])[this.level] + Math.max(0, 0.45 - quality) * 0.25)
       this.ball.vy -= 0.99
+    // Redirect once, even on a concealed captain serve. Do this before
+    // strike predicts the landing and hands the same flight to both seats.
+    const deflected = this.isPvp && !ai && this.server === -1 && this.rally === 1 &&
+      (this.launch?.captainServe || this.launch?.hidden)
+    if (deflected) {
+      deflectReturn(this.ball)
+      this.launch.deflected = true
+    }
     this.strike(p, s, hand, combo || label, false, power, quality)
     if (save) this.note = '低位救球 · 放高球'
     if (lateralLoop) this.note = lateralLoop
@@ -1035,15 +1048,14 @@ export class Game {
         this.step = combo || air
       }
     }
-    if (effect.dy * residual < -0.22) this.spinFault = '下旋未托起'
-    if (effect.dy * residual > 0.16) this.spinFault = '上旋未压住'
+    if (!deflected && effect.dy * residual < -0.22) this.spinFault = '下旋未托起'
+    if (!deflected && effect.dy * residual > 0.16) this.spinFault = '上旋未压住'
     if (jam) this.note = ai ? '对方强拧长球冒高' : '长球强拧冒高 · S 退台防扣杀'
-    if (!ai)
-      this.feedback =
-        (quality > 0.74 ? '甜区击球' : quality > 0.44 ? '成功触球' : '勉强回球') +
-        ' · ' +
-        Math.round(3.6 * Math.hypot(this.ball.vx, this.ball.vz, this.ball.vy)) +
-        ' km/h'
+    if (!ai) {
+      const reading = Math.round(3.6 * Math.hypot(this.ball.vx, this.ball.vz, this.ball.vy)) + ' km/h'
+      const contactLabel = quality > 0.74 ? '甜区击球' : quality > 0.44 ? '成功触球' : '勉强回球'
+      this.feedback = deflected ? reading : contactLabel + ' · ' + reading
+    }
   }
   point(winner, cause) {
     this.reviewQueued = false
@@ -1059,9 +1071,9 @@ export class Game {
     this.pendingServe = null
     this.human.cross = false
     this.winner = winner
-    const failedReceive = this.isPvp && this.rally === 2 && this.remaining > 0 && this.launch?.receiveSpin
+    const failedReceive = this.isPvp && this.rally === 2 && this.remaining > 0 && this.launch?.deflected
     this.cause = failedReceive
-      ? (this.launch.randomSpin ? '藏锋' : '遮挡发球') + ' · ' + this.launch.receiveSpin + ' · ' + cause
+      ? (this.launch.captainServe ? '藏锋' : '遮挡发球') + ' · 触拍弹飞 · ' + cause
       : cause
     this.phase = Math.max(a, b) >= 11 && Math.abs(a - b) >= 2 ? 'over' : 'point'
     if (!this.online && !this.training) {

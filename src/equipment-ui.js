@@ -220,7 +220,7 @@ export function setupEquipment({ getEquipment, getProfile, onSave }) {
       updateHome(normalizeEquipment(draft))
     }
   }
-  function open(current, onConfirm = null, player = getProfile()) {
+  function open(current, onConfirm = null, player = getProfile(), ranked = false) {
     if (dialog.open) return
     pick = onConfirm
     profile = player
@@ -237,6 +237,7 @@ export function setupEquipment({ getEquipment, getProfile, onSave }) {
     draft.blade = current.blade === 'jpen' ? 'jpen' : 'shake'
     $('equipmentHeading').textContent = pick ? '选择出场装备' : '球拍装备'
     $('kitScope').hidden = !pick
+    $('kitScope').textContent = ranked ? '开局后记住' : '仅本局生效'
     confirm.querySelector('span').textContent = pick ? '确认本局装备' : '保存装备'
     dialog.showModal()
     dialog.scrollTop = 0

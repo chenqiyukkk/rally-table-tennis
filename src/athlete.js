@@ -60,11 +60,10 @@ function joint(a, b, l1, l2, pole) {
     .addScaledVector(line, along)
     .addScaledVector(pole, Math.sqrt(Math.max(0, l1 * l1 - along * along)))
 }
-function gestureWrist(offset, shoulder, body, first) {
+function gestureWrist(offset, shoulder, body, fixedView) {
   const arm = v(...offset).applyQuaternion(body.quaternion)
-  if (first) {
-    // An eye-level camera cannot follow a full-body turn. Bring both hands
-    // into view without moving the camera or clipping through the near plane.
+  if (fixedView) {
+    // The shout keeps the match camera steady. Lift its hands into frame.
     arm.x *= 0.5
     arm.y = 0.58 * arm.y - 0.04
     arm.z = Math.min(-0.44, arm.z)
@@ -123,6 +122,7 @@ export function makeAthlete(scene, cpu) {
     previousView
   const standard = root.children.filter((o) => o !== bat && o !== limbs[1].hand)
   const accentGesture = emoteAccent(root)
+  const eyes = { head, weight: 0 }
   let rig
   attachAthlete(root)
     .then((update) => {
@@ -183,7 +183,8 @@ export function makeAthlete(scene, cpu) {
       soft = label === '摆短' || label.includes('挡球') || label === '反手推挡'
     const lunge = label === '扑正手'
     const shout = id === 'dazuo' ? shoutPose(shoutAge) : null
-    const gesture = shout ?? emotePose(p.emote)
+    const gesture = shout ?? (p.emote ? emotePose(p.emote) : null)
+    const following = first && !!gesture && !shout
     const diving = !gesture && label === '倒地爆冲' && age < diveTiming.ready
     // Both views play the same contact-to-recovery pose. Keep local aim,
     // the next windup and any early celebration out of the whole sequence.
@@ -204,7 +205,7 @@ export function makeAthlete(scene, cpu) {
       mouth.visible = !first && (gesture?.mouth ?? 0) > 0.03
       if (mouth.visible) mouth.scale.set(1.18 - 0.18 * gesture.mouth, gesture.mouth, 1)
     }
-    if (gesture?.spin && !first) {
+    if (gesture?.spin) {
       const pivot = spinFoot.clone().applyAxisAngle(up, gesture.spin)
       root.position.addScaledVector(pivot.sub(spinFoot), -side)
       root.rotation.y += gesture.spin
@@ -742,7 +743,7 @@ export function makeAthlete(scene, cpu) {
       const a = v(s * 0.195, 0.438, 0)
         .applyEuler(body.rotation)
         .add(body.position)
-      if (first) {
+      if (first && !following) {
         // For the eye camera the shoulder must sit under and slightly
         // behind the eye. Otherwise the near plane cuts both arms in half
         // as the head turns along the end line. The wrist stays in court space.
@@ -1046,7 +1047,7 @@ export function makeAthlete(scene, cpu) {
         if (gesture) {
           const orientation = new T.Quaternion().setFromEuler(new T.Euler(...gesture.blade, 'YXZ'))
           bat.quaternion.slerp(orientation.premultiply(body.quaternion), gesture.weight)
-          const wrist = gestureWrist(gesture.grip, a, body, first)
+          const wrist = gestureWrist(gesture.grip, a, body, first && !following)
           h.lerp(wrist.sub(wristOffset.clone().applyQuaternion(bat.quaternion)), gesture.weight)
         }
         bat.position.copy(h)
@@ -1074,7 +1075,7 @@ export function makeAthlete(scene, cpu) {
           l.hand.rotation.y -= 0.5 * cheer.weight
         }
         if (gesture) {
-          h.lerp(gestureWrist(gesture.free, a, body, first), gesture.weight)
+          h.lerp(gestureWrist(gesture.free, a, body, first && !following), gesture.weight)
           l.pole.lerp(v(...gesture.freePole), gesture.weight).normalize()
           const orientation = new T.Quaternion().setFromEuler(new T.Euler(...gesture.palm, 'YXZ'))
           l.hand.quaternion.slerp(orientation.premultiply(body.quaternion), gesture.weight)
@@ -1106,7 +1107,7 @@ export function makeAthlete(scene, cpu) {
       const e = joint(a, h, 0.303 * armScale, 0.274 * armScale, measuredPole)
       const showGesture = gesture && gesture.weight > 0.12
       if (first) l.showArm(s > 0 || !!beat || !!showGesture)
-      if (!rig || first) l.drawArm(a, e, h)
+      if (!rig || (first && !following)) l.drawArm(a, e, h)
       l.hand.position.copy(h)
       if (s < 0) {
         const [open, relaxed, fist] = l.hand.children
@@ -1117,8 +1118,10 @@ export function makeAthlete(scene, cpu) {
       }
       if (first && s < 0) l.hand.visible = !!beat || !!showGesture
     }
-    rig?.(body, head, limbs, hipYaw, elbowPole, first, lumbarYaw, armScale, legScale)
-    if (!first) {
+    // Use the same solved collar and head as the other player's view. The
+    // face stays hidden from its owner, including on a full pivot.
+    rig?.(body, head, limbs, hipYaw, elbowPole, first && !following, lumbarYaw, armScale, legScale)
+    if (!first || following) {
       const left = limbs[0].shoulder.position,
         right = limbs[1].shoulder.position
       // Solve the obscuring position through the entire crouched torso,
@@ -1172,12 +1175,12 @@ export function makeAthlete(scene, cpu) {
         pelvis.position.y -= 0.005
         rig(body, head, limbs, hipYaw, elbowPole, first, lumbarYaw, armScale, legScale)
       }
-      dress(body, hipYaw, left, right, track, strong)
+      if (!first) dress(body, hipYaw, left, right, track, strong)
       // Anchor the neck at the actual collar, including shoulder protraction.
       chest.lerpVectors(left, right, 0.5)
       if (pose) neckOffset.x += (pose.headOffset ?? 0) * (pose.weight ?? 0) * 0.3
       const headCentre = neckOffset.add(chest)
-      accentGesture(gesture, headCentre)
+      accentGesture(first ? null : gesture, headCentre)
       neck(chest, headCentre)
       if (strong) neck.mesh.scale.set(0.049, neck.mesh.scale.y, 0.049)
       head.position.copy(headCentre).sub(body.position).applyQuaternion(body.quaternion.clone().invert())
@@ -1186,6 +1189,10 @@ export function makeAthlete(scene, cpu) {
       root.scale.x = -1
       root.position.x *= -1
       root.rotation.y *= -1
+    }
+    if (following) {
+      eyes.weight = gesture.weight
+      return eyes
     }
   }
 }

@@ -1,8 +1,22 @@
-import { DoubleSide, MathUtils, Mesh, MeshBasicMaterial, RingGeometry, Shape, ShapeGeometry } from 'three'
+import { DoubleSide, MathUtils, Mesh, MeshBasicMaterial, Quaternion, RingGeometry, Shape, ShapeGeometry, Vector3 } from 'three'
 import { emotes } from './emotes.js'
 
 const smooth = MathUtils.smoothstep
 const tau = 2 * Math.PI
+
+const eye = new Vector3(), gaze = new Quaternion(), scale = new Vector3()
+// Use the reflected rig's world transform so a left-handed player's turn
+// follows the planted shoe in the opposite direction. Only blend at the
+// edges of the clip, never interpolate across the 360° turn itself.
+export function emoteCamera(camera, { head, weight }) {
+  if (!weight) return
+  head.updateWorldMatrix(true, false)
+  head.matrixWorld.decompose(eye, gaze, scale)
+  eye.set(0, 0.012, -0.066).applyMatrix4(head.matrixWorld)
+  camera.position.lerp(eye, weight)
+  camera.quaternion.slerp(gaze, weight)
+  camera.fov = MathUtils.lerp(camera.fov, Math.max(82, camera.fov), weight)
+}
 
 // Wrist targets are offsets from each shoulder, in the torso's frame (-Z
 // forward). The same targets go through the arm solver for either playing hand.

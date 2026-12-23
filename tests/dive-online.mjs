@@ -87,15 +87,17 @@ try {
     const id = g.athleteId
     assert.equal(id, seat ? 'dazuo' : 'ma')
     // Put the ball in reach and let the real match compute and relay the drive.
+    const key = seat ? 'KeyD' : 'KeyA'
+    match.input(seat, { op: 'down', v: key })
+    match.input(seat, { op: 'up', v: key })
+    match.input(seat, { op: 'down', v: key })
+    match.update(0.08)
+    match.update(0.06)
     g.human.x = 0
     const ball = { ...blank(g.direction * 0.39, 1.14, g.human.z - 0.36), vz: 4 }
     Object.assign(g, { phase: 'play', receiver: 1, remaining: 0, elapsed: 0, rally: 2, ball, samples: [ball] })
     match.input(seat, { op: 'press', v: 1 })
     g.held.start -= 0.35
-    const key = seat ? 'KeyD' : 'KeyA'
-    match.input(seat, { op: 'down', v: key })
-    match.input(seat, { op: 'up', v: key })
-    match.input(seat, { op: 'down', v: key })
     match.input(seat, { op: 'release', v: 1, m: seat ? { up: 0.51, speed: 0.52 } : { up: 0, speed: 0 } })
     assert.equal(match.current.last, '倒地爆冲')
     lobby.tick(0, 3)

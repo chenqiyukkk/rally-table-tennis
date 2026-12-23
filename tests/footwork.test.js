@@ -3,6 +3,10 @@ import assert from 'node:assert/strict'
 import { contact, Game } from '../src/game.js'
 import { brushThreshold, divePoseTime, diveTiming } from '../src/motion.js'
 import { blank, dt } from '../src/physics.js'
+import { Match } from '../server/match.js'
+import { RankedGame } from '../server/ranked.js'
+import { encodeSnapshot } from '../server/snapshots.js'
+import { Playback } from '../src/playback.js'
 
 function tap(g, key, time) {
   g.keyDown(key, time)
@@ -18,33 +22,142 @@ function receiving() {
   return g
 }
 
-test('two short taps complete one step; late, mixed and repeated keydowns do not trigger it', () => {
+test('repeated short taps travel at exactly the same pace as isolated steps in all four directions', () => {
+  for (const level of [0, 1, 2, 3]) for (const key of ['KeyA', 'KeyD', 'KeyW', 'KeyS']) {
+    const g = receiving(), walk = receiving()
+    g.level = walk.level = level
+    for (let i = 0; i < 6; i++) {
+      g.keyDown(key, i * 160)
+      walk.keyDown(key, i * 400)
+      for (const player of [g, walk]) {
+        advance(player, Math.floor(0.09 * player.rate / dt))
+        assert.equal(player.dash, null)
+        player.keyUp(key)
+        advance(player, Math.floor(0.07 * player.rate / dt))
+      }
+      assert.deepEqual(g.human, walk.human)
+      assert.equal(g.chain, null)
+    }
+    assert.ok(Math.hypot(g.human.x, g.human.z - 2.04) > 0.3)
+  }
+})
+
+test('a tap then hold accelerates after 120 ms and stops on release or change of direction', () => {
   for (const key of ['KeyA', 'KeyD', 'KeyW', 'KeyS']) {
     const g = receiving()
     tap(g, key, 0)
-    tap(g, key, 270)
-    advance(g, 22)
-    assert.ok(g.dash)
-    advance(g, 75)
-    const d = Math.hypot(g.human.x, g.human.z - 2.04)
-    assert.ok(d > 0.43 && d < 0.67)
+    g.keyDown(key, 270)
+    advance(g, 18)
     assert.equal(g.dash, null)
+    advance(g, 1)
+    assert.ok(g.dash)
+    advance(g, 38)
+    g.keyUp(key)
+    assert.equal(g.dash, null)
+    advance(g, 32)
+    const d = Math.hypot(g.human.x, g.human.z - 2.04)
+    assert.ok(d > 0.54 && d < 0.8)
   }
   const g = receiving()
   tap(g, 'KeyD', 0)
-  tap(g, 'KeyD', 320)
+  g.keyDown('KeyD', 320)
+  advance(g, 25)
   assert.equal(g.dash, null)
+  g.keyUp('KeyD')
   g.keyDown('KeyA', 400)
   g.keyDown('KeyA', 490)
+  advance(g, 25)
   assert.equal(g.dash, null)
   g.keyUp('KeyA')
-  tap(g, 'KeyA', 510)
+  g.keyDown('KeyA', 580)
+  advance(g, 25)
+  assert.equal(g.dash, null, 'two long presses do not count as a tap then hold')
+  g.keyUp('KeyA')
+  tap(g, 'KeyA', 850)
+  g.keyDown('KeyA', 980)
+  advance(g, 25)
   assert.ok(g.dash)
-  g.keyDown('KeyD', 570)
+  g.keyDown('KeyD', 1150)
   assert.equal(g.dash, null)
   g.stopInput()
   assert.equal(g.keys.size, 0)
   assert.equal(g.chain, null)
+})
+
+test('both PvP seats use wall time for tap-and-hold, including the receiver during an opposing toss', () => {
+  for (const tossing of [false, true]) {
+    const match = new Match()
+    if (tossing) match.current.start(0.7)
+    const seats = tossing ? [1] : [0, 1]
+    const input = op => seats.forEach(i => match.input(i, { op, v: 'KeyD' }))
+    for (let i = 0; i < 4; i++) {
+      input('down')
+      match.update(0.08)
+      for (const seat of seats) assert.equal(match.state(seat).human.cross, false)
+      input('up')
+      match.update(0.03)
+    }
+    input('down')
+    match.update(0.1)
+    for (const seat of seats) assert.equal(match.state(seat).human.cross, false)
+    match.update(0.04)
+    for (const seat of seats) {
+      assert.equal(match.state(seat).human.cross, true)
+      assert.equal(match.state(1 - seat).ai.cross, true)
+    }
+    input('up')
+    match.update(0.02)
+    for (const seat of seats) assert.equal(match.state(seat).human.cross, false)
+  }
+})
+
+test('releasing movement brakes normally, then settles both seats to stable idle deltas', () => {
+  const match = new Match()
+  const keys = ['KeyD', 'KeyS']
+  for (const v of keys) match.input(1, { op: 'down', v })
+  match.update(0.1)
+  const p = match.games[1].human
+  const speed = Math.hypot(p.vx, p.vz)
+  for (const v of keys) match.input(1, { op: 'up', v })
+  match.update(0.04)
+  assert.ok(Math.hypot(p.vx, p.vz) > speed * 0.5 && Math.hypot(p.vx, p.vz) < speed)
+  for (let i = 0; i < 10; i++) match.update(0.1)
+  assert.equal(p.vx, 0)
+  assert.equal(p.vz, 0)
+  const clients = [{}, {}]
+  clients.forEach((socket, seat) => encodeSnapshot(socket, match, seat))
+  match.update(0.1)
+  clients.forEach((socket, seat) => {
+    const { patch } = JSON.parse(encodeSnapshot(socket, match, seat))
+    for (const key of ['human', 'ai', 'ball']) assert.ok(!Object.hasOwn(patch, key))
+  })
+})
+
+test('the local dive hint follows the server dash in PvP deltas and ranked snapshots', () => {
+  for (const ranked of [false, true]) {
+    const server = ranked ? new RankedGame(2, 'test') : new Match()
+    const socket = {}, playback = new Playback()
+    const view = Object.assign(new Game(), { online: true, ranked })
+    const input = op => {
+      const msg = { op, v: 'KeyA' }
+      if (ranked) server.input(msg)
+      else server.input(0, msg)
+    }
+    function check(ms, active) {
+      const packet = ranked ? { state: server.state() } : JSON.parse(encodeSnapshot(socket, server, 0))
+      Object.assign(view, playback.accept(packet, ms))
+      assert.equal(view.divingDrive(1, 1, '正手弧圈'), active)
+    }
+    input('down')
+    input('up')
+    input('down')
+    server.update(0.08)
+    check(80, false)
+    server.update(0.06)
+    check(140, true)
+    input('up')
+    check(150, false)
+  }
 })
 
 test('combos need actual movement followed by a timely appropriate shot', (t) => {
@@ -59,8 +172,10 @@ test('combos need actual movement followed by a timely appropriate shot', (t) =>
       const g = receiving()
       g.human.x = key === 'KeyD' ? -0.42 : 0
       tap(g, key, 0)
-      tap(g, key, 190)
-      advance(g, expired ? 160 : 68)
+      g.keyDown(key, 190)
+      advance(g, 56)
+      g.keyUp(key)
+      advance(g, expired ? 104 : 12)
       const p = g.human
       g.phase = 'play'
       g.remaining = 0
@@ -139,15 +254,16 @@ test('either Shift lowers the player and prevents dashing until the legs straigh
 test('a forehand power loop needs a live mirrored dash, and holding Shift never triggers it', (t) => {
   t.mock.method(Math, 'random', () => 0.5)
   for (const id of ['ma', 'dazuo']) {
-    for (const mode of ['double', 'hold', 'shift-first', 'shift-last']) {
+    for (const mode of ['tap', 'double', 'hold', 'shift-first', 'shift-last']) {
       const g = receiving()
       g.athleteId = id
       const key = g.direction === 1 ? 'KeyA' : 'KeyD'
-      if (mode === 'double' || mode === 'hold') tap(g, key, 0)
+      if (!mode.startsWith('shift')) tap(g, key, 0)
       if (mode === 'shift-first') g.keyDown('ShiftLeft', 0)
       g.keyDown(key, 150)
       if (mode === 'shift-last') g.keyDown('ShiftRight', 160)
-      if (mode === 'double') g.keyUp(key)
+      if (mode === 'tap') g.keyUp(key)
+      if (mode === 'double') advance(g, 19)
       if (mode === 'hold') advance(g, 64)
       else assert.equal(g.chain, null)
       const p = g.human
@@ -163,7 +279,7 @@ test('a forehand power loop needs a live mirrored dash, and holding Shift never 
       g.press(1)
       g.held.start -= 0.41
       g.release(1)
-      const dive = !mode.startsWith('shift')
+      const dive = mode === 'double' || mode === 'hold'
       assert.equal(g.last === '倒地爆冲', dive, id + ' ' + mode)
       assert.equal(g.diveCut, dive ? 0 : null)
     }
@@ -180,9 +296,13 @@ test('walking, a finished step, the opposite direction and other strokes do not 
     g.keyDown(key, 0)
     assert.equal(drive(), false)
     g.keyUp(key)
-    tap(g, key, 150)
+    g.keyDown(key, 150)
+    advance(g, 18)
+    assert.equal(drive(), false)
+    advance(g, 1)
     assert.equal(drive(), true)
-    advance(g, 68)
+    advance(g, 49)
+    g.keyUp(key)
     assert.ok(g.chain && g.chain.until > g.time)
     assert.equal(drive(), false)
     g.keyDown('ShiftRight', 400)
@@ -195,7 +315,8 @@ test('walking, a finished step, the opposite direction and other strokes do not 
     g.keyUp('ShiftRight')
     g.keyUp(key)
     tap(g, key, 550)
-    tap(g, key, 610)
+    g.keyDown(key, 610)
+    advance(g, 22)
     assert.equal(drive(), true)
     assert.equal(g.divingDrive(-1, 1, '反手弧圈'), false)
     assert.equal(g.divingDrive(1, 0.5, '正手弧圈'), false)
@@ -211,7 +332,7 @@ test('a diving forehand hits harder but cannot buffer the next shot while down',
   function drive(combo) {
     const g = receiving()
     tap(g, 'KeyA', 0)
-    tap(g, 'KeyA', 165)
+    g.keyDown('KeyA', 165)
     advance(g, 32)
     const p = g.human
     if (!combo) g.resetSteps()

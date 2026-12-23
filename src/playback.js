@@ -1,10 +1,29 @@
 import { advance, clamp, dt } from './physics.js'
 import { diveTiming } from './motion.js'
-import { advanceActions } from './emotes.js'
+import { advanceActions, emotes } from './emotes.js'
+
+const seats = ['human', 'ai']
 
 // Server time, not arrival time, determines how far to move between packets.
 // Keep the decoded state immutable: deltas refer to it, never to the drawn pose.
 export class Playback {
+  actionClocks = { human: null, ai: null }
+  emoteFrame(key, action, now) {
+    // A delayed packet can have an earlier pose than the frame we just
+    // displayed. Ease the phase error without ever reversing the camera.
+    const target = action.age + Math.max(0, now - this.received) / 1000
+    let clock = this.actionClocks[key]
+    if (!clock || clock.seq !== action.seq) {
+      clock = this.actionClocks[key] = { seq: action.seq, age: target, now }
+    } else {
+      const delta = Math.max(0, now - clock.now) / 1000
+      const expected = clock.age + delta
+      const drift = target - expected
+      clock.age = drift > 0.18 ? target : expected + clamp(drift * 0.2, -delta * 0.2, delta * 0.2)
+      clock.now = now
+    }
+    return clock.age < emotes[action.id].duration ? { ...action, age: clock.age } : null
+  }
   interruptEmote(g) {
     // Give racket input priority locally, including over packets still in flight.
     this.cancelledEmote = g.human.emote.seq
@@ -34,11 +53,12 @@ export class Playback {
     // The gesture clock always runs in real seconds, including between
     // points. Finish the last animation even after the final score packet.
     const over = s.phase === 'over'
-    for (const key of ['human', 'ai']) {
+    for (const key of seats) {
       const p = s[key]
       if (p?.shoutAge == null && !p?.emote) continue
-      const actor = { ...p, emote: p.emote && { ...p.emote } }
-      advanceActions(actor, over ? Math.max(0, (now-this.received)/1000) : age)
+      const actor = { ...p }
+      if (p.emote) actor.emote = this.emoteFrame(key, p.emote, now)
+      else advanceActions(actor, over ? Math.max(0, (now-this.received)/1000) : age)
       g[key] = actor
     }
     if(s.timeout || over) return
@@ -69,7 +89,7 @@ export class Playback {
     g.time=this.shown
     g.clock=s.clock+t
     if(s.phase==='point') return
-    for(const key of ['human','ai']){
+    for(const key of seats){
       const p=s[key]
       if(!p)continue
       const actor = p.emote || p.shoutAge != null ? g[key] : { ...p }

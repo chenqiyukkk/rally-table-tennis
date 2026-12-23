@@ -1,5 +1,7 @@
 import * as T from 'three'
 import { diveTiming, styles, tossHeight } from '../src/motion.js'
+import { emoteCamera } from '../src/emote-pose.js'
+import { emotes } from '../src/emotes.js'
 import { makeAthlete } from '../src/athlete.js'
 import { bladeCenter, wristOffset } from '../src/details.js'
 import { athletes, handedness } from '../src/characters.js'
@@ -642,4 +644,43 @@ window.verifyFootwork = () => {
     for (const blade of ['shake', 'jpen'])
       for (const side of [1, -1]) dives.push(checkDive(side, profile, blade))
   return { runs, dives }
+}
+
+// Track the solved eyes, including the left-handed reflection and the
+// actual pivot. A quaternion comparison of just the endpoints misses a turn.
+window.verifyEmoteCamera = () => {
+  const camera = new T.PerspectiveCamera(67, 1.6, 0.03, 42)
+  const ball = { x: 0, y: 1.1, z: 1, vz: 0, vy: 0 }
+  const root = scene.children.find(node => node.isGroup)
+  const head = root.getObjectByName('HeadCentre')
+  const results = []
+  for (const id of ['ma', 'dazuo']) {
+    const p = { x: 0.3, z: 2, vx: 0, vz: 0, phase: 0, grip: 1, wind: 0 }
+    const sample = (t, first) => player(p, ball, t, first, false, 0, 0, 0, null, null, null, 1, id)
+    for (const action of Object.values(emotes)) {
+      let turn = 0, previous = 0, error = 0, rotationError = 0, depth = 0
+      for (let i = 0; i < 60; i++) {
+        const t = action.duration * i / 60
+        p.emote = { id: action.id, age: t }
+        camera.position.set(p.x, 1.55, p.z)
+        camera.rotation.set(0, 0, 0)
+        const view = sample(t, true)
+        emoteCamera(camera, view)
+        const direction = camera.getWorldDirection(v())
+        const yaw = Math.atan2(-direction.x, -direction.z)
+        turn += Math.atan2(Math.sin(yaw - previous), Math.cos(yaw - previous))
+        previous = yaw
+        depth = Math.min(depth, direction.y)
+        if (view.weight === 1) {
+          sample(t, false)
+          error = Math.max(error, camera.position.distanceTo(head.localToWorld(v(0, 0.012, -0.066))))
+          rotationError = Math.max(rotationError, camera.quaternion.angleTo(head.getWorldQuaternion(new T.Quaternion())))
+        }
+      }
+      p.emote = null
+      const cancelled = !sample(2.5, true)
+      results.push({ id, action: action.id, turn, depth, error, rotationError, cancelled })
+    }
+  }
+  return results
 }

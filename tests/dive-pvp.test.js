@@ -16,14 +16,16 @@ test('a late backhand floats long against a diving drive but an early counter ca
     const match = new Match(['ma', 'ma'])
     const g = match.current
     const ball = { ...blank(0, 1.1, 1.68), vz: 5 }
-    Object.assign(g, { phase: 'play', remaining: 0, receiver: 1, rally: 2, elapsed: 0, ball, samples: [ball] })
-    Object.assign(g.human, { x: -0.41, vx: -2.5 })
-    match.games[1].human.x = 0.156
     if (dive) {
       match.input(0, { op: 'down', v: 'KeyA' })
       match.input(0, { op: 'up', v: 'KeyA' })
       match.input(0, { op: 'down', v: 'KeyA' })
+      match.update(0.08)
+      match.update(0.06)
     }
+    Object.assign(g, { phase: 'play', remaining: 0, receiver: 1, rally: 2, elapsed: 0, ball, samples: [ball] })
+    Object.assign(g.human, { x: -0.41, vx: -2.5 })
+    match.games[1].human.x = 0.156
     match.input(0, { op: 'press', v: 1 })
     g.held.start -= 0.4
     match.input(0, { op: 'release', v: 1 })
@@ -48,7 +50,7 @@ test('a late backhand floats long against a diving drive but an early counter ca
 
 test('both seats watch the same diving forehand before the receiving clock resumes', (t) => {
   t.mock.method(Math, 'random', () => 0.5)
-  for (const seat of [0, 1]) for (const hold of [false, true]) {
+  for (const seat of [0, 1]) for (const chant of [false, true]) {
     const receiver = 1 - seat
     const match = new Match(seat ? ['dazuo', 'dazuo'] : ['ma', 'dazuo'], seat)
     const g = match.current
@@ -71,8 +73,8 @@ test('both seats watch the same diving forehand before the receiving clock resum
     match.input(seat, { op: 'down', v: key })
     match.input(seat, { op: 'up', v: key })
     match.input(seat, { op: 'down', v: key })
-    if (!hold) match.input(seat, { op: 'up', v: key })
     match.update(0.08)
+    match.update(0.055)
     match.input(seat, { op: 'release', v: 1, m: { up: 0.42, speed: 0.52 } })
     for (let i = 0; i < 30 && match.active === seat; i++) match.update(0.01)
     assert.equal(match.active, receiver)
@@ -120,11 +122,11 @@ test('both seats watch the same diving forehand before the receiving clock resum
         match.input(receiver, { op: 'press', v: 1 })
         match.input(receiver, { op: 'jump' })
         // A chant can start during the cut but does not unfreeze the ball.
-        if (hold) match.input(receiver, { op: 'skill' })
+        if (chant) match.input(receiver, { op: 'skill' })
         assert.ok(!match.current.keys.has('KeyW'))
         assert.equal(match.current.held, null)
         assert.ok(match.current.human.jumpAt == null)
-        assert.equal(match.current.shouting, hold)
+        assert.equal(match.current.shouting, chant)
       }
       match.events.length = 0
       match.update(0.05)
@@ -137,7 +139,7 @@ test('both seats watch the same diving forehand before the receiving clock resum
     assert.equal(match.current.rally, 3)
     assert.ok(g.recovering)
     match.input(receiver, { op: 'press', v: -1 })
-    if (hold) assert.equal(match.current.held, null)
+    if (chant) assert.equal(match.current.held, null)
     else assert.equal(match.current.held.hand, -1)
   }
 })

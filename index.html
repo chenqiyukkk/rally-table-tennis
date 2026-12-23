@@ -8,7 +8,7 @@
       rel="icon"
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='15' fill='%230d262c'/%3E%3Ccircle cx='16' cy='16' r='13' fill='white'/%3E%3Cpath d='M5.61 23.81A13 13 0 0 0 26.39 8.19Z' fill='%23ffda36'/%3E%3C/svg%3E"
     />
-    <link rel="stylesheet" href="style.css?v=skill-casts-1" />
+    <link rel="stylesheet" href="style.css?v=footwork-emotes-6" />
   </head>
   <body>
     <main id="court" aria-label="乒乓球比赛场地"></main>
@@ -200,7 +200,6 @@
     </div>
   </div>
 </dialog>
-
 <dialog id="characters" class="rally-menu" aria-labelledby="characterHeading">
   <div class="roster-head">
     <div id="rosterTitle"><p class="menu-eyebrow">05　/　ROSTER</p><h1 id="characterHeading">选择角色</h1></div>
@@ -377,6 +376,15 @@
     </section><section class="rank-side"><fieldset id="rankControls"><legend id="rankLabel">排位挑战</legend>
     <form id="rankForm"><label for="rankName">排行榜昵称</label>
       <input id="rankName" maxlength="16" autocomplete="off" placeholder="输入昵称（最多 16 字）" required />
+      <div class="rank-picks" role="group" aria-label="排位出场配置">
+        <button id="rankCharacter" type="button" aria-haspopup="dialog" aria-controls="characters" title="更换排位角色">
+          <img id="rankPortrait" alt="" /><span id="rankPlayer"></span>
+        </button>
+        <button id="rankEquipment" type="button" aria-haspopup="dialog" aria-controls="equipmentMenu" title="更换排位装备">
+          <span class="pick-racket" aria-hidden="true"><i id="rankBack"></i><i id="rankFront"></i></span>
+          <span id="rankKit"></span>
+        </button>
+      </div>
       <button id="rankPlay" type="submit" disabled aria-describedby="rankHint">开始排位</button>
       <small class="rank-local-note" id="rankHint">选择高级或地狱难度即可参加排位。</small>
     </form>
@@ -517,7 +525,7 @@
               <path d="M3 5l4 2 3-2 4 7 6 2q2 .6 2 3v2H2v-7zM3 16h18M11 8l-2 2m4 1-2 2" /></svg
             ><b id="movement">准备姿势</b><span id="distance"></span>
           </div>
-          <div class="sub"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 双击快移　Shift 下蹲</div>
+          <div class="sub"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 双击按住快移　Shift 下蹲</div>
         </section>
         <section id="skillDock" aria-label="角色技能" hidden>
           <button type="button" id="skillButton" hidden>
@@ -804,9 +812,9 @@
           <dt>长臂猿与大左</dt>
           <dd>长臂猿步速慢，正反手都能多够 14 厘米。大左左手持拍，左键打身体左侧的正手，右键打反手。技能就绪时，比赛中随时按 C 可振臂连喊三声「哟西！」，双方都能听到，动画期间大左无法回球。士气 +12，落后时额外恢复双方士气差的 20%，体力最多恢复 5 点。对手士气 −8，冷却 3 分。</dd>
           <dt>联机动作轮盘</dt>
-          <dd>在联机大厅的「动作轮盘」中，点喇叭预览动作和语音，点动作卡装入，最多 4 个。对局中长按 R，移动鼠标或按方向键选择，松开 R 释放，移回中心或按 Esc 取消。回合内也能使用，双方都能看到动作、听到语音。引拍或挥拍会立即打断动作。</dd>
+          <dd>在联机大厅的「动作轮盘」中，悬停看动作，点图片用当前角色预览并试听，点名称装入，最多 4 个。对局中长按 R，移动鼠标或按方向键选择，松开 R 释放，移回中心或按 Esc 取消。回合内也能使用，双方都能看到动作、听到语音。第一人称镜头跟随转身和俯仰。引拍或挥拍会立即打断动作，恢复击球视角。</dd>
           <dt>角色技能与勾手发球</dt>
-          <dd>按 Q / E 选勾手，按 B 切换头部遮挡。联机时，遮挡发球会在接发方触球前瞬间随机变旋。队长在己方抛球前按 C 发动「藏锋」，任意发球都能触发同一效果，冷却两分。人机时，「藏锋」让勾手遮挡被裁判发现的概率降低 80%。</dd>
+          <dd>按 Q / E 选勾手，按 B 切换头部遮挡。联机时，遮挡发球在接发方首次触拍后向随机方向弹出。队长在己方抛球前按 C 发动「藏锋」，任意发球都能触发同一效果，冷却两分。人机时，「藏锋」让勾手遮挡被裁判发现的概率降低 80%。</dd>
           <dt>鹰眼回放</dt>
           <dd>对方抛球后、你回击前按空格质疑遮挡。裁判直接判你遮挡时，3 秒内按空格申诉。每人每场 2 次，失败才扣次数。确认遮挡则发球方失分，质疑失败继续接发，申诉成功重发。鹰眼结论不受技能影响。</dd>
           <dt>视角与摩擦</dt>
@@ -817,13 +825,13 @@
           </dd>
           <dt>W A S D</dt>
           <dd>
-            W 朝画面前方，A 向画面左侧。第一人称侧身时，W 沿台边走，A 靠近对手。双击方向键快移。按住 Shift 蹲下救低球，蹲姿移速较慢，松开后起身需要时间。球落地或在台上二跳前仍可抢救。
-            双击方向键快移，第二下按住可持续移动。正面对手时，双击 D 后正手拉球可扑正手。大左的方向对调。
+            W 朝画面前方，A 向画面左侧。第一人称侧身时，W 沿台边走，A 靠近对手。连续轻点可小碎步调整。按住 Shift 蹲下救低球，蹲姿移速较慢，松开后起身需要时间。球落地或在台上二跳前仍可抢救。
+            同方向轻点一下，再迅速按住约 0.12 秒进入快移，松开减速。正面对手时，双击并按住 D 再正手拉球可扑正手。大左的方向对调。
             另有侧身抢拉、上步拧拉和退台反拉。
           </dd>
           <dt>倒地爆冲</dt>
           <dd>
-            右手将双击 A 向左快移，左手将双击 D 向右快移。快移中用左键正手爆冲，击球力度超过 74% 即可，无需额外上刷。
+            右手将双击并按住 A 向左快移，左手将双击并按住 D 向右快移。快移中用左键正手爆冲，击球力度超过 74% 即可，无需额外上刷。
             特写期间球路暂停，联机双方同步观看。爆冲后要撑地转身，起身前不能再次击球。
           </dd>
           <dt>左右键击球</dt>
@@ -858,6 +866,6 @@
       </details>
       <div id="actions"><button id="restart">重新开局</button><button id="resume">继续比赛</button></div>
     </dialog>
-    <script src="rally.js?v=skill-casts-1"></script>
+    <script src="rally.js?v=footwork-emotes-6"></script>
   </body>
 </html>
