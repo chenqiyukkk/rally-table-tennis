@@ -11,6 +11,22 @@ export const reachSkill = { name: '长臂护台', passive: true, extra: 0.14, qu
 export const leftHandSkill = { name: '天生的左手将', passive: true }
 export const shoutSkill = { name: '哟西！', cooldown: 3, gain: 12, catchUpRate: 0.20, loss: 8, stamina: 5 }
 export const jpenSkill = { name: '日直精通', passive: true, bonus: 3, attackPower: 0.55 }
+export const sixEyesSkill = {
+  name: '六眼', passive: true, rate: 0.25, status: '来球过网进入己方半台',
+  description: '来球过网后，离五条先生越近，球速越慢，近身最低降至 0.25 倍。双方行动速度不变，回击后球速立即恢复。',
+}
+export const blueSkill = {
+  name: '术式顺转「苍」', kind: 'blue', label: '苍', cooldown: 3, duration: 0.85, radius: 3.25,
+  description: '球会吸引 3.25 米内的双方球员，持续 0.85 秒。救大角度来球时可借力补位。',
+}
+export const redSkill = {
+  name: '术式反转「赫」', kind: 'red', label: '赫', cooldown: 4, duration: 0.85, radius: 3.25,
+  description: '球会推开 3.25 米内的双方球员，持续 0.85 秒。等球逼近对手再出手，打乱他的站位。',
+}
+export const purpleSkill = {
+  name: '虚式「茈」', kind: 'purple', label: '茈', window: 0.18, duration: 2.35, status: '苍、赫同时进入冷却',
+  description: '两式就绪时，0.18 秒内连按或同时按下两键。爆发后本分作废，原发球方重发。对手损失 60% 体力、40% 士气，自身损失 30% 体力、20% 士气。均按各自上限扣除，最低为 0。',
+}
 export const manongSkills = { drain: 3, criticalChance: 0.15 }
 export const swapSkill = {
   name: '乾坤', status: '每局限 1 次',
@@ -77,6 +93,13 @@ export const athletes = {
     forehand: 94, backhand: 76, power: 86,
     stamina: 81, morale: 66, speed: 97, cost: 1.04, decay: 0.61, sensitivity: 0.98,
     jpenBackhandAttack: true, skill: jpenSkill,
+  },
+  gojo: {
+    id: 'gojo', name: '五条先生', track: 1, color: '#80e5ff', style: '限定 · 六眼洞察 · 引力控场',
+    type: '控场型', trait: '正反手均衡，靠术式改变双方站位。留住「苍」和「赫」，危急时就能用「茈」重打这一分。',
+    forehand: 75, backhand: 75, power: 75,
+    stamina: 75, morale: 75, speed: 75, cost: 1.04, decay: 0.63, sensitivity: 1,
+    limited: true, skill: sixEyesSkill, additionalSkills: [blueSkill, redSkill, purpleSkill],
   },
   manong: {
     id: 'manong', name: '码农', track: 1, color: '#ff785e', style: '地狱难度 · 人机专属',

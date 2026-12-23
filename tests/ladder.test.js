@@ -41,6 +41,51 @@ test('Elo is symmetric at equal skill and underdog victories transfer more', () 
   assert.equal(ratingGain(2400,900),1)
 })
 
+test('casual and rated queues reveal both picks together only on the final racket lock', t => {
+  const pen = normalizeEquipment({ blade: 'jpen' })
+  const shake = normalizeEquipment()
+  const progress = (mine, rivalLocked, equipmentLocked) => ({ locked: [mine, null], rivalLocked, equipmentLocked })
+  for (const mode of [undefined, 'rated']) {
+    const { client, lobby } = fixture(t)
+    const a = client('甲'), b = client('乙')
+    a.send('queue', mode)
+    b.send('queue', mode)
+    a.log.length = b.log.length = 0
+    b.send('lockCharacter', 'ma')
+    b.send('lockEquipment', null, { equipment: shake, wheel: ['bow', 'flex', 'listen', 'dab'], vs: true })
+    a.send('lockCharacter', 'liuge')
+    b.send('lockCharacter', 'fan')
+    b.send('lockEquipment', null, { equipment: pen, vs: true })
+    lobby.tick(5, 1)
+    assert.deepEqual(a.log, [
+      progress(null, true, [false, false]),
+      progress(null, true, [false, true]),
+      progress('liuge', true, [false, true]),
+    ])
+    assert.deepEqual(b.log, [
+      progress('ma', false, [false, false]),
+      progress('ma', false, [true, false]),
+      progress('ma', true, [true, false]),
+    ])
+
+    a.send('lockEquipment', null, { equipment: pen, vs: true })
+    assert.deepEqual(a.log[3], progress('liuge', true, [true, true]))
+    assert.deepEqual(b.log[3], progress('ma', true, [true, true]))
+    const players = [
+      { name: '甲', rating: 1500, athleteId: 'liuge', equipment: pen },
+      { name: '乙', rating: 1500, athleteId: 'ma', equipment: shake },
+    ]
+    for (const [seat, ws] of [a, b].entries()) {
+      assert.deepEqual(ws.log.slice(4), [{ showdown: { players, seat, duration: 4600 } }])
+    }
+    a.send('lock', 'fan', { equipment: shake })
+    lobby.tick(4.6, 2)
+    assert.equal(a.last('state').rivalId, 'ma')
+    assert.equal(b.last('state').rivalId, 'liuge')
+    assert.deepEqual(b.last('state').rivalEquipment, pen)
+  }
+})
+
 test('a rated queue stays separate, and neither selection nor the VS sequence awards points', t => {
   const {store, client, begin, lobby} = fixture(t,[{name:'甲', likes:4}])
   const a=client('甲'), b=client('乙'), c=client('丙')

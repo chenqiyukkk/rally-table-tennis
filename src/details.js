@@ -67,6 +67,7 @@ export function createGrip(bat, skin) {
     bladeCenter,
     get wristOffset() { return current.jpen ? penWrist : wristOffset },
     get contactRadius() { return R + (current.jpen ? 0.0088 : 0.007) },
+    handColor(color) { if (current.hand) current.hand.material.color.setHex(color) },
     pinch(amount) {
       if (current.hand) current.hand.morphTargetInfluences[0] = amount
     },

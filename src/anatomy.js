@@ -71,6 +71,10 @@ export function anatomy(root, s, shoe, glove, base, trim, dark, white) {
   }
   return {
     shoulder,
+    joints: {
+      shoulder: shoulder.position, elbow: elbow.mesh.position, wrist: wrist.mesh.position,
+      hip: hip.mesh.position, knee: knee.mesh.position, ankle: shoe.position,
+    },
     showArm,
     drawLeg,
     drawArm,

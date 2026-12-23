@@ -1,9 +1,8 @@
 import * as T from 'three'
-import { clamp } from './physics.js'
+import { clamp, visualRadius } from './physics.js'
 
 // A hard seam between two hemispheres. Both the ball and its occluded
 // silhouette share the same mesh colours and rotation.
-const visualRadius = 0.025
 export function trainingBall(radius = visualRadius) {
   const geometry = new T.SphereGeometry(radius, 40, 24).toNonIndexed()
   const pos = geometry.getAttribute('position')

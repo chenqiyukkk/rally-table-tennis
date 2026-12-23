@@ -54,6 +54,13 @@ try{
   await a.waitForSelector('#lobby[data-screen=intro]')
   await a.waitForTimeout(780)
   await shot(a,'intro')
+  async function checkBlindPick(page, status) {
+    await page.waitForFunction(expected=>document.getElementById('rightLock').textContent===expected,status)
+    const rival=page.locator('.duelist:has(#duelRival)')
+    assert.equal(await rival.evaluate(el=>el.style.getPropertyValue('--portrait')),'')
+    assert.equal(await rival.evaluate(el=>getComputedStyle(el,'::after').backgroundImage),'none')
+    assert.equal(await page.locator('#showdown .lineup').count(),0)
+  }
   async function lock(){
     for(const [page, id] of [[a, 'heart'], [b, 'waixie']]) {
       await page.click('#pickCharacter')
@@ -62,21 +69,23 @@ try{
     }
     await a.click('#lockPlayer')
     await a.waitForSelector('#equipmentMenu[open]')
-    await b.waitForFunction(()=>document.getElementById('rightLock').textContent.includes('选装备'))
+    await checkBlindPick(b,'选装备')
     await a.click('#saveEquipment')
     await a.click('#lockEquipment')
-    await b.waitForFunction(()=>document.getElementById('rightLock').textContent.includes('已锁定'))
+    await checkBlindPick(b,'已锁定')
     await a.waitForSelector('#picks[data-step="ready"]')
     assert.ok(await a.isDisabled('#pickEquipment'))
     assert.ok(await b.isVisible('#picks'))
     await shot(b,'picks')
     await b.click('#lockPlayer')
     await b.click('#equipmentMenu[open] #saveEquipment')
+    await checkBlindPick(a,'选装备')
     assert.ok(await a.isVisible('#lobby'))
     await shot(b,'equipment')
     await b.click('#lockEquipment')
     await Promise.all(pages.map(p=>p.waitForSelector('#showdown')))
-    assert.deepEqual(await a.locator('.lineup-character').allTextContents(), ['大心脏','外协'])
+    for (const p of pages)
+      assert.deepEqual(await p.locator('.lineup-character').allTextContents(), ['大心脏','外协'])
     assert.ok(await a.locator('#showdown').evaluate(el=>
       el.getAnimations({subtree:true}).some(animation=>animation.animationName==='lineupTime')))
     if(process.env.PREVIEW) {
@@ -153,6 +162,7 @@ try{
   await a.fill('#customRubberColor','#21a4fe')
   await a.click('#saveEquipment')
   await a.click('#lockEquipment')
+  await checkBlindPick(b,'已锁定')
   await lockPicks(b)
   await a.waitForSelector('#lobby[data-screen="showdown"]')
   await a.waitForTimeout(900)

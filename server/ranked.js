@@ -38,11 +38,12 @@ export class RankedGame {
     if (m && typeof m==='object') for (const k of Object.keys(neutral))
       if(Number.isFinite(m[k])) g.motion[k]=clamp(m[k],k==='speed'?0:-1,1)
     if (isMoveKey(v)) {
-      if(op==='down') g.keyDown(v,performance.now())
+      if(op==='down') g.keyDown(v,performance.now(),m)
       if(op==='up') g.keyUp(v)
     }
     if(op==='charge') g.beginToss()
     if(op==='skill') g.useSkill()
+    if(op==='gojo') g.useGojo(v)
     if(op==='jump') g.jump()
     if(op==='toss') g.releaseToss()
     if(op==='cancel') {g.held=null;g.charging=null;g.queue=null}
@@ -71,7 +72,7 @@ export class RankedGame {
   state() {
     const g=this.g, s={events:this.events,rankMessage:this.rankMessage,diveCut:g.diveCut,dash:g.dash,
       pvpHooks:true,credits:g.credits,review:g.review,reviewQueued:g.reviewQueued,challenged:g.challenged,hideServe:g.hideServe,
-      equipment:g.equipment,rivalEquipment:g.rivalEquipment,rivalId:g.rivalId,manong:g.manong,
+      equipment:g.equipment,rivalEquipment:g.rivalEquipment,rivalId:g.rivalId,manong:g.manong,gojo:g.gojo,
       athleteId:g.athleteId,skillActive:g.skillActive,skillCooldown:g.skillCooldown,conditions:g.conditions,timeout:g.timeout,warning:g.warning}
     for(const k of ['phase','time','clock','launch','rally','last','spin','remaining','elapsed','cause','held','queue','pendingServe','charging','kind','human','step','special','cpuStyle','ai','ball','landing','score','winner','server','receiver','feedback','note'])
       s[k]=g[k]

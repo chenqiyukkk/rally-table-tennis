@@ -127,6 +127,9 @@ try {
   await waitFor(() => match.current.human.emote?.id === 'spin')
   advance(.78)
   await both((p, i) => p.waitForSelector(i ? '#theirEmote' : '#myEmote'))
+  // Advancing the simulated clock can stop the clip before the guest has
+  // decoded it. Wait for real playback just as for the next two emotes.
+  await both(p => p.waitForFunction(() => voices.some(([t, id]) => t === 'playing' && id === 'voice-spin.mp3')))
   await capture(host, 'spin-first')
   await capture(guest, 'spin-rival')
   assert.deepEqual(match.current.ball, initialBall)
@@ -147,10 +150,19 @@ try {
   assert.equal(match.current.human.emote, null)
   await host.keyboard.up('Space')
   await waitFor(() => match.current.phase === 'toss')
+  // The keyboard backhand uses the same server-side pre-receive and
+  // cancellation as the right mouse button.
+  await guest.keyboard.down('f')
+  await waitFor(() => match.receiveHand === -1)
+  await guest.keyboard.up('f')
+  await waitFor(() => match.receiveHand == null)
   await host.mouse.click(600, 430)
   await waitFor(() => match.current.pendingServe != null)
   for (let i = 0; i < 18 && match.current.phase === 'toss'; i++) advance(.05)
   assert.equal(match.current.phase, 'play')
+  // Opening the wheel is blocked during pre-receive. The server may have
+  // advanced several snapshots before the receiving client draws the shot.
+  await guest.waitForFunction(() => /^1 拍/.test(document.getElementById('shot').textContent))
   await choose(guest, 'ArrowRight')
   await waitFor(() => match.games[1].human.emote?.id === 'groove')
   advance(.15)

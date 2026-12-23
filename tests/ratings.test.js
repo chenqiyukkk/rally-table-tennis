@@ -15,8 +15,9 @@ test('the six ratings share a 100-point scale, only the hell opponent has six hu
     assert.ok(ratings.every((n) => Number.isInteger(n) && n > 0 && n <= 100))
     assert.equal(
       ratings.reduce((sum, n) => sum + n),
-      a.id === 'manong' ? 600 : a.skill ? 500 : 495,
+      a.id === 'manong' ? 600 : a.id === 'gojo' ? 450 : a.skill ? 500 : 495,
     )
+    if (a.id === 'gojo') assert.deepEqual(ratings, [75, 75, 75, 75, 75, 75])
   }
 })
 
@@ -82,7 +83,7 @@ test('the chosen hand changes precision and spin independently of attack power',
     const strong = a.forehand > a.backhand ? 1 : -1
     const best = returnForm(c, strong, 1, '扣杀')
     const other = returnForm(c, -strong, 1, '扣杀')
-    if (a.id === 'manong') assert.deepEqual(best, other)
+    if (a.id === 'manong' || a.id === 'gojo') assert.deepEqual(best, other)
     else assert.ok(best.quality > other.quality && best.spread < other.spread && best.spin > other.spin)
     assert.equal(best.strength, other.strength)
     for (const label of ['摆短', '劈长', '搓球', '削球', '放高球', '正手挡球', '反手挡球']) {
@@ -164,7 +165,10 @@ test('off-centre drives reward each specialist while keeping every wing playable
       return landed
     })
     assert.ok(Math.min(...totals) >= 400, a.name)
-    assert.equal(Math.sign(totals[0] - totals[1]), Math.sign(a.forehand - a.backhand), a.name)
+    // Equal ratings give identical returnForm above. The two contact
+    // offsets and reaches still differ, so allow one percentage point.
+    if (a.forehand === a.backhand) assert.ok(Math.abs(totals[0] - totals[1]) <= 5, a.name)
+    else assert.equal(Math.sign(totals[0] - totals[1]), Math.sign(a.forehand - a.backhand), a.name)
     t.diagnostic(a.name + '　正手 ' + totals[0] + '/500　反手 ' + totals[1] + '/500')
   }
 })

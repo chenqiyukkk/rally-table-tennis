@@ -1,9 +1,11 @@
 import * as T from 'three'
 import { form, combine, sweep } from './details.js'
 import { mesh } from './arena.js'
+import { gojoPortrait } from './gojo-model.js'
 
 // The same head, kit and cuffs are used by the roster, portraits and both seats.
 export const looks = {
+  gojo: { head: gojoPortrait, kit: 0x25233e, trim: 0x74d7ff },
   ma: { head: () => portrait(true), kit: 0x099df8, trim: 0x97fbff },
   fan: { head: () => portrait(false), kit: 0xff6238, trim: 0xffca63 },
   captain: { head: captainPortrait, kit: 0xe5143e, trim: 0xffc948, leftBand: true },

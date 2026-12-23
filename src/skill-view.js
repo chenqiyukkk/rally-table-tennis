@@ -1,5 +1,6 @@
 import { athlete, captainSkill, shoutSkill, skillsOf, swapSkill } from './characters.js'
 import { shoutDuration } from './emotes.js'
+import { longPipsLabel } from './equipment.js'
 import { skillBurst } from './skill-burst.js'
 import { skillColor, skillIcon } from './skill-icons.js'
 
@@ -52,7 +53,7 @@ export function skillView(scene, reduceMotion) {
   }
 
   return {
-    cast({ mine, athleteId, skill: name }, pvp) {
+    cast({ mine, athleteId, skill: name }, game) {
       const profile = athlete(athleteId)
       const skill = skillsOf(profile).find(s => s.name === name)
       if (!skill) return
@@ -69,9 +70,11 @@ export function skillView(scene, reduceMotion) {
       if (skill === shoutSkill) return
       burst.start(mine, skillColor(skill))
       if (skill === swapSkill) return // The live score exchange has its own title.
-      const detail = skill === captainSkill
-        ? (pvp ? '触拍后随机弹飞' : '勾手遮挡判罚率 −80%')
-        : skill.status
+      let detail = skill.status
+      if (skill === captainSkill) {
+        const face = longPipsLabel(mine ? game.rivalEquipment : game.equipment)
+        detail = !game.isPvp ? '勾手遮挡判罚率 −80%' : face ? face + '可防弹飞' : '触拍后随机弹飞'
+      }
       announce(mine, profile, skill, detail)
     },
     shout({ mine, gain, loss, stamina = 0 }) {

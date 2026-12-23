@@ -1,6 +1,8 @@
 import { handedness, extraReach } from './characters.js'
+import { isLongPips } from './equipment.js'
 import { clamp, L } from './physics.js'
 import { brushThreshold, neutral } from './motion.js'
+import { timeToSample } from './gojo.js'
 
 // The same boundaries are painted on the machine's nine-zone target.
 export const shortDepth = 0.6
@@ -50,7 +52,7 @@ export function smashCue(g) {
     const dz = p.z - k.z
     if (dz > depth || dz <= 0.1) continue
     const dx = (k.x - p.x) * handedness(g.athleteId)
-    const left = k.t - g.elapsed
+    const left = timeToSample(g, k)
     const age = jumpAge(p, g.time)
     const airborne = age < jumpTiming.land && age + left <= jumpTiming.lastHit
     if (!airborne && left < jumpTiming.hit + Math.max(0, jumpTiming.ready - age)) return null
@@ -61,8 +63,9 @@ export function smashCue(g) {
   }
   if (!peak) return null
   const move = peak.z > p.z - depth ? 'S 退台' : 'W 上步'
-  if (peak.t - g.elapsed < 0.1 + Math.abs(peak.z + depth - p.z) / 3.2) return null
-  return { move, left: peak.t - g.elapsed }
+  const left = timeToSample(g, peak)
+  if (left < 0.1 + Math.abs(peak.z + depth - p.z) / 3.2) return null
+  return { move, left }
 }
 
 // Read the opponent's momentum once. Attack the open corner, occasionally
@@ -101,8 +104,8 @@ function manongPlan(g, service) {
   const z = -clamp(-contact.z + (attack ? airDepth : 0.47), deepServe ? 1.93 : 1.49, 3.78)
   const aim = manongAim(human)
   const plan = { hand, x, z, delay, aim, retreat, motion: neutral, charge: 0.6 }
-  if (service && g.launch?.hidden) {
-    // Even this opponent must guess a concealed serve.
+  const longPips = isLongPips(g.rivalEquipment, hand)
+  if (service && g.launch?.hidden && !longPips) {
     return { ...plan, misread: true, motion: { ...neutral, up: Math.random() * 1.4 - 0.75 } }
   }
   if (attack) return { ...plan, attack, jump: peak.t - 0.27, charge: 0.97 }
@@ -115,9 +118,10 @@ function manongPlan(g, service) {
     return { ...plan, charge: 0.42, motion: { ...neutral, up: -0.82, pitch: 0.6 } }
   }
   if (!service && !retreat && speed > 9 && choice < 0.32) return { ...plan, charge: 0.23 }
-  if (!retreat && !short && contact.top > -12 && choice > 0.79) return plan
+  const top = longPips ? 0 : contact.top
+  if (!retreat && !short && top > -12 && choice > 0.79) return plan
   // Lift backspin and brush across the ball to bend the return toward the sideline.
-  const up = contact.top < -12 ? 0.82 : 0.44 + Math.random() * 0.31
+  const up = top < -12 ? 0.82 : 0.44 + Math.random() * 0.31
   const across = Math.sign(aim) * (0.18 + Math.random() * 0.36)
   return { ...plan, motion: { aim, up, across, speed: 0.52, pitch: 0.55 } }
 }

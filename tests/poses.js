@@ -7,6 +7,9 @@ import { bladeCenter, wristOffset } from '../src/details.js'
 import { athletes, handedness } from '../src/characters.js'
 import { normalizeEquipment } from '../src/equipment.js'
 import { trainingBall } from '../src/feedback.js'
+import { visualRadius } from '../src/physics.js'
+import { hookOffset, recordServeView } from '../src/serve-visibility.js'
+import { receiveEye } from '../src/receive-view.js'
 
 const v = (...args) => new T.Vector3(...args)
 // Measure the centre of a 40 mm ball tangent to the rubber, not a
@@ -16,6 +19,47 @@ const contactPoint = (bat, hand, blade) =>
 const scene = new T.Scene()
 const player = makeAthlete(scene, false)
 const cpu = makeAthlete(scene, true)
+
+// Cast rays across the ball disc against the actual posed face and accessories.
+// This detects a mismatch between the lightweight judge and rendered contact.
+window.verifyHookView = () => {
+  const report = []
+  const root = scene.children.filter(node => node.isGroup)[1]
+  const head = root.getObjectByName('HeadCentre')
+  const receiver = { x: 0, z: 2.04 }
+  const eye = receiveEye(receiver, 1, 1, v())
+  const ray = new T.Raycaster()
+  for (const { id, track } of Object.values(athletes)) {
+    for (const [conceal, u] of [[true, 0.1], [true, 0.65], [false, 0]]) {
+      const dir = handedness(id)
+      const b = { x: 0.305 * dir, y: 1.135, z: -1.58, vy: 0, vz: 0 }
+      const hook = hookOffset(b, -1, id, conceal, () => u)
+      const launch = { hook }
+      recordServeView({ launch, ball: b, server: -1, human: receiver, time: 1 }, id)
+      const hit = { ...b, kind: 2, hook, hand: 1, top: -116, side: 65, time: 1, power: 0.8 }
+      const p = { x: 0.56 * dir, z: -2.04, vx: 0, vz: 0, phase: 0, grip: 1, swing: hit }
+      cpu(p, b, 1, false, false, 0, 2, 0, null, null, null, track, id)
+      scene.updateMatrixWorld(true)
+      const meshes = []
+      head.traverseVisible(node => { if (node.isMesh) meshes.push(node) })
+      const centre = v(b.x, b.y, b.z)
+      const forward = centre.clone().sub(eye).normalize()
+      const right = forward.clone().cross(v(0, 1, 0)).normalize()
+      const up = right.clone().cross(forward)
+      let blocked = 0, count = 0
+      ray.far = eye.distanceTo(centre) - visualRadius
+      for (let i = -4; i <= 4; i++) for (let j = -4; j <= 4; j++) {
+        if (i * i + j * j > 16) continue
+        const target = centre.clone().addScaledVector(right, i * visualRadius / 4).addScaledVector(up, j * visualRadius / 4)
+        ray.set(eye, target.sub(eye).normalize())
+        if (ray.intersectObjects(meshes, false).length) blocked++
+        count++
+      }
+      report.push({ id, u, visibleCover: blocked / count, judged: launch.coverage })
+    }
+  }
+  return report
+}
 
 // Validate the visible swing and crouch, not only the game-state flags.
 window.verifyMobility = () => {
@@ -271,18 +315,29 @@ window.verifyNewPlayers = () => {
     const bat = root.getObjectByName('Racket')
     const joint = name => root.getObjectByName('Right' + name).getWorldPosition(v())
     // Switch back to a righty in the same render instance to catch stale reflections.
-    for (const id of ['dazuo', 'gibbon', 'manong', 'ma']) {
+    for (const id of ['dazuo', 'gibbon', 'manong', 'gojo', 'ma']) {
       const dir = id === 'dazuo' ? -1 : 1
       for (const hand of [1, -1]) {
         const width = id === 'gibbon' ? (hand === 1 ? 0.91 : -0.69) : (hand === 1 ? 0.42 : -0.18)
         const p = { x: 0.19, z: side * 2, vx: 0, vz: 0, phase: 0, grip: hand, wind: 0 }
         const hit = { time: 1, hand, x: p.x + side * dir * width, y: 1.1, z: side * 1.66,
           originX: p.x, originZ: p.z, label: hand > 0 ? '正手弧圈' : '反手快拨', power: 0.8 }
+        let guard
+        if (id === 'gojo') {
+          const ball = { x: 0, y: 1.16, z: 0, vz: 3 * side, vy: 0 }
+          update(p, ball, 0.1, false, false, 0, 0, 0, null, null, null, 1, id)
+          scene.updateMatrixWorld(true)
+          const head = root.getObjectByName('HeadCentre').getWorldPosition(v())
+          const shoulder = joint('Shoulder').lerp(root.getObjectByName('LeftShoulder').getWorldPosition(v()), 0.5)
+          guard = { neck: Math.abs(head.z - shoulder.z), height: head.y, shoulder: shoulder.y }
+        }
         p.swing = hit
-        update(p, { ...hit, vz: -5 * side, vy: 0 }, 1, false, false, 0, 0, 0, null, null, null, 1, id)
+        const spell = id === 'gojo' ? { kind: hand > 0 ? 'blue' : 'red', age: 0.26, duration: 0.68 } : null
+        update(p, { ...hit, vz: -5 * side, vy: 0 }, 1, false, false, 0, 0, 0, null, null, null, 1, id, null, null, null, spell)
         scene.updateMatrixWorld(true)
         results.push({
-          side, id, hand,
+          side, id, hand, guard, uniform: !!root.getObjectByName('GojoUniform')?.visible,
+          boots: !!root.getObjectByName('GojoBoot')?.visible,
           impact: contactPoint(bat, hand).distanceTo(v(hit.x, hit.y, hit.z)),
           grip: bat.localToWorld(wristOffset.clone()).distanceTo(joint('Wrist')),
           shoulder: (joint('Shoulder').x - root.getObjectByName('LeftShoulder').getWorldPosition(v()).x) * side * dir,
@@ -402,7 +457,7 @@ window.verifyServes = () => {
   const results = []
   for (const track of [1, -1])
     for (const [kind, style] of styles.entries())
-      for (const gap of kind === 2 ? [0.13, 0.25, 0.33, null] : [0.25])
+      for (const gap of kind === 2 ? [0.15, 0.25, 0.28, null] : [0.25])
         for (const hand of [1, -1])
           for (const top of [-116, 116]) {
             const hidden = gap === null
@@ -411,8 +466,7 @@ window.verifyServes = () => {
               y: 1.135,
               z: 1.54,
               kind,
-              hidden,
-              headGap: gap ?? 0.25,
+              hook: kind === 2 ? { x: -(gap ?? 0.015), y: 0.029, z: -0.16 } : undefined,
               hand,
               top,
               side: kind === 2 ? 65 : -44,

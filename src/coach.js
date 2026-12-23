@@ -5,6 +5,7 @@ import { styles } from './motion.js'
 import { demoServe } from './service-motion.js'
 import { trainingBall } from './feedback.js'
 import { lessons } from './tutorial.js'
+import { bindingText, bindingVersion } from './keybindings.js'
 
 // Render the same shot solver as the court. Keep the demo on its own clock
 // and pause rendering it while the player is tracking a live ball.
@@ -74,7 +75,7 @@ export function makeCoach(canvas) {
     if (!toss) b.y += 0.19 * age - 4.905 * age * age
     ball.visible = !walk && (toss || Math.abs(age) < 0.21)
     ball.position.set(b.x, b.y, b.z)
-    const plan = { ...hit, phase: demo?.phase, hidden: false, headGap: 0.25 }
+    const plan = { ...hit, phase: demo?.phase }
     update(
       p,
       b,
@@ -182,7 +183,7 @@ export function homeControls(home, toggleSound) {
       if (document.fullscreenElement) await document.exitFullscreen()
       else await document.documentElement.requestFullscreen()
     } catch {
-      fs.querySelector('span').textContent = '请按 F11'
+      fs.querySelector('span').textContent = document.documentElement.classList.contains('touch-play') ? '无法全屏' : '请按 F11'
     }
   }
   document.addEventListener(
@@ -191,8 +192,19 @@ export function homeControls(home, toggleSound) {
   )
 }
 
+function lessonKeys(i, row, direction, touch) {
+  if (!i) return touch ? ['摇杆', '← 左移', '→ 右移'] : ['A', 'D', '左右移动']
+  if (row.serve != null) {
+    const sweep = direction < 0 ? '← 侧扫' : '→ 侧扫'
+    return [touch ? '引拍' : '空格', touch ? '正手' : '左键', row.serve ? sweep : '抛球后出手']
+  }
+  const hand = row.hand > 0 ? (touch ? '正手' : '鼠标左键') : (touch ? '反手' : '右键或 F')
+  const flat = touch ? '按住不滑' : '平稳前送'
+  return [hand, row.brush ? (row.brush > 0 ? '↑ 向上刷' : '↓ 向下切') : flat]
+}
+
 export function createLessons(select) {
-  let demo, displayed
+  let demo, displayed, keysVersion
   const map = [],
     road = []
   for (const [i, row] of lessons.entries()) {
@@ -223,8 +235,10 @@ export function createLessons(select) {
       } catch {}
       summary()
     }
-    if (row !== displayed || completed) {
+    const touch = document.documentElement.classList.contains('touch-play')
+    if (row !== displayed || completed || keysVersion !== bindingVersion) {
       displayed = row
+      keysVersion = bindingVersion
       for (const [j, button] of map.entries()) {
         const name = game.lessons[j].name
         button.querySelector('b').textContent = name
@@ -239,20 +253,13 @@ export function createLessons(select) {
       }
       set('lessonCount', '新手教程　' + String(i + 1).padStart(2, '0') + ' / ' + lessons.length)
       set('lessonTitle', row.name)
-      set('lessonCue', game.direction < 0 ? row.cue.replace('向右短扫', '向左短扫') : row.cue)
-      const keys =
-        i === 0
-          ? ['A', 'D', '左右移动']
-          : row.serve != null
-            ? ['空格', '左键', row.serve ? (game.direction < 0 ? '← 侧扫' : '→ 侧扫') : '抛球后出手']
-            : [
-                row.hand > 0 ? '鼠标左键' : '鼠标右键',
-                row.brush ? (row.brush > 0 ? '↑ 向上刷' : '↓ 向下切') : '平稳前送',
-              ]
+      const cue = touch ? row.touchCue : row.cue
+      set('lessonCue', game.direction < 0 ? cue.replace('向右短扫', '向左短扫') : cue)
+      const keys = lessonKeys(i, row, game.direction, touch)
       get('lessonKeys').replaceChildren(
         ...keys.map((label) => {
           const k = document.createElement('kbd')
-          k.textContent = label
+          k.textContent = touch ? label : bindingText(label)
           return k
         }),
       )
@@ -272,13 +279,13 @@ export function createLessons(select) {
     const hint = busy
       ? pending
         ? game.remaining
-          ? '准备引拍'
-          : '现在击球'
+          ? (touch ? (row.hand > 0 ? '准备按正手' : '准备按反手') : '准备引拍')
+          : (touch && row.brush ? (row.brush > 0 ? '↑ 上滑松手' : '↓ 下滑松手') : '现在击球')
         : stroke
           ? '已击球 · ' + stroke.label
           : game.phase === 'toss'
-            ? '左键蓄力，等待球下落'
-            : '松开空格抛球'
+            ? (touch ? '按住正手，等球下落' : '左键蓄力，等待球下落')
+            : (touch ? '松手抛球' : '松开空格抛球')
       : ''
     set(
       'lessonStatus',
@@ -287,7 +294,7 @@ export function createLessons(select) {
     for (const [j, bar] of [...get('lessonGauge').children].entries()) bar.classList.toggle('done', count > j)
     get('lessonPrev').disabled = i === 0
     get('lessonFeed').hidden = i === 0 || game.done || busy
-    set('lessonFeed', serve ? '空格　按住引拍' : '空格　送一球')
+    set('lessonFeed', (touch ? '' : '空格　') + (serve ? '按住引拍' : '送一球'))
     set('lessonNext', i === lessons.length - 1 ? '回主菜单' : game.done ? '下一课 →' : '跳过 →')
     get('lessonNext').classList.toggle('passed', game.done)
   }

@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as T from 'three'
 import { serviceBeat, serveCamera, tossPhase } from '../src/service-motion.js'
+import { receiveEye, receivingServe } from '../src/receive-view.js'
 import { styles, tossHeight, movementYaw, turnView, viewYaw } from '../src/motion.js'
 import { Game } from '../src/game.js'
 import { Match } from '../server/match.js'
@@ -67,7 +68,42 @@ test('the toss hand lifts then withdraws, without reversing at the apex', () => 
   }
 })
 
-test('solo receive closeup saves time outside the brush window', () => {
+test('the receive lock follows the serving seat through setup and toss and ends at contact', () => {
+  for (const server of [0, 1]) {
+    const m = new Match(undefined, server)
+    const check = (locked) => {
+      assert.equal(receivingServe(m.state(server)), false)
+      assert.equal(receivingServe(m.state(1 - server)), locked)
+    }
+    check(true)
+    m.input(server, { op: 'charge' })
+    check(true)
+    m.input(server, { op: 'toss' })
+    check(true)
+    m.input(server, { op: 'press', v: 1 })
+    m.input(server, { op: 'release', v: 1 })
+    for (let i = 0; i < 100 && m.current.phase === 'toss'; i++) m.update(0.01)
+    assert.equal(m.current.phase, 'play')
+    assert.equal(m.current.rally, 1)
+    check(false)
+  }
+  assert.equal(receivingServe({ phase: 'ready', training: true, server: -1 }), false)
+  for (const phase of ['point', 'over']) assert.equal(receivingServe({ phase, server: -1 }), false)
+})
+
+test('live eye and mirrored receiver eye agree at any stance and crouch depth', () => {
+  const camera = new T.PerspectiveCamera()
+  for (const crouch of [0, 0.35, 1]) {
+    const player = { x: 0.54, z: 2.2, crouch }
+    const eye = receiveEye(player, 1, 1, camera.position)
+    assert.equal(eye, camera.position)
+    assert.ok(Math.abs(eye.y - (1.553 - 0.39 * T.MathUtils.smoothstep(crouch, 0, 1))) < 1e-9)
+    assert.deepEqual(receiveEye({ ...player, x: -player.x, z: -player.z }, 1, -1),
+      { x: -eye.x, y: eye.y, z: -eye.z })
+  }
+})
+
+test('solo receive saves time outside the brush window', () => {
   const g = new Game()
   g.server = -1
   g.ready()

@@ -1,0 +1,95 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { Match } from '../server/match.js'
+import { Game } from '../src/game.js'
+import { dt } from '../src/physics.js'
+import { athletes, handedness } from '../src/characters.js'
+import { hookOffset, recordServeView } from '../src/serve-visibility.js'
+
+test('both hook stances vary continuously, including full, half and edge cover for every profile', () => {
+  for (const id of Object.keys(athletes)) {
+    const ball = { x: -0.305 * handedness(id), y: 1.135, z: 1.58 }
+    for (const conceal of [true, false]) {
+      const offsets = []
+      for (const u of [0, 0.25, 0.5, 0.65, 0.8, 0.99]) {
+        const hook = hookOffset(ball, 1, id, conceal, () => u)
+        offsets.push(hook)
+        const launch = { hook }
+        recordServeView({ launch, ball, server: 1, ai: { x: 0, z: -2.04 }, time: 0 }, id)
+        assert.equal(launch.hidden, conceal)
+        if (!conceal) assert.equal(launch.coverage, 0)
+        else if (u === 0) assert.equal(launch.coverage, 1)
+        else if (u === 0.65) assert.ok(Math.abs(launch.coverage - 0.5) < 0.05)
+        else if (u === 0.99) assert.ok(launch.coverage > 0 && launch.coverage < 0.2)
+      }
+      for (const axis of ['x', 'y', 'z']) {
+        assert.equal(new Set(offsets.map(offset => offset[axis])).size, offsets.length)
+      }
+    }
+  }
+})
+
+test('PvP measures the actual receiver at contact, then freezes the view for both seats and review', t => {
+  t.mock.method(Math, 'random', () => 0.65)
+  for (const first of [0, 1]) for (const id of ['ma', 'dazuo']) for (const x of [0, -1, 1]) {
+    const match = new Match([id, id], first)
+    const other = 1 - first
+    const send = (op, v) => match.input(first, { op, v })
+    send('cycle', 1)
+    send('cycle', 1)
+    send('conceal', true)
+    send('charge')
+    send('toss')
+    const hook = { ...match.current.launch.hook }
+    assert.equal(match.current.launch.hidden, undefined)
+    send('press', 1)
+    send('release', 1)
+    const receiver = match.games[other].human
+    receiver.x = x * handedness(id)
+    if (x) match.input(other, { op: 'down', v: 'ShiftLeft' })
+    for (let i = 0; i < 240 && match.current.phase === 'toss'; i++) match.update(dt)
+    assert.equal(match.active, other)
+    const { launch } = match.current
+    assert.ok(Math.abs(launch.eye.x + receiver.x) < 1e-8)
+    assert.ok(Math.abs(launch.eye.y - (x ? 1.163 : 1.553)) < 1e-8)
+    assert.equal(launch.hidden, x >= 0)
+    if (x === 0) assert.ok(launch.coverage > 0.4 && launch.coverage < 0.6)
+    const saved = structuredClone(launch)
+    receiver.x += 1
+    match.input(other, { op: 'challenge' })
+    for (const seat of [first, other]) {
+      const state = match.state(seat)
+      assert.deepEqual(state.launch, saved)
+      assert.deepEqual((seat === first ? state.human : state.ai).swing.hook, hook)
+      assert.equal(state.review.hidden, saved.hidden)
+    }
+  }
+})
+
+test('CPU serves and human serves use the same projected ball, even with only its edge covered', t => {
+  const sequence = []
+  t.mock.method(Math, 'random', () => sequence.shift() ?? 0.9)
+  for (const server of [1, -1]) {
+    const g = new Game()
+    g.server = server
+    g.kind = 2
+    g.ready()
+    g.cpuStyle = 2
+    g.setConcealment(true)
+    if (server === -1) sequence.push(0.5, 0.1) // toss charge, then concealment choice
+    g.start()
+    if (server === 1) {
+      g.press(1)
+      g.release(1)
+    }
+    for (let i = 0; i < 360 && g.phase === 'toss'; i++) g.tick(dt)
+    assert.equal(g.rally, 1)
+    assert.equal(g.launch.hidden, true)
+    assert.ok(g.launch.coverage > 0 && g.launch.coverage < 0.3)
+    assert.equal(g.launch.deflected, undefined)
+    assert.equal(g.challenge(-server), true)
+    assert.equal(g.review.hidden, true)
+    g.tick(4)
+    assert.deepEqual(g.score, server === 1 ? [0, 1] : [1, 0])
+  }
+})

@@ -17,9 +17,12 @@ const lobby = createLobby(players,send,(ws,game,seat,start)=>{
 })
 const activeRanks = new Map()
 const board = boardStore(join(process.env.STATE_DIRECTORY || process.cwd(),'rankings.json'))
-const server = new WebSocketServer({
-  host: '127.0.0.1',
-  port: 18763,
+// An opt-in phone preview shares its HTTP port with the regular room server.
+export const server = new WebSocketServer({
+  ...(process.env.RALLY_PHONE_PREVIEW === '1' ? { noServer: true } : {
+    host: '127.0.0.1',
+    port: 18763,
+  }),
   path: '/pvp',
   maxPayload: 1024,
   verifyClient: ({ origin }) => origin === process.env.RALLY_ORIGIN && !!origin,

@@ -206,6 +206,7 @@ export function serviceStroke(kind, charge, height, y, motion = neutral, hand = 
 }
 
 export function spinName(top, side) {
+  if (top === 0 && side === 0) return '不转'
   const horizontal = Math.abs(side) > 23 ? (side > 0 ? '右侧' : '左侧') : ''
   const vertical = Math.abs(top) > 19 ? (top > 0 ? '上' : '下') : ''
   return horizontal || vertical ? horizontal + vertical + '旋' : '弱旋'

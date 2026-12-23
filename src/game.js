@@ -1,11 +1,13 @@
 import { L, W, R, clamp, mix, placeServe, blank, advance, drive, predict } from './physics.js'
 import { athlete, handedness, extraReach, shoutSkill, captainSkill, chopSkill, heartSkill, jpenSkill, resilienceSkill, opponentOf, playableId, manongSkills, swapSkill } from './characters.js'
+import { newGojo, endGojoRally, canCast, requestCast, advanceGojo, fieldForce, sixEyesRate, timeToSample } from './gojo.js'
 import { HELL_LEVEL } from './difficulty.js'
 import { newManong, criticalDrive, settleManong } from './manong.js'
 import { advanceActions } from './emotes.js'
 import { canReview, challenge, judgeServe, advanceReview } from './review.js'
+import { hookOffset, recordServeView } from './serve-visibility.js'
 import { Series } from './series.js'
-import { normalizeEquipment, equippedServe, penBackhand, rubberReturn, surfaceFor } from './equipment.js'
+import { normalizeEquipment, equippedServe, isLongPips, penBackhand, rubberReturn, surfaceFor } from './equipment.js'
 import { airDepth, airShot, cpuRallyPlan, cpuSpeed, jammedFlick, jumpAge, jumpLift, jumpTiming, manongAim, shortContact, smashHeight } from './tactics.js'
 import {
   freshCondition, applyShout, form, returnForm, exert, spendJump, spendStroke, landedReturn, settlePoint, canTakeTimeout, takeTimeout, cpuNeedsTimeout,
@@ -29,25 +31,37 @@ const closestStance = 1.47
 const sideStance = W + 0.38
 const crouchTiming = { lower: 0.075, rise: 0.215 }
 const dashHold = 0.12 // Wall seconds on the second press, regardless of rally speed.
+const touchCrossCost = 1.35
 const lowBall = 0.485
 const directions = { KeyA: [-1, 0], KeyD: [1, 0], KeyW: [0, -1], KeyS: [0, 1] }
 export const isMoveKey = (code) =>
   typeof code === 'string' && (Object.hasOwn(directions, code) || code === 'ShiftLeft' || code === 'ShiftRight')
 const rand = () => 2 * Math.random() - 1
 
-// Both PvP seats receive facing -Z. Redirect the actual outgoing velocity
-// after racket and rubber effects, keeping the shot's speed and spin.
-function deflectReturn(ball) {
+// Slide around the corners. Both ordinary footwork and skill forces must
+// respect the apron, including a CPU pulled forward by the moving ball.
+function moveOnCourt(p, x, z, side) {
+  p.x = clamp(x, -2.85, 2.85)
+  if (side * p.z < closestStance && Math.abs(p.x) < sideStance)
+    p.x = Math.sign(p.x || 1) * sideStance
+  p.z = side * clamp(side * z, Math.abs(p.x) < sideStance ? closestStance : 0.48, 5.65)
+}
+
+// Both PvP seats receive facing -Z, while a solo CPU receives facing +Z.
+// Redirect the outgoing shot in the receiver's frame, retaining speed and spin.
+function deflectReturn(ball, side) {
   const yaw = rand() * Math.PI / 4 // 45° to either side
   const pitch = (15 + rand() * 30) * Math.PI / 180 // from a downward skid to a high pop
   const speed = Math.hypot(ball.vx, ball.vy, ball.vz)
   const horizontal = speed * Math.cos(pitch)
-  ball.vx = horizontal * Math.sin(yaw)
+  ball.vx = side * horizontal * Math.sin(yaw)
   ball.vy = speed * Math.sin(pitch)
-  ball.vz = -horizontal * Math.cos(yaw)
+  ball.vz = -side * horizontal * Math.cos(yaw)
 }
 
-export function technique(depth, over, hand, power, high, spin, up = 0, skill, equipment, profile) {
+export function technique(depth, over, hand, power, high, incomingTop, up = 0, skill, equipment, profile) {
+  // Windup, HUD and contact must agree on whether the stroke needs to lift backspin.
+  const spin = isLongPips(equipment, hand) ? 0 : incomingTop
   const chop = skill === chopSkill
   if (up <= -brushThreshold) {
     const cutPower = chop ? chopSkill.cutPower : 0.66
@@ -170,6 +184,7 @@ export class Game {
     if (this._athleteId === id) return
     const changedHand = handedness(id) !== this.direction
     this._athleteId = id
+    this.gojo = newGojo(id)
     this.resetConditions()
     if (changedHand && this.phase === 'ready' && this.server === 1) {
       this.human.x = this.startX
@@ -200,6 +215,8 @@ export class Game {
   resetAbilities() {
     if (this.human) this.human.shoutAge = this.human.emote = null
     this.manong = this.hell ? newManong() : null
+    this.gojo = newGojo(this.athleteId)
+    this.rivalGojo = null
     this.hideServe = false
     this.skillActive = false
     this.skillUsed = false
@@ -225,6 +242,22 @@ export class Game {
     if (this.skill === shoutSkill) return !this.shouting
     if (this.review || this.diveCut != null || this.timeout) return false
     return this.skill === captainSkill && this.server === 1 && this.phase === 'ready'
+  }
+  get sixEyes() {
+    return this.ballRate < 1
+  }
+  get ballRate() {
+    return sixEyesRate(this)
+  }
+  get purpleActive() {
+    return this.phase === 'point' &&
+      (this.gojo?.field?.kind === 'purple' || this.rivalGojo?.field?.kind === 'purple')
+  }
+  canUseGojo(kind) {
+    return canCast(this, kind)
+  }
+  useGojo(kind, mine = true) {
+    return requestCast(this, kind, mine)
   }
   get shouting() {
     return this.human.shoutAge != null
@@ -255,11 +288,13 @@ export class Game {
   }
   // Only scored points advance cooldowns. Replays keep the original activation.
   finishSkillPoint() {
+    endGojoRally(this.gojo, true)
     this.skillCooldown = this.skillUsed ? this.skill.cooldown : Math.max(0, this.skillCooldown - 1)
     this.skillActive = this.skillUsed = false
   }
   ready() {
     this.phase = 'ready'
+    endGojoRally(this.gojo, false)
     if (this.manong) this.manong.swapFrom = this.manong.drain = null
     this.diveCut = null
     this.charging = null
@@ -351,7 +386,7 @@ export class Game {
     // The other combos' travel requirement and post-step grace do not apply.
     return !this.crouching && !this.human.crouch && this.dash?.x === -this.direction
   }
-  keyDown(code, ms) {
+  keyDown(code, ms, input) {
     if (this.review || this.diveCut != null || this.timeout || this.keys.has(code)) return
     this.keys.add(code)
     if (['point', 'over'].includes(this.phase) || this.recovering ||
@@ -364,10 +399,10 @@ export class Game {
       return
     }
     if (!directions[code]) return
-    const prior = this.lastTap
+    const prior = input?.walk === true ? null : this.lastTap
     this.dash = this.chain = null
     const repeat = prior?.code === code && ms >= prior.ms && ms - prior.ms <= 300
-    this.lastTap = { code, ms, repeat, held: 0 }
+    this.lastTap = { code, ms, repeat, held: 0, touch: input?.touch === true }
   }
   keyUp(code) {
     this.keys.delete(code)
@@ -406,6 +441,9 @@ export class Game {
     return !!this.online && !this.ranked
   }
   get rate() {
+    return this.baseRate
+  }
+  get baseRate() {
     if (this.review) return 1
     // Only the airborne toss runs in real time. Both seats use the same
     // rally clock from racket contact, without the solo receive assist.
@@ -502,7 +540,7 @@ export class Game {
     this.start(charge)
   }
   start(charge = 0) {
-    if (this.timeout) return
+    if (this.timeout || this.purpleActive) return
     if (this.phase === 'over') {
       if (!this.nextGame()) this.reset()
       return
@@ -526,10 +564,6 @@ export class Game {
     const height = tossHeight(charge)
     this.launch = { charge, kind, height, velocity: Math.sqrt(19.62 * height) }
     if (ai) this.launch.draw = draw
-    if (kind === 2 && (!this.online || this.pvpHooks)) {
-      this.launch.hidden = this.hookRules && (ai ? Math.random() < 0.32 : this.hideServe)
-      this.launch.headGap = 0.13 + Math.random() * 0.20
-    }
     if (!ai && this.skillActive && this.skill === captainSkill && (this.isPvp || kind === 2)) {
       if (this.isPvp) this.launch.captainServe = true
       else this.launch.penaltyFactor = this.skill.penaltyFactor
@@ -537,6 +571,10 @@ export class Game {
     }
     this.ball = this.origin()
     this.ball.vy = this.launch.velocity
+    if (kind === 2 && this.hookRules) {
+      const conceal = ai ? Math.random() < 0.32 : this.hideServe
+      this.launch.hook = hookOffset(this.ball, this.server, ai ? opponentOf(this).id : this.athleteId, conceal)
+    }
     if (ai) this.launch.stroke = this.planServe()
     this.event('toss')
   }
@@ -583,6 +621,8 @@ export class Game {
     this.launch.wind = p.wind
     this.launch.stroke = stroke
     this.pendingServe = null
+    // PvP has the receiver's actual stance only on the other seat.
+    if (this.hookRules && !this.isPvp) recordServeView(this, s === 1 ? this.athleteId : opponentOf(this).id)
     this.ball = placeServe(this.ball, stroke.aim * s, stroke)
     this.phase = 'play'
     this.clock = 0
@@ -606,6 +646,17 @@ export class Game {
   }
   strike(p, s, hand, label, service = false, power = 0.5, quality = 1, critical = false) {
     const b = this.ball
+    // Every valid return, including a CPU critical, passes here before
+    // prediction and PvP handoff. Stacking concealment and 藏锋 rolls once.
+    const specialReceive = !service && this.rally === 1 && s === -this.server &&
+      (this.launch?.hidden || this.launch?.captainServe)
+    const deflected = specialReceive && !isLongPips(s === 1 ? this.equipment : this.rivalEquipment, hand)
+    if (specialReceive) {
+      if (deflected) {
+        deflectReturn(b, s)
+        this.launch.deflected = true
+      } else this.launch.neutralized = true
+    }
     p.emote = null
     p.airSwing = null
     if (label === '倒地爆冲') this.diveCut = 0
@@ -617,8 +668,7 @@ export class Game {
       impact: clamp(0.15 + 0.53 * power + Math.hypot(b.vx, b.vz) * 0.032, 0, 1),
       brush: s === 1 ? { x: this.motion.across, y: this.motion.up } : null,
       kind: service ? this.launch.kind : null,
-      hidden: service && this.launch.hidden,
-      headGap: service ? this.launch.headGap : null,
+      hook: service ? this.launch.hook : undefined,
       originX: p.x,
       originZ: p.z,
       top: b.top,
@@ -661,15 +711,17 @@ export class Game {
       const hand = optimal.x < -0.13 ? 1 : -1
       const x = optimal.x + (hand === 1 ? 0.39 : -0.155)
       const z = -clamp(-optimal.z + 0.4, 1.53, 3.15)
-      const obscured = service && this.launch.hidden
-      const misread = service && (obscured || Math.random() < [0.48, 0.15, 0.01, 0][this.level])
+      const readSpin = service && !isLongPips(this.rivalEquipment, hand)
+      const obscured = readSpin && this.launch.hidden
+      const misread = readSpin && (obscured || Math.random() < [0.48, 0.15, 0.01, 0][this.level])
       const guessed = misread ? [-0.72, -0.12, 0.55][Math.floor(Math.random() * 3)] : clamp(-b.top / 165, -0.45, 0.72)
       this.plan = { hand, x, z, delay: [0.34, 0.29, 0.21, 0.11][this.level] + rand() * 0.055,
-        misread, motion: service ? { ...neutral, up: guessed, across: obscured ? rand() * 0.4 : -b.side / 380 } : neutral }
+        misread, motion: readSpin ? { ...neutral, up: guessed, across: obscured ? rand() * 0.4 : -b.side / 380 } : neutral }
     }
     this.event('bat', Math.hypot(b.vx, b.vz))
+    return deflected
   }
-  move(t, phase = this.phase, matchRate) {
+  move(t, phase = this.phase, matchRate, court = this) {
     const p = this.human
     const live = !this.training && (phase === 'play' || phase === 'toss')
     const playerForm = form(!this.training && this.conditions[0])
@@ -682,7 +734,7 @@ export class Game {
         this.lastTap = null
         if (tap.repeat) {
           const [x, z] = directions[tap.code]
-          this.dash = { code: tap.code, x, z, begin: this.time, startX: p.x, startZ: p.z }
+          this.dash = { code: tap.code, x, z, begin: this.time, startX: p.x, startZ: p.z, touch: tap.touch }
         }
       }
     }
@@ -732,6 +784,7 @@ export class Game {
     const response = 1 - Math.exp(-t * (jumpLift(age) ? 5 : 17) * playerForm.response)
     p.vx = mix(p.vx, dx * speed, response)
     p.vz = mix(p.vz, dz * speed, response)
+    if (phase === 'play') fieldForce(court, p, response, court === this ? 1 : -1)
     // The last fraction of a millimetre per second otherwise prevents
     // idle snapshots indefinitely. Preserve braking and direction changes.
     if (!x && !z) {
@@ -749,14 +802,7 @@ export class Game {
     } else if (setup) {
       p.x = clamp(xNext, -0.85 - offset, 0.85 - offset)
       p.z = clamp(zNext, 1.84, 3.05)
-    } else {
-      // Slide around the two corners. An athlete along the sideline can
-      // close in on a wide short ball without walking through the table.
-      p.x = clamp(xNext, -2.85, 2.85)
-      if (p.z < closestStance && Math.abs(p.x) < sideStance)
-        p.x = Math.sign(p.x || 1) * sideStance
-      p.z = clamp(zNext, Math.abs(p.x) < sideStance ? closestStance : 0.48, 5.65)
-    }
+    } else moveOnCourt(p, xNext, zNext, 1)
     if (p.x !== xNext) p.vx = 0
     if (p.z !== zNext) p.vz = 0
     if (quick && !tossing) {
@@ -770,7 +816,11 @@ export class Game {
     if (this.special && !this.recovering && !p.crouch && this.time < this.special.until) this.step = this.special.label
     const pace = Math.hypot(p.vx, p.vz)
     p.phase += t * pace * (p.cross ? 4.3 : 6)
-    if (live) exert(this.conditions[0], t, pace, playerForm.cost)
+    if (live) {
+      // Charge the actual lateral run, never a gesture, a pending tap or a stationary hold.
+      const cross = p.cross && move.touch && !crouching && !this.recovering && age >= jumpTiming.ready
+      exert(this.conditions[0], t, pace, playerForm.cost * (cross ? touchCrossCost : 1))
+    }
     p.wind = this.queue?.power ?? this.power
     if (tossing)
       p.wind = clamp(0.08 + 0.21 * this.launch.charge + this.power * 0.8 + this.motion.speed * 0.12, 0, 1)
@@ -796,10 +846,19 @@ export class Game {
       tz = active ? plan.z : defend ? -2.86 : rest ? -1.94 : a.z
     const d = Math.hypot(tx - a.x, tz - a.z)
     const scale = Math.min(10, max / (d + 0.001))
-    a.vx = mix(a.vx, (tx - a.x) * scale, t * 16 * cpuForm.response)
-    a.vz = mix(a.vz, (tz - a.z) * scale, t * 16 * cpuForm.response)
-    a.x += a.vx * t
-    a.z += a.vz * t
+    const cpuResponse = t * 16 * cpuForm.response
+    a.vx = mix(a.vx, (tx - a.x) * scale, cpuResponse)
+    a.vz = mix(a.vz, (tz - a.z) * scale, cpuResponse)
+    if (phase === 'play' && this.gojo) {
+      fieldForce(this, a, cpuResponse)
+      const x = a.x + a.vx * t, z = a.z + a.vz * t
+      moveOnCourt(a, x, z, -1)
+      if (a.x !== x) a.vx = 0
+      if (a.z !== z) a.vz = 0
+    } else {
+      a.x += a.vx * t
+      a.z += a.vz * t
+    }
     const cpuPace = Math.hypot(a.vx, a.vz)
     a.phase += t * cpuPace * 6
     if (live) exert(this.conditions[1], t, cpuPace, cpuForm.cost)
@@ -851,8 +910,8 @@ export class Game {
     if (jumping && hit.dz > 0.1) {
       if (age < jumpTiming.hit && (hand === 1 ? b.y >= smashHeight : b.y >= 0.99)) return
       if (hand === 1 && b.y < smashHeight && b.vy > 0 && this.samples.some(k =>
-        k.t > this.elapsed && k.t - this.elapsed + age <= jumpTiming.lastHit &&
-        k.y >= smashHeight && (p.z - k.z) * s > 0.1)) return
+        k.t > this.elapsed && k.y >= smashHeight && (p.z - k.z) * s > 0.1 &&
+        timeToSample(this, k) + age <= jumpTiming.lastHit)) return
     }
     const motion = ai ? this.plan.motion ?? neutral : this.motion
     const charge = ai
@@ -1012,27 +1071,19 @@ export class Game {
     const error = jam ? 0 : (1 - quality) * (power + 0.24) * stats.spread
     this.ball.vy += rand() * 0.52 * error - 0.13 * error
     const effect = receiveEffect(b, power, motion, hit.fit, s)
-    // A clean read lets the receiver compensate for spin at contact.
-    // Concealed serves always enter the guessing branch at every level.
-    const cleanReceive = ai && this.rally === 1 && !this.plan.misread
+    // A bad read can only kick the ball off a surface sensitive to spin.
+    const misread = ai && this.rally === 1 && kick > 0 && this.plan.misread
+    const cleanReceive = ai && this.rally === 1 && !misread
     const read = cleanReceive ? [1, 0.55, 0.08, 0.04][this.level] : ai && this.hell && this.rally > 1 ? 0.22 : 1
     const residual = kick * (jam ? 0 : lob || air ? 0.18 : read)
     this.ball.vx += rand() * 0.43 * error + effect.dx * residual
     this.ball.vy += effect.dy * residual
-    if (!jam && ai && this.rally === 1 && this.plan.misread && Math.random() < clamp((Math.abs(b.top) + Math.abs(b.side)) / 145, 0.18, 0.88)) {
+    if (!jam && misread && Math.random() < clamp((Math.abs(b.top) + Math.abs(b.side)) / 145, 0.18, 0.88)) {
       this.ball.vy += b.top < -18 ? -1.6 : 0.95
       this.ball.vx += b.side * s * 0.013
     } else if (ai && !jam && !air && !lob && Math.random() < (cleanReceive ? [0.15, 0.055, 0.005, 0.002] : [0.15, 0.11, 0.06, 0.012])[this.level] + Math.max(0, 0.45 - quality) * 0.25)
       this.ball.vy -= 0.99
-    // Redirect once, even on a concealed captain serve. Do this before
-    // strike predicts the landing and hands the same flight to both seats.
-    const deflected = this.isPvp && !ai && this.server === -1 && this.rally === 1 &&
-      (this.launch?.captainServe || this.launch?.hidden)
-    if (deflected) {
-      deflectReturn(this.ball)
-      this.launch.deflected = true
-    }
-    this.strike(p, s, hand, combo || label, false, power, quality)
+    const deflected = this.strike(p, s, hand, combo || label, false, power, quality)
     if (save) this.note = '低位救球 · 放高球'
     if (lateralLoop) this.note = lateralLoop
     if (!ai) {
@@ -1050,7 +1101,7 @@ export class Game {
     }
     if (!deflected && effect.dy * residual < -0.22) this.spinFault = '下旋未托起'
     if (!deflected && effect.dy * residual > 0.16) this.spinFault = '上旋未压住'
-    if (jam) this.note = ai ? '对方强拧长球冒高' : '长球强拧冒高 · S 退台防扣杀'
+    if (jam && !deflected) this.note = ai ? '对方强拧长球冒高' : '长球强拧冒高 · S 退台防扣杀'
     if (!ai) {
       const reading = Math.round(3.6 * Math.hypot(this.ball.vx, this.ball.vz, this.ball.vy)) + ' km/h'
       const contactLabel = quality > 0.74 ? '甜区击球' : quality > 0.44 ? '成功触球' : '勉强回球'
@@ -1071,7 +1122,7 @@ export class Game {
     this.pendingServe = null
     this.human.cross = false
     this.winner = winner
-    const failedReceive = this.isPvp && this.rally === 2 && this.remaining > 0 && this.launch?.deflected
+    const failedReceive = this.rally === 2 && this.remaining > 0 && this.launch?.deflected
     this.cause = failedReceive
       ? (this.launch.captainServe ? '藏锋' : '遮挡发球') + ' · 触拍弹飞 · ' + cause
       : cause
@@ -1105,6 +1156,11 @@ export class Game {
     this.clock += t
     if (this.phase === 'over') return
     if (this.phase === 'point') {
+      if (this.purpleActive) {
+        advanceGojo(this, t / this.rate)
+        if (!this.purpleActive) this.ready()
+        return
+      }
       if (this.clock > 0.65 && !this.recovering) {
         const k = 1 - Math.exp(-t * 8)
         this.human.x = mix(this.human.x, this.server === 1 ? this.startX : 0, k)
@@ -1116,6 +1172,7 @@ export class Game {
       return
     }
     this.move(t)
+    if (this.phase === 'play' && (this.gojo || this.rivalGojo)) advanceGojo(this, t / this.rate)
     if (this.phase === 'ready') {
       this.ball = this.origin()
       return
@@ -1136,10 +1193,15 @@ export class Game {
       else if (this.ball.y < zone.min) this.point(-1, '错过击球时机')
       return
     }
-    this.elapsed += t
+    // Slow flight, gravity and spin decay together. Movement, charge, field
+    // duration and the game clock keep their normal cadence. The buffered
+    // contact window still covers the same portion of the incoming shot.
+    const flight = t * this.ballRate
+    this.elapsed += flight
+    if (this.queue) this.queue.until += t - flight
     const b = this.ball,
       s = this.receiver,
-      event = advance(b, t)
+      event = advance(b, flight)
     if (event === 'clipnet') {
       this.note = '擦网球'
       this.letServe = this.rally === 1
@@ -1164,6 +1226,10 @@ export class Game {
       this.remaining--
       if (event === 'edge') this.note = '擦边球'
       if (this.letServe && this.remaining === 0) {
+        // The field clock stops during the replay break. Clear both seats
+        // now so the effect can't freeze over the table or spend another cast.
+        endGojoRally(this.gojo, false)
+        endGojoRally(this.rivalGojo, false)
         this.warning = true
         this.phase = 'point'
         this.clock = 0

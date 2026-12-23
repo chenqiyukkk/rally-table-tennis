@@ -39,6 +39,7 @@ try {
   for (const type of ['short', 'medium', 'long']) {
     await click(`[data-rubber=${type}]`)
     assert.equal(await selected('rubber'), type)
+    if (type === 'long') assert.match(await page.innerText('#rubberHint'), /全部来球旋转.*勾手.*藏锋.*弹飞/)
     const face = await faceImage()
     assert.ok(!seen.some(previous => previous.equals(face)), 'Each sheet should have a distinct texture')
     seen.push(face)

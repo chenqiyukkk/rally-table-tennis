@@ -10,6 +10,7 @@ import * as T from 'three'
 import clips from '../assets/strokes.json' with { type: 'json' }
 import practice from '../assets/training.json' with { type: 'json' }
 import { clamp, mix } from './physics.js'
+import { timeToSample } from './gojo.js'
 
 const smooth = T.MathUtils.smoothstep
 const vec = (row, i) => new T.Vector3().fromArray(row, i).multiplyScalar(0.001)
@@ -46,7 +47,7 @@ export function prepareStroke(game) {
   const id = profile.id
   const extra = extraReach(id)
   const contact = predictedContact(game, player, extra)
-  const age = game.elapsed - contact.t
+  const age = -timeToSample(game, contact)
   if (age < -0.32 || age > 0.055) return null
   const lateral = (contact.x - player.x) * s * handedness(id)
   if (Math.abs(lateral) > 0.94 + extra || Math.abs(contact.z - player.z) > 1.04) return null

@@ -1,11 +1,13 @@
 import { Game, isMoveKey } from '../src/game.js'
 import { judgeServe } from '../src/review.js'
+import { recordServeView } from '../src/serve-visibility.js'
 import { dt, clamp } from '../src/physics.js'
 import { neutral } from '../src/motion.js'
 import { normalizeEquipment } from '../src/equipment.js'
 import { canTakeTimeout, takeTimeout, settlePoint } from '../src/condition.js'
 import { shoutSkill } from '../src/characters.js'
 import { advanceActions, canEmote, normalizeWheel } from '../src/emotes.js'
+import { advanceGojo } from '../src/gojo.js'
 
 // Only the server or current receiver advances the ball. Rotate the court
 // 180 degrees at each stroke so both seats use the same court-relative controls.
@@ -45,6 +47,8 @@ export class Match {
     for (const g of this.games) g.resetConditions()
     a.conditions[1] = b.conditions[0]
     b.conditions[1] = a.conditions[0]
+    a.rivalGojo = b.gojo
+    b.rivalGojo = a.gojo
   }
   ready() {
     this.receiveHand = null
@@ -104,7 +108,10 @@ export class Match {
       p.samples = g.samples.map(turn)
       p.landing = turn(g.landing)
       p.note = p.feedback = ''
-      if (p.rally === 1) judgeServe(p)
+      if (p.rally === 1) {
+        recordServeView(p, g.athleteId)
+        judgeServe(p)
+      }
       if (p.review) this.receiveHand = null
       // A held receive button only starts charging after the server strikes.
       if (this.receiveHand !== null) {
@@ -172,12 +179,26 @@ export class Match {
       return
     }
     if (this.current.phase === 'point') return
+    if (op === 'gojo') {
+      // The inactive player's ball and phase may be a full stroke behind.
+      // The authoritative court owns the decision for either caster.
+      const g = this.current
+      if (!g.useGojo(v, i === this.active)) return
+      if (g.purpleActive) {
+        const other = this.games[1 - this.active]
+        other.stopInput()
+        other.queue = other.human.emote = null
+        other.human.vx = other.human.vz = other.human.wind = 0
+        this.receiveHand = null
+      }
+      return
+    }
     if (Number.isFinite(yaw)) p.moveYaw = clamp(yaw, -Math.PI, Math.PI)
     if (m && typeof m === 'object')
       for (const k of Object.keys(neutral))
         if (Number.isFinite(m[k])) p.motion[k] = clamp(m[k], k === 'speed' ? 0 : -1, 1)
     if (isMoveKey(v)) {
-      if (op === 'down') p.keyDown(v, performance.now())
+      if (op === 'down') p.keyDown(v, performance.now(), m)
       if (op === 'up') p.keyUp(v)
     }
     if (op === 'jump' && this.current.phase === 'play') p.jump()
@@ -235,12 +256,15 @@ export class Match {
         g.clock += dt
         // Both players' pose clocks must continue through the point break.
         for (const player of this.games) player.time += dt
-        if (g.clock > 0.92 && !this.games.some(player => player.recovering)) this.ready()
+        if (g.purpleActive) {
+          advanceGojo(g, dt / g.rate)
+          if (!g.purpleActive) this.ready()
+        } else if (g.clock > 0.92 && !this.games.some(player => player.recovering)) this.ready()
         continue
       }
       if (g.phase === 'over') break
       other.time += dt
-      other.move(dt, g.phase, g.rate)
+      other.move(dt, g.phase, g.rate, g)
       g.tick(dt)
       this.settle()
     }
@@ -278,6 +302,8 @@ export class Match {
       challenged: g.challenged,
       skillActive: p.skillActive,
       skillCooldown: p.skillCooldown,
+      gojo: p.gojo,
+      rivalGojo: rival.gojo,
       held,
       receiveHand: side === -1 ? this.receiveHand : null,
       queue,
@@ -293,7 +319,7 @@ export class Match {
       ball: side === 1 ? g.ball : turn(g.ball),
       landing: side === 1 ? g.landing : turn(g.landing),
       score: [this.score[i], this.score[1 - i]],
-      winner: this.winner === i ? 1 : -1,
+      winner: g.purpleActive ? 0 : this.winner === i ? 1 : -1,
       server: p.server,
       receiver: g.receiver * side,
       feedback: p.feedback,
@@ -311,6 +337,7 @@ export class Match {
       events: this.events
         .filter(([name, , seat]) => name !== 'reset' || seat === i)
         .map(([name, v, seat]) => {
+          if (name === 'gojo') return [name, { ...v, mine: v.mine === (seat === i) }]
           if (name === 'shout' || name === 'skillCast') return [name, { ...v, mine: seat === i }]
           return [name, name === 'point' && ended ? (this.winner === i ? 1 : -1) : v]
         }),

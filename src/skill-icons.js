@@ -1,11 +1,27 @@
 import {
   athletes, captainSkill, chopSkill, heartSkill, jpenSkill, leftHandSkill, reachSkill,
-  resilienceSkill, shoutSkill, swapSkill,
+  resilienceSkill, shoutSkill, swapSkill, sixEyesSkill, blueSkill, redSkill, purpleSkill,
 } from './characters.js'
 
 // Solid silhouettes with open cuts stay readable at both lineup and cast sizes.
 // Keep the art keyed by the same skill objects as the roster, independent of the displayed names.
 const glyphs = new Map([
+  [sixEyesSkill, ['#8ae7ff',
+    'M0 16Q16 -2 32 16Q16 34 0 16ZM4 16Q16 3 28 16Q16 29 4 16Z' +
+    'M22 16A6 6 0 1 1 10 16A6 6 0 1 1 22 16ZM16 11L17 15L21 16L17 17L16 21L15 17L11 16L15 15Z' +
+    'M12 2L16 5L20 2L16 3ZM12 30L16 27L20 30L16 29Z']],
+  [blueSkill, ['#51adff',
+    'M20 16A4 4 0 1 1 12 16A4 4 0 1 1 20 16ZM16 2A14 14 0 0 0 2 16L0 14L5 22L10 14L7 16Q7 6 16 2Z' +
+    'M16 30A14 14 0 0 0 30 16L32 18L27 10L22 18L25 16Q25 26 16 30Z' +
+    'M10 10Q17 1 26 6L23 10Q18 6 10 10ZM22 22Q15 31 6 26L9 22Q14 26 22 22Z']],
+  [redSkill, ['#ff506a',
+    'M16 0L21 8L18 7V10H14V7L11 8ZM16 32L21 24L18 25V22H14V25L11 24Z' +
+    'M0 16L8 11L7 14H10V18H7L8 21ZM32 16L24 11L25 14H22V18H25L24 21Z' +
+    'M20 16A4 4 0 1 1 12 16A4 4 0 1 1 20 16ZM3 3L11 8L8 11ZM29 3L21 8L24 11ZM3 29L11 24L8 21ZM29 29L21 24L24 21Z']],
+  [purpleSkill, ['#c788ff',
+    'M2 16Q2 6 16 0Q8 8 8 12L0 16L8 20Q8 24 16 32Q2 26 2 16Z' +
+    'M30 16Q30 6 16 0Q24 8 24 12L32 16L24 20Q24 24 16 32Q30 26 30 16Z' +
+    'M16 3L19 13L27 16L19 19L16 29L13 19L5 16L13 13ZM16 13L18 16L16 19L14 16Z']],
   [captainSkill, ['#ff5866',
     'M6 16A8.5 8.5 0 0 1 21 8.5Q14 13.5 6 16Z M8 12Q9 6 15 6Q10 8 8 12Z' +
     'M1 25L9 20L2 19Q20 14 31 2Q23 20 1 25Z M9 29Q22 23 29 13L27 19L30 18Q22 27 9 29Z']],

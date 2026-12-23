@@ -53,8 +53,8 @@ export class Camp extends Game {
     this.attempts = this.valid = this.hits = this.streak = this.best = 0
     this.arm()
   }
-  get rate() {
-    return this.machine ? 0.72 : super.rate
+  get baseRate() {
+    return this.machine ? 0.72 : super.baseRate
   }
   get done() {
     return this.attempts >= this.settings.count

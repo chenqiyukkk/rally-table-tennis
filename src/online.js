@@ -10,6 +10,8 @@ import { rememberRankedPick } from './rank-loadout.js'
 const $ = id=>document.getElementById(id)
 const lobby = $('lobby')
 const fromDisk = location.protocol === 'file:'
+export const phonePreview = !!document.querySelector('meta[name="rally-phone-preview"]')
+export const web = phonePreview || location.protocol === 'https:' || ['localhost','127.0.0.1'].includes(location.hostname)
 export function multiplayer({ event, freeze, switchGame, look, rankStatus, roster, equipmentEditor, selectedAthlete, selectedEquipment, selectedWheel, voices, showPlayers, home, hud }) {
   let socket, match, playback, timer, pingAt, fromHome=false
   let lastMotion=0, motionKey=''
@@ -31,13 +33,13 @@ export function multiplayer({ event, freeze, switchGame, look, rankStatus, roste
     socket.send(JSON.stringify({op,v,m,yaw:match?.moveYaw,id:ui.pair?.id,equipment,vs,wheel}))
   }
   const ui=duelUI({send,roster,equipmentEditor,selectedAthlete,selectedEquipment,login:connect,logout(){close();open()}})
-  function input(op,v){
+  function input(op,v,motion){
     if(!match || match.phase==='over')return
     if (match.human.emote && (op==='press' || (op==='charge' && match.server===1 && match.phase==='ready'))) {
       playback.interruptEmote(match)
       voices.sync(0,null)
     }
-    send(op,v,look.read(performance.now()/1000))
+    send(op,v,motion ?? look.read(performance.now()/1000))
     // A quick swipe can begin and end between motion packets. Send the
     // next sample even when it matches the previous idle position.
     motionKey=''
@@ -207,7 +209,7 @@ export function multiplayer({ event, freeze, switchGame, look, rankStatus, roste
   }
   $('leaveRoom').onclick=$('backSolo').onclick=back
   lobby.oncancel=e=>{e.preventDefault();back()}
-  if(fromDisk || location.protocol==='https:'||['localhost','127.0.0.1'].includes(location.hostname)){
+  if(fromDisk || web){
     $('online').hidden=false
     const invite=location.hash.match(/^#room=([A-Z2-9]{6})$/)
     if(fromDisk && (invite || location.hash==='#local')){

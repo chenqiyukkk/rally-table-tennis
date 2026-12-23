@@ -215,6 +215,10 @@ try {
       assert.deepEqual(view.rivalEquipment, rackets[1 - i])
       assert.equal(view.receiver, i === match.active ? 1 : -1)
       await page.waitForSelector(i === match.active ? '#readServe' : '#shot')
+      if (i === match.active) {
+        const hint = await page.innerText('#counter')
+        assert.equal(hint.includes('长胶可消旋'), i === 0)
+      }
     }
   }
   async function rematch() {
@@ -254,6 +258,39 @@ try {
     assert.deepEqual((await page.locator('#myResources b').allTextContents()).map(Number), i ? [81, 66] : [84, 69])
     assert.deepEqual((await page.locator('#theirResources b').allTextContents()).map(Number), i ? [84, 69] : [81, 66])
   }
+  // The caster and receiver must see the same counter on a delta snapshot.
+  await rematch()
+  await guest.click('#pickCharacter')
+  await guest.click('[data-profile=captain]')
+  await guest.click('#useCharacter')
+  for (const page of pages) {
+    await page.click('#lockPlayer')
+    await page.click('#equipmentMenu[open] #saveEquipment')
+    await page.click('#lockEquipment')
+  }
+  await preview(['柳哥', '队长'], 'long-pips')
+  lobby.tick(4.7, 1)
+  const duel = room.game
+  if (duel.active !== 1) {
+    duel.score = [1, 1]
+    duel.ready()
+  }
+  duel.input(1, { op: 'skill' })
+  lobby.tick(0.04, 1)
+  await Promise.all(pages.map(page => page.getByText('长胶可防弹飞', { exact: true }).first().waitFor()))
+  for (const op of ['charge', 'toss', 'press', 'release']) duel.input(1, { op, v: 1 })
+  for (let i = 0; i < 30 && duel.active === 1; i++) lobby.tick(0.04, 1)
+  assert.equal(duel.active, 0)
+  await host.waitForFunction(() => document.getElementById('hint').textContent.includes('藏锋 · 长胶可防弹飞'))
+  assert.ok(await host.isHidden('#readServe'))
+  Object.assign(duel.current.human, { x: duel.current.landing.x + 0.156, z: 1.525 })
+  duel.input(0, { op: 'press', v: -1 })
+  for (let i = 0; i < 65 && duel.current.rally === 1; i++) lobby.tick(0.04, 1)
+  assert.equal(duel.current.launch.neutralized, true)
+  for (const page of pages)
+    await page.waitForFunction(() => document.getElementById('hint').textContent.includes('长胶化解藏锋'))
+  assert.equal(await guest.innerText('#skillStatus'), '已被长胶化解')
+
   // Leave while the other player is still in the equipment editor.
   await rematch()
   await guest.click('#lockPlayer')

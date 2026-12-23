@@ -125,8 +125,10 @@ export function createLobbyEngine(store, send, sendState, {randomInt, randomUUID
       // Never allow that packet to bypass the second step of a new lock.
       if (op==='lock') room.equipment[i]=normalizeEquipment(equipment)
     }
+    // Keep the legacy second slot empty. Only showdown or game start reveals both picks.
     room.players.forEach((ws,j)=>send(ws,{
-      locked:[room.locked[j],room.locked[1-j]],
+      locked:[room.locked[j],null],
+      rivalLocked:!!room.locked[1-j],
       equipmentLocked:[!!room.equipment[j],!!room.equipment[1-j]],
     }))
     if (!room.locked.every(Boolean) || !room.equipment.every(Boolean)) return

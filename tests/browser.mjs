@@ -6,7 +6,8 @@ const entry = new URL(process.env.RALLY_TEST_URL || '../index.html', import.meta
 
 // Advance the animation clock explicitly to exercise the real keyboard and mouse
 // listeners at a reproducible instant, regardless of GPU scheduling.
-const browser = await chromium.launch({ channel: 'chrome', args: ['--enable-unsafe-swiftshader'] })
+const channel = process.env.RALLY_BROWSER_CHANNEL || 'chrome'
+const browser = await chromium.launch({ channel, args: ['--enable-unsafe-swiftshader'] })
 try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 } })
   const errors = []
@@ -34,6 +35,19 @@ try {
   })
   await page.goto(entry.href)
   await dismissUpdate(page)
+  // A page gesture recognizer should never see a backhand start. Leave
+  // ordinary context menus outside the court alone.
+  assert.ok(await page.evaluate(() => {
+    window.gestures = []
+    for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'contextmenu', 'auxclick']) {
+      document.addEventListener(type, e => {
+        if (e.button === 2) window.gestures.push(type)
+      }, true)
+    }
+    return document.getElementById('homeSolo').dispatchEvent(
+      new MouseEvent('contextmenu', { bubbles: true, cancelable: true }),
+    )
+  }))
   await page.waitForSelector('html[data-athlete="stick"][data-opponent="stick"]', {
     state: 'attached',
     timeout: 6000,
@@ -126,6 +140,7 @@ try {
   await page.mouse.move(640, 178)
   await page.mouse.up({ button: 'right' })
   await step(1)
+  assert.deepEqual(await page.evaluate(() => window.gestures), [])
   assert.ok(await shot(1))
   assert.ok(await page.locator('#spinMonitor').isVisible())
   assert.match(await text('liveSpeed'), /转\/秒/)
@@ -176,13 +191,16 @@ try {
   await key('Space')
   await step(45)
   await until(async () => (await page.locator('#start').isVisible()) && (await text('action')) === '准备接发')
+  assert.equal(await page.locator('#court canvas').getAttribute('data-view'), 'first')
+  assert.ok(await page.isDisabled('#view'))
+  await key('v')
   await key('Space')
   await step(4)
   assert.ok(await page.locator('#readServe').isVisible())
   assert.match(await text('spinSpeed'), /转/)
-  // Local CPU serves use the full-screen receiving camera. The inset
-  // is reserved for online opponents, whose clock cannot be slowed.
-  assert.equal(await page.locator('#court canvas').getAttribute('data-view'), 'receive')
+  // The receive lock survives V without overwriting the saved third-person view.
+  assert.equal(await page.locator('#court canvas').getAttribute('data-view'), 'first')
+  assert.match(await text('view'), /第一人称/)
   assert.ok(await page.locator('#closeup').isHidden())
   await capture('receive')
   // Tapping twice must no longer send the receiver into a full crossover.
@@ -209,6 +227,9 @@ try {
   assert.match(await text('reviewDetail'), /继续接发.*剩余 1 次/)
   await until(() => page.isVisible('#serveCall'))
   assert.equal(await text('callTitle'), '继续比赛')
+  assert.equal(await page.locator('#court canvas').getAttribute('data-view'), 'third')
+  assert.match(await text('view'), /第三人称/)
+  assert.ok(await page.isEnabled('#view'))
   await until(() => page.isHidden('#serveCall'))
   assert.match(await text('serveCards'), /我方 1/)
   assert.equal(Number(await text('me')) + Number(await text('them')), 2)
@@ -262,13 +283,45 @@ try {
   await page.mouse.up()
   await step(1)
   assert.match(await text('stage'), /上升中/)
+  // Find shortcuts must pass through. Dispatch them without opening browser UI.
+  for (const modifier of ['ctrlKey', 'metaKey']) {
+    assert.ok(await page.evaluate((modifier) => {
+      const init = { code: 'KeyF', key: 'f', [modifier]: true, cancelable: true }
+      const allowed = window.dispatchEvent(new KeyboardEvent('keydown', init))
+      window.dispatchEvent(new KeyboardEvent('keyup', init))
+      return allowed
+    }, modifier))
+  }
+  await step(1)
+  assert.doesNotMatch(await text('powerText'), /反手发球/)
+  await page.keyboard.down('f')
+  await step(1)
+  assert.equal(await text('powerText'), '反手发球')
   await page.keyboard.down('Alt')
   await checkLock(false)
   await page.mouse.click(640, 360)
   await page.keyboard.up('Alt')
   await checkLock(true)
+  await page.keyboard.up('f')
   await step(1)
   assert.doesNotMatch(await text('stage'), /已预击/)
+  assert.doesNotMatch(await text('powerText'), /反手发球/)
+  // Shift allows crouching. A second backhand input cannot release the held F.
+  await page.keyboard.down('Shift')
+  await page.keyboard.down('f')
+  await page.keyboard.up('Shift')
+  await page.mouse.down({ button: 'right' })
+  await page.mouse.up({ button: 'right' })
+  await step(1)
+  assert.equal(await text('powerText'), '反手发球')
+  assert.doesNotMatch(await text('stage'), /已预击/)
+  await until(async () => (await text('stage')) === '现在松开')
+  await page.mouse.move(640, 425)
+  await page.mouse.move(640, 178)
+  await page.keyboard.up('f')
+  await step(1)
+  assert.match(await text('shot'), /^1 拍.*反手发球/)
+  assert.match(await text('hint'), /上旋/)
   await page.evaluate(() => window.dispatchEvent(new Event('blur')))
   await checkLock(false)
   assert.ok(await page.locator('#menu').isVisible())
@@ -281,6 +334,32 @@ try {
   await key('Space')
   await step(1)
   assert.match(await text('pointerHint'), /普通鼠标模式/)
+  // An interrupted right drag must not leave the player charging, nor
+  // prevent a subsequent F stroke in the unlocked fallback.
+  await page.mouse.move(640, 360)
+  await page.mouse.down({ button: 'right' })
+  await step(1)
+  assert.equal(await text('powerText'), '反手发球')
+  await page.dispatchEvent('#court', 'pointercancel', { pointerType: 'mouse' })
+  await page.mouse.up({ button: 'right' })
+  await step(1)
+  assert.doesNotMatch(await text('stage'), /已预击/)
+  await page.mouse.move(640, 425)
+  await page.keyboard.down('f')
+  await step(1)
+  assert.equal(await text('powerText'), '反手发球')
+  await until(async () => (await text('stage')) === '现在松开')
+  // One fast movement after pressing F must be enough, even if another
+  // request for pointer lock was denied when the key went down.
+  await page.mouse.move(640, 178)
+  await page.keyboard.up('f')
+  await step(1)
+  assert.match(await text('shot'), /^1 拍.*反手发球/)
+  assert.match(await text('hint'), /上旋/)
+  await key('Escape')
+  await page.click('#restart')
+  await key('Space')
+  await step(1)
   await page.mouse.click(640, 360)
   await step(1)
   assert.match(await text('stage'), /已预击/)
@@ -334,7 +413,8 @@ try {
   assert.match(await text('phase'), /随挥/)
   assert.deepEqual(errors, [])
   console.log(
-    'Chrome checks passed for %s including serves, pointer lock, rally, scoring and motion comparison.',
+    '%s checks passed for %s including gesture isolation, F and right-button spin, pointer lock, scoring and motion comparison.',
+    channel,
     entry.href,
   )
 } finally {

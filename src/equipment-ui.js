@@ -12,7 +12,7 @@ const rubberHints = {
   inverted: '摩擦强，容易主动制造旋转，也更吃来球的旋转。适合拉弧圈、发转球。',
   short: '出球快，弧线低。近台迎前快攻、推挡有优势，主动摩擦比反胶弱。',
   medium: '弹击后球速快，回球偏沉、旋转较弱。适合抢上升期，借力快拨。',
-  long: '借转明显。轻挡上旋常回出下旋，接下旋容易回上旋。来球不转时很难主动加转。',
+  long: '触球时卸掉全部来球旋转，可化解勾手遮挡和「藏锋」的弹飞。轻挡出不转球，主动造转弱。',
 }
 
 // Share the court geometry, but keep the camera and in-progress changes private.

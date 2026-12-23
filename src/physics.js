@@ -5,6 +5,8 @@ export const H = 0.76,
   R = 0.02,
   NET = H + 0.1525
 export const dt = 1 / 240
+// The displayed ball is slightly enlarged for readability at match distance.
+export const visualRadius = 0.025
 export const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x))
 export const mix = (a, b, k) => a + (b - a) * k
 export const blank = (x = 0, y = 1, z = 0) => ({ x, y, z, vx: 0, vy: 0, vz: 0, top: 0, side: 0 })

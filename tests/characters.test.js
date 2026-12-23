@@ -284,7 +284,7 @@ test('deflection can skid, pop high or land legally even after a failed challeng
   t.mock.method(Math, 'random', () => draw)
   for (const [value, aim, legal] of [[0.01, 1, false], [0.38, -1, true], [0.99, -1, false]]) {
     draw = 0.5
-    const m = new Match(['captain', 'ma'], 0, [null, { blade: 'jpen', forehand: { type: 'long' } }])
+    const m = new Match(['captain', 'ma'], 0, [null, { blade: 'jpen', forehand: { type: 'medium' } }])
     send(m, 0, 'skill')
     serve(m, 0)
     send(m, 1, 'challenge')
@@ -297,7 +297,8 @@ test('deflection can skid, pop high or land legally even after a failed challeng
     assert.equal(m.current.rally, 1)
     assert.deepEqual(m.current.ball, incoming)
     draw = value
-    const { ball } = receiveServe(m, 0, 1, { up: 1, aim })
+    const { ball, launch } = receiveServe(m, 0, 1, { up: 1, aim })
+    assert.equal(launch.deflected, true)
     if (!legal) assert.ok(ball.vx * aim < 0 && ball.vy * aim < 0)
     for (let i = 0; i < 400 && m.current.phase === 'play' && m.current.remaining; i++) m.update(0.01)
     if (legal) {

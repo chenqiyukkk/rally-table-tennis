@@ -1,6 +1,7 @@
 import { advance, clamp, dt } from './physics.js'
 import { diveTiming } from './motion.js'
 import { advanceActions, emotes } from './emotes.js'
+import { sixEyesRate } from './gojo.js'
 
 const seats = ['human', 'ai']
 
@@ -76,6 +77,12 @@ export class Playback {
       g.time=s.time
       return
     }
+    // Smooth the caster's pose and the shared ball effect between updates
+    // without writing extrapolated time back into the delta baseline.
+    for (const key of ['gojo', 'rivalGojo']) {
+      const state = s[key], field = state?.field
+      if (field) g[key] = { ...state, field: { ...field, age: Math.min(field.duration, field.age + age) } }
+    }
     const target=s.time+age*rate
     // The frame interval can straddle a serve or hit. Only extrapolate
     // from receipt of that new shot, then ease small clock corrections.
@@ -99,8 +106,12 @@ export class Playback {
     }
     g.ball={...s.ball}
     if(s.phase==='play'){
-      g.elapsed=s.elapsed+t
-      for(let left=t;left>0;left-=dt) advance(g.ball,Math.min(dt,left))
+      g.elapsed=s.elapsed
+      for(let left=t;left>0;left-=dt) {
+        const flight=Math.min(dt,left)*sixEyesRate(g)
+        advance(g.ball,flight)
+        g.elapsed+=flight
+      }
     }else if(s.phase==='toss'){
       g.ball.y+=t*(g.ball.vy-4.905*t)
       g.ball.vy-=9.81*t

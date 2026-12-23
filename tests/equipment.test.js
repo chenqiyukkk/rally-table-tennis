@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { athletes } from '../src/characters.js'
 import { Game, overTable } from '../src/game.js'
-import { equippedServe, faceFor, normalizeEquipment, rubberNames } from '../src/equipment.js'
+import { equippedServe, faceFor, longPipsLabel, normalizeEquipment, rubberNames } from '../src/equipment.js'
 import { neutral, serviceStroke } from '../src/motion.js'
 import { predictedContact, prepareStroke, strokePose } from '../src/capture.js'
 import { blank, dt } from '../src/physics.js'
@@ -62,6 +62,10 @@ test('a single sheet is enforced and a color never changes simulation', (t) => {
   assert.equal(equipment.forehand.color, '#1d2e3a')
   assert.deepEqual(hit(equipment, -1).ball, hit(kit('short', 'jpen'), -1).ball)
   const mixed = normalizeEquipment({ forehand: { type: 'short' }, backhand: { type: 'long' } })
+  assert.equal(longPipsLabel(mixed), '反手长胶')
+  assert.equal(longPipsLabel(mixed, 1), '')
+  assert.equal(longPipsLabel(mixed, -1), '长胶')
+  assert.equal(longPipsLabel(kit('long', 'jpen')), '长胶')
   for (const hand of [1, -1]) {
     const options = { top: 114, side: 63, power: 0.23 }
     assert.deepEqual(
@@ -81,14 +85,47 @@ test('flat hits, active brushing and incoming spin are differentiated before and
   const upper = block(120, 50),
     lower = block(-106, -50),
     flat = block(0, 0)
-  assert.ok(upper.ball.top < -65 && upper.landing.top < 0)
-  assert.ok(lower.ball.top > 60 && lower.landing.top > 0)
-  assert.ok(upper.ball.side > 0 && lower.ball.side < 0)
-  assert.ok(Math.hypot(flat.ball.side, flat.ball.top) < 3)
+  assert.deepEqual([flat.ball.top, flat.ball.side], [0, 0])
+  assert.equal(flat.spin, '不转')
+  assert.ok(flat.landing)
+  for (const g of [upper, lower]) {
+    assert.equal(g.last, '反手推挡')
+    assert.deepEqual(g.ball, flat.ball)
+    assert.deepEqual(g.landing, flat.landing)
+  }
+  const across = hit(kit('long', 'jpen'), -1, { top: 140, power: 0.24, across: 0.68 })
+  assert.equal(across.ball.top, 0)
+  assert.ok(across.ball.side > 0)
+  const lift = hit(kit('long', 'jpen'), -1, { side: 130, power: 0.24, up: 0.68 })
+  assert.equal(lift.ball.side, 0)
+  assert.ok(lift.ball.top > 0)
   const brush = types.map((type) => hit(kit(type), 1, { power: 0.85, up: 0.84, across: 0.52 }))
   for (let i = 1; i < brush.length; i++) {
     assert.ok(brush[i - 1].ball.top > brush[i].ball.top)
     assert.ok(brush[i - 1].ball.side > brush[i].ball.side)
+  }
+})
+
+test('long pips ignore both spin axes throughout a rally without suppressing an active brush', t => {
+  t.mock.method(Math, 'random', () => 0.72)
+  for (const hand of [1, -1]) {
+    const racket = normalizeEquipment({ [hand === 1 ? 'forehand' : 'backhand']: { type: 'long' } })
+    for (const shot of [
+      { power: 0.23 }, { power: 0.58 }, { power: 0.85, up: 0.83, across: -0.65 },
+      { power: 0.75, up: -0.91 }, { power: 0.65, jump: true, y: 1.44, z: 1.59 },
+    ]) {
+      const flat = hit(racket, hand, shot)
+      assert.equal(flat.rally, 3)
+      if (shot.across) assert.ok(flat.ball.top > 0 && flat.ball.side < 0)
+      if (shot.up < 0) assert.ok(flat.ball.top < 0)
+      for (const [top, side] of [[360, 0], [-220, 0], [0, 250], [225, -180], [-190, 200]]) {
+        const g = hit(racket, hand, { ...shot, top, side })
+        assert.equal(g.last, flat.last)
+        assert.equal(g.spinFault, '')
+        assert.deepEqual(g.ball, flat.ball)
+        assert.deepEqual(g.landing, flat.landing)
+      }
+    }
   }
 })
 

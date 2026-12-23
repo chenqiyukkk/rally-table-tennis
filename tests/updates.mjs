@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { chromium } from 'playwright-core'
-import { release, muteStamp } from '../src/updates.js'
+import { release, releases, muteStamp } from '../src/updates.js'
 
 const live = process.env.RALLY_TEST_URL
 const url = live || 'http://localhost/index.html'
@@ -18,6 +18,18 @@ try {
   })
   const notice = page.locator('#updateDialog')
   const mute = page.locator('#muteUpdates')
+  const history = page.locator('#updateHistory')
+  const entries = page.locator('#updateList .update-entry')
+  const latest = page.locator('#latestUpdate')
+  const archive = releases.slice(1)
+  async function checkNotice(item) {
+    assert.equal(await page.innerText('#updateTitle'), item.title)
+    assert.ok((await page.innerText('#updateVersion')).includes(item.version ? 'v' + item.version : '#' + item.id.split('.')[1]))
+    assert.equal(await page.getAttribute('#updateDate', 'datetime'), item.id.split('.')[0])
+    assert.deepEqual(await page.locator('#updateList p').allTextContents(), item.notes.map(n => n[1]))
+    assert.equal(await page.getAttribute('#updateArt', 'src'), item.art)
+    await page.locator('#updateArt').evaluate(img => img.decode())
+  }
   const enter = async expected => {
     await page.goto(url)
     await page.locator('#homeMenu[open]').waitFor()
@@ -26,10 +38,9 @@ try {
   if (!live) await page.clock.setFixedTime(new Date('2026-12-23T23:59:30+08:00'))
   await enter(true)
   assert.equal(await notice.getAttribute('data-release'), release.id)
-  assert.equal(await page.innerText('#updateTitle'), release.title)
-  assert.deepEqual(await page.locator('#updateList p').allTextContents(), release.notes.map(n => n[1]))
+  await checkNotice(release)
   assert.equal(await mute.isChecked(), false)
-  await page.locator('#updateArt').evaluate(img => img.decode())
+  assert.equal(await page.innerText('#unreadUpdates'), archive.length + ' 未读')
   for (const [width, height] of [[1280, 760], [390, 740], [320, 568], [740, 390], [568, 320]]) {
     await page.setViewportSize({width, height})
     const reachable = await notice.evaluate(dialog => {
@@ -42,17 +53,40 @@ try {
     })
     assert.ok(reachable, width + '×' + height)
     if (process.env.CAPTURE) await page.screenshot({path:'.deploy/updates-' + width + '.png'})
+    await history.click()
+    assert.deepEqual(await entries.locator('strong').allTextContents(), archive.map(item => item.title))
+    assert.ok(await entries.evaluateAll(rows => rows.every(row => row.scrollWidth <= row.clientWidth + 1)))
+    if (process.env.CAPTURE) await page.screenshot({path:'.deploy/history-' + width + '.png'})
+    await entries.first().click()
+    await checkNotice(archive[0])
+    assert.equal(await page.locator('#updateList').evaluate(el => el.scrollTop), 0)
+    await latest.click()
+    await checkNotice(release)
   }
+  await history.click()
+  assert.equal(await entries.locator('small').count(), archive.length - 1)
+  for (let i = 1; i < archive.length; i++) {
+    await entries.nth(i).click()
+    await checkNotice(archive[i])
+    await history.click()
+    assert.ok(await entries.nth(i).evaluate(row => row === document.activeElement))
+  }
+  assert.ok(await page.isHidden('#unreadUpdates'))
+  await latest.click()
   await page.locator('#updateList p').last().scrollIntoViewIfNeeded()
   await page.keyboard.press('Escape')
   assert.ok(await notice.isHidden())
   await page.setViewportSize({width:1280, height:760})
   await enter(true)
+  assert.ok(await page.isHidden('#unreadUpdates'))
+  await history.click()
+  await entries.last().click()
   await mute.check()
   await page.click('#acceptUpdate')
   assert.ok(await notice.isHidden())
   await enter(false)
   await page.click('#homeUpdates')
+  await checkNotice(release)
   assert.ok(await mute.isChecked())
   await mute.uncheck()
   await page.click('#closeUpdate')
@@ -78,14 +112,28 @@ try {
       Object.defineProperty(window, 'localStorage', { get() { throw new DOMException('Unavailable', 'SecurityError') } })
     })
     await enter(true)
+    await history.click()
+    await entries.first().click()
+    await checkNotice(archive[0])
     await mute.click()
     assert.ok(await mute.isDisabled())
     await page.click('#acceptUpdate')
     assert.ok(await notice.isHidden())
+    const offline = await browser.newPage({offline:true,viewport:{width:844,height:390},hasTouch:true,isMobile:true})
+    await offline.goto(new URL('../index.html',import.meta.url).href)
+    await offline.locator('#homeMenu[open]').waitFor()
+    assert.ok(await offline.isHidden('#updateDialog'))
+    await offline.tap('#homeUpdates')
+    await offline.tap('#updateHistory')
+    await offline.locator('.update-entry').last().tap()
+    assert.equal(await offline.innerText('#updateTitle'), archive.at(-1).title)
+    await offline.tap('#latestUpdate')
+    assert.equal(await offline.innerText('#updateTitle'), release.title)
+    await offline.close()
   }
   assert.deepEqual(errors, [])
   console.log('Release', release.id, live ? 'website' : 'local calendar, version, invites and blocked storage',
-    '— checked five layouts, automatic opening, dismissal, opt-out, reopening and reset')
+    '— checked five layouts, archive, unread counts, opt-out, reopening and reset')
 } finally {
   await browser.close()
 }

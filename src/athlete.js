@@ -1,9 +1,10 @@
 import { createFootwork, serviceFeet } from './footwork.js'
-import { celebrationPose } from './celebration.js'
+import { celebrationPose, gojoCelebration } from './celebration.js'
 import { shoutPose } from './shout-pose.js'
 import { emoteAccent, emotePose } from './emote-pose.js'
 import { handedness } from './characters.js'
 import { looks } from './portrait.js'
+import { gojoPose, gojoUniform } from './gojo-model.js'
 import { anatomy, spine } from './anatomy.js'
 import { strokePose, practiceFrame, stanceWidth } from './capture.js'
 import { serviceBeat, serviceDraw, serveEyes, hookTransfer, hookRacket } from './service-motion.js'
@@ -21,6 +22,7 @@ import { clamp, mix, H, W, L } from './physics.js'
 const v = (...args) => new T.Vector3(...args)
 const smooth = T.MathUtils.smoothstep
 const up = v(0, 1, 0)
+const openHook = { x: -0.22, y: 0.025, z: -0.15 }
 const pivotFoot = v(-0.163, 0.108, 0.035)
 const spinFoot = v(-0.128, 0.108, 0)
 const sphere = new T.SphereGeometry(1, 24, 16)
@@ -121,6 +123,8 @@ export function makeAthlete(scene, cpu) {
     lastPlayer = null,
     previousView
   const standard = root.children.filter((o) => o !== bat && o !== limbs[1].hand)
+  const bare = standard.filter((o) => o.isMesh && o.material.depthWrite)
+  let uniform
   const accentGesture = emoteAccent(root)
   const eyes = { head, weight: 0 }
   let rig
@@ -130,13 +134,14 @@ export function makeAthlete(scene, cpu) {
       document.documentElement.dataset[cpu ? 'opponent' : 'athlete'] = 'stick'
     })
     .catch((error) => console.error('运动员模型未能载入，使用备用模型', error))
-  return (p, ball, t, first, serving, toss, kind, charge, plan, incoming, pointer, track = cpu ? -1 : 1, id, reaction, equipment, shoutAge = null) => {
+  return (p, ball, t, first, serving, toss, kind, charge, plan, incoming, pointer, track = cpu ? -1 : 1, id, reaction, equipment, shoutAge = null, spell = null) => {
     const { bladeCenter, wristOffset, contactRadius, pinch } = grip.equip(equipment)
     const pen = equipment?.blade === 'jpen'
     const player = p
     const lefty = handedness(id) < 0
     const long = id === 'gibbon'
-    const armScale = long ? 1.21 : 1, legScale = long ? 1.11 : 1
+    const gojo = id === 'gojo'
+    const armScale = long ? 1.21 : 1, legScale = long ? 1.11 : gojo ? 1.085 : 1
     // The IK solver reads world quaternions and needs an unreflected parent.
     root.scale.x = 1
     if (lefty) {
@@ -182,10 +187,13 @@ export function makeAthlete(scene, cpu) {
     const flick = label.includes('拧拉'),
       soft = label === '摆短' || label.includes('挡球') || label === '反手推挡'
     const lunge = label === '扑正手'
+    const landing = label === '倒地爆冲' && age < diveTiming.ready
+    const sorcery = gojo && reaction?.gojo && reaction.side === side && !first && !serving && !landing
+      ? gojoCelebration(reaction) : gojo ? gojoPose(spell, t) : null
     const shout = id === 'dazuo' ? shoutPose(shoutAge) : null
-    const gesture = shout ?? (p.emote ? emotePose(p.emote) : null)
-    const following = first && !!gesture && !shout
-    const diving = !gesture && label === '倒地爆冲' && age < diveTiming.ready
+    const gesture = shout ?? sorcery ?? (p.emote ? emotePose(p.emote) : null)
+    const following = first && !!gesture && !shout && !sorcery
+    const diving = !gesture && landing
     // Both views play the same contact-to-recovery pose. Keep local aim,
     // the next windup and any early celebration out of the whole sequence.
     if (diving) {
@@ -202,7 +210,7 @@ export function makeAthlete(scene, cpu) {
       oval(mouth, material(0xf27b70), 0, -0.011, -0.004, 0.012, 0.005, 0.002)
     }
     if (mouth) {
-      mouth.visible = !first && (gesture?.mouth ?? 0) > 0.03
+      mouth.visible = !gojo && !first && (gesture?.mouth ?? 0) > 0.03
       if (mouth.visible) mouth.scale.set(1.18 - 0.18 * gesture.mouth, gesture.mouth, 1)
     }
     if (gesture?.spin) {
@@ -249,7 +257,12 @@ export function makeAthlete(scene, cpu) {
       serving && kind === 2 ? (plan?.phase === 'ready' ? 1 : ball.vy >= 0 ? 1 - smooth(toss, 0, 0.78) : 0) : 0
     const guided = capture?.guided
     const hookStroke = guided && (serving ? kind : swing.kind) === 2
+    const hook = hookStroke ? (serving ? plan : swing)?.hook ?? openHook : null
+    // The whole motion follows the chosen offset. Feet and shoulders must
+    // not give away the verdict, which is only determined at contact.
+    const leanIn = hook ? smooth(hook.x, -0.22, -0.015) : 0
     const strikeTime = capture?.strikeTime
+    const strikeHeight = serving ? plan?.contactY ?? 1.135 : swing?.y
     const stanceId = serving ? kind : swing?.kind
     const beat = capture ? serviceBeat(capture, serving, ball, toss, stanceId, track < 0, wind) : null
     // Track a fixed toss while the server adjusts their feet. Apply the
@@ -285,6 +298,14 @@ export function makeAthlete(scene, cpu) {
         head.add(face)
       }
       for (const [profile, face] of faces) face.visible = profile === look
+      if (gojo) uniform ??= gojoUniform(root, limbs, faces.get(look))
+      if (uniform) {
+        uniform.outfit.visible = gojo
+        uniform.seal.visible = false
+        uniform.boots(gojo)
+        for (const hand of limbs[0].hand.children.slice(0, 3))
+          hand.children[0].material.color.setHex(gojo ? 0xffcfae : 0xffffff)
+      }
       base.color.setHex(look.kit)
       accent.color.setHex(look.trim)
       limbs[0].cuff.mesh.material = look.leftBand ? accent : skin
@@ -294,6 +315,7 @@ export function makeAthlete(scene, cpu) {
       lastTrack = track
       lastId = id
     }
+    if (uniform) grip.handColor(gojo ? 0xffcfae : 0xffffff)
     const bend = (!serve ? wind * 0.06 : 0) + (service || flick ? 0 : reach * (swing?.short ? 0.32 : 0.11))
     body.position.set(
       -turn * 0.054 + 0.138 * extension + 0.012 * p.vx,
@@ -344,7 +366,7 @@ export function makeAthlete(scene, cpu) {
       const stance = serving ? kind : swing.kind
       const style = serving ? plan : swing
       const hand = serving ? (serve?.hand ?? 1) : swing.hand
-      const impact = v(styles[stance].offset, serving ? 1.135 : swing.y, -0.46)
+      const impact = v(styles[stance].offset, strikeHeight, -0.46)
       const measured = stance === 2 || stance === 0 ? 1 : stance === 3 ? 0.52 : 0.82
       const blend = capture.recovery * measured
       captureArm = stance === 3 || (stance === 1) !== (hand === -1) ? blend * 0.24 : blend
@@ -376,7 +398,7 @@ export function makeAthlete(scene, cpu) {
         // Keep the base under the player. Monocular wrist depth is too
         // noisy to translate the pelvis or both planted shoes with it.
         const release = hookStroke ? smooth(strikeTime, -0.049, 0.165) : smooth(strikeTime, -0.105, 0.145)
-        const cover = hookStroke && style?.hidden ? 1 - smooth(Math.abs(strikeTime), 0.029, 0.302) : 0
+        const cover = leanIn * (1 - smooth(Math.abs(strikeTime), 0.029, 0.302))
         // Profile on the palm hold. Show the back on the toss, unwind
         // the belt first and bring the hitting shoulder through last.
         const unwind = smooth(strikeTime, hand > 0 ? -0.244 : -0.32, hand > 0 ? 0.024 : -0.066)
@@ -385,7 +407,7 @@ export function makeAthlete(scene, cpu) {
         const throughYaw =
           hand > 0
             ? -1.14 * (1 - release) - 0.07 * cover
-            : -0.89 - 0.2 * cover + (style?.hidden ? 0.4 : 0.91) * release
+            : -0.89 - 0.2 * cover + mix(0.91, 0.4, leanIn) * release
         const yaw = hookStroke ? mix(windupYaw, throughYaw, unwind) : -PI / 2 + 1.46 * release
         const rawTurn = clamp(capture.shoulderYaw - yaw, -0.32, 0.32)
         capture.shoulderYaw = yaw + rawTurn * (hookStroke ? 0.27 * release : 0.45 * release)
@@ -435,12 +457,7 @@ export function makeAthlete(scene, cpu) {
         hip.x -= 0.18 * reachWeight
         hip.z -= 0.14 * reachWeight
       }
-      const conceal = stance === 2 && style?.headGap != null
-      if (conceal && !style.hidden) {
-        // Preserve the filmed crouch; the final visibility constraint is
-        // resolved using the actual collar and neck after skeleton solving.
-        hip.z += capture.nearContact * 0.045
-      }
+      if (hook) hip.z += capture.nearContact * 0.045 * (1 - leanIn)
       hip.y = clamp(hip.y, 0.49, stance === 0 ? 0.8 : 0.89)
       body.position.lerp(hip, blend)
       body.rotation.x = mix(
@@ -500,6 +517,14 @@ export function makeAthlete(scene, cpu) {
     // racket and physics reach stay in the original court coordinates.
     if (waixie) body.position.y -= 0.048
     if (long) body.position.y += 0.09
+    // Keep the weight over the knees with a high, open chest. Fade back
+    // into the captured serve and dive, which have their own contact poses.
+    const upright = gojo ? (1 - smooth(fall, 0, 0.68)) * (1 - stand) : 0
+    if (gojo) {
+      const load = Math.max(pose?.weight ?? 0, extension, reach)
+      body.position.y += (0.046 + upright * (0.046 - load * 0.023)) * (1 - smooth(fall, 0, 0.68))
+      body.rotation.x *= 1 - (0.59 - 0.24 * load) * upright
+    }
     if (fall) {
       // Carry the pivot beyond the left foot. The free hand takes the
       // load just before the hips bottom out, then pushes the chest up.
@@ -570,7 +595,7 @@ export function makeAthlete(scene, cpu) {
       // The input model owns cancellation. Until then, play over the service
       // stance, predicted contact or point reaction, even with the ball close.
       const { weight, shift, lean, twist, tilt } = gesture
-      const height = (compact ? 0.745 : 0.78) + (long ? 0.09 : waixie ? -0.048 : 0)
+      const height = (compact ? 0.745 : 0.78) + (gojo ? 0.104 : long ? 0.09 : waixie ? -0.048 : 0)
       body.position.lerp(v(shift, height + gesture.lift + lift - 0.26 * crouch, gesture.depth ?? 0), weight)
       body.rotation.x = mix(body.rotation.x, lean, weight)
       body.rotation.y = mix(body.rotation.y, twist, weight)
@@ -587,7 +612,7 @@ export function makeAthlete(scene, cpu) {
     // angles caused the head to tilt sideways during a deep hip turn.
     const neckYaw =
       body.rotation.y + mix(tracking, hookStroke ? 0.85 + 0.78 * toss : 0.75 + 0.22 * toss, profile)
-    const neckPitch = gaze * 0.73 - profile * (1 - toss) * 0.18 - 0.065
+    const neckPitch = gaze * (0.73 - 0.33 * upright) - profile * (1 - toss) * 0.18 - 0.065 + 0.055 * upright
     head.quaternion
       .copy(body.quaternion)
       .invert()
@@ -639,7 +664,7 @@ export function makeAthlete(scene, cpu) {
         // Stop following those feet once the player starts recovering.
         const step =
           hookStroke && s > 0
-            ? smooth(strikeTime, (serving ? plan : swing)?.hidden ? -0.128 : -0.012, 0.29)
+            ? smooth(strikeTime, mix(-0.012, -0.128, leanIn), 0.29)
             : smooth(strikeTime - (s < 0 ? 0.063 : 0), 0.048, 0.28)
         const foot = bases[stanceId][Number(compact)][index].clone()
         if (hookStroke) {
@@ -706,6 +731,7 @@ export function makeAthlete(scene, cpu) {
       if (stepWeight) {
         const step = Math.max(0, -s * (gesture.step ?? 0)) ** 2
         const foot = v(s * (0.275 - 0.085 * step) * legScale, 0.108 + 0.215 * step, s * 0.04 + 0.22 * step)
+        if (gesture.narrowStance) foot.set(s * 0.154, 0.108, s * 0.105)
         if (gesture.spin != null && s < 0) foot.copy(spinFoot)
         foot.y += lift
         ankle.lerp(foot, stepWeight)
@@ -772,8 +798,8 @@ export function makeAthlete(scene, cpu) {
         palm.addScaledVector(delta, 0.43 * beat.clear)
         const elbow = v(stanceId === 0 ? -0.45 : -0.87, -1.22, stanceId === 0 ? -0.72 : 0.04)
         elbow.lerp(v(-0.63, -1.13, 0.08), beat.clear)
-        if (hookStroke && (serving ? plan : swing)?.hidden) {
-          const reach = 1 - smooth(Math.abs(strikeTime), 0.073, 0.285)
+        if (hook) {
+          const reach = leanIn * (1 - smooth(Math.abs(strikeTime), 0.073, 0.285))
           palm.z -= 0.167 * reach
           palm.x += 0.14 * reach
         }
@@ -782,6 +808,13 @@ export function makeAthlete(scene, cpu) {
       }
       if (!serving && s === 1 && p.grip === -1)
         h = v(-0.11 - 0.055 * wind, 1.09 - wind * 0.13, -0.49 + 0.186 * wind)
+      // Shift both hands in the ready pose before the contact solver takes over.
+      const guard = !serve && !first ? upright * (1 - (pose?.weight ?? 0)) * (1 - crouch) : 0
+      if (guard && s < 0) {
+        h.x += 0.05 * guard
+        h.y += 0.12 * guard
+        h.z += 0.112 * guard
+      }
       h.y += lift - 0.31 * crouch
       if (crouch && !serve && s < 0 && Math.abs(p.z + h.z * side) < L && Math.abs(p.x + h.x * side) < W)
         h.y = Math.max(h.y, H + 0.08)
@@ -818,6 +851,10 @@ export function makeAthlete(scene, cpu) {
             v(compact ? 0.075 : 0.16, (compact ? 0.972 : 1.037) - 0.31 * crouch, first ? -0.55 : compact ? -0.432 : -0.516),
             neutral,
           )
+        }
+        if (guard) {
+          h.y += 0.102 * guard
+          h.z += 0.083 * guard
         }
         if (pen) {
           // A single face turns through a tip-down guard, including a late
@@ -929,7 +966,7 @@ export function makeAthlete(scene, cpu) {
             // sweeps from the right hip across the front of the body.
             const pull = 1 - smooth(strikeTime, hookStroke ? -0.219 : -0.19, 0.012)
             const finish = smooth(strikeTime, -0.012, hookStroke ? 0.17 : 0.14)
-            const guide = v(styles[hookStroke ? 2 : 0].offset, serving ? 1.135 : swing.y, -0.46)
+            const guide = v(styles[hookStroke ? 2 : 0].offset, strikeHeight, -0.46)
             guide.addScaledVector(hookStroke ? v(0.244, -0.17, 0.191) : v(0.12, 0.11, 0.52), pull)
             guide.addScaledVector(hookStroke ? v(0.225, 0.146, -0.22) : v(-0.24, -0.035, -0.14), finish)
             guide.sub(off)
@@ -943,7 +980,7 @@ export function makeAthlete(scene, cpu) {
           if (serve) {
             const point = serve.centre.clone()
             if (guided && hand > 0) {
-              point.set(styles[hookStroke ? 2 : 0].offset, serving ? 1.135 : swing.y, -0.46)
+              point.set(styles[hookStroke ? 2 : 0].offset, strikeHeight, -0.46)
               point.x += (hookStroke ? 0.48 : -1.65) * strikeTime
               point.z -= (hookStroke ? 2.2 : 1.3) * strikeTime
               point.y += clamp((serving ? plan : swing)?.top / 160 || 0, -1, 1) * strikeTime
@@ -1079,6 +1116,10 @@ export function makeAthlete(scene, cpu) {
           l.pole.lerp(v(...gesture.freePole), gesture.weight).normalize()
           const orientation = new T.Quaternion().setFromEuler(new T.Euler(...gesture.palm, 'YXZ'))
           l.hand.quaternion.slerp(orientation.premultiply(body.quaternion), gesture.weight)
+        } else if (gojo && spell && !serving && !diving) {
+          const cast = smooth(spell.age, 0, 0.16) * (1 - smooth(spell.age, 0.29, 0.6))
+          h.lerp(a.clone().add(v(-0.088, 0.038, -0.52)), cast)
+          l.hand.quaternion.slerp(new T.Quaternion().setFromEuler(new T.Euler(0.41, 0.18, -0.46)), cast)
         }
       }
       // Bias the elbow towards the extension of the handle, without
@@ -1126,10 +1167,7 @@ export function makeAthlete(scene, cpu) {
         right = limbs[1].shoulder.position
       // Solve the obscuring position through the entire crouched torso,
       // then re-solve both arms and both legs. The neck length never changes.
-      // The receiver's line of sight is along the player's -Z axis.
-      const meta = serving ? plan : swing
-      const hook = capture && (serving ? kind : swing.kind) === 2
-      const defaultNeck = v(0, waixie ? 0.175 : compact ? 0.186 : 0.206, -0.04).applyQuaternion(body.quaternion)
+      const defaultNeck = v(0, waixie ? 0.175 : compact ? 0.186 : 0.206, -0.04 + upright * 0.032).applyQuaternion(body.quaternion)
       const neckOffset = capture
         ? defaultNeck
             .clone()
@@ -1143,33 +1181,28 @@ export function makeAthlete(scene, cpu) {
         const length = neckOffset.length()
         neckOffset.lerp(pose.neck.clone().multiplyScalar(length), pose.weight * 0.44 * (1 - (gesture?.weight ?? 0))).setLength(length)
       }
-      if (!gesture && rig && hook && meta?.headGap != null && Math.abs(strikeTime) < 0.303) {
+      if (upright) {
+        const length = neckOffset.length()
+        neckOffset.lerp(v(0, length, 0), upright * 0.31).setLength(length)
+      }
+      if (!gesture && rig && hook && Math.abs(strikeTime) < 0.303) {
         const cover = 1 - smooth(Math.abs(strikeTime), 0.019, 0.303)
         const collar = left.clone().lerp(right, 0.5)
-        const contact = v(styles[2].offset, serving ? 1.135 : swing.y, -0.46)
+        const contact = v(styles[2].offset, strikeHeight, -0.46)
         if (adjustment) contact.add(adjustment)
-        // Keep the ball outside the skull in both cases. On a hidden
-        // contact the head must be in FRONT of the ball along -Z.
+        // Offset and contact are in the same local frame even for lefties.
+        // Move the torso, leaving the racket registered to the tossed ball.
         const length = mix(neckOffset.length(), 0.211, cover)
         // At the widest visible toss let the neck point more down the
         // table. Moving the entire shoulder line left would take the
         // wrist past its bend limit on a heavy underspin serve.
-        const neckX = meta.hidden ? 0.44 : 0.44 - 0.31 * smooth(meta.headGap, 0.25, 0.33)
+        const neckX = 0.44 - 0.31 * smooth(-hook.x, 0.17, 0.26)
         neckOffset
           .lerp(v(neckX, 0.115, -0.9).normalize().multiplyScalar(length), cover * 0.9)
           .setLength(length)
         const actual = collar.clone().add(neckOffset)
-        const correction = meta.hidden
-          ? contact
-              .clone()
-              .add(v(0, 0.029, -0.16))
-              .sub(actual)
-          : v(
-              contact.x - Math.max(0.19, meta.headGap) - actual.x,
-              0,
-              Math.max(0, contact.z + 0.08 - collar.z),
-            )
-        body.position.addScaledVector(correction.clampLength(0, 0.37), cover)
+        const correction = contact.add(hook).sub(actual)
+        body.position.addScaledVector(correction, cover)
         body.position.y = Math.max(0.52, body.position.y)
         pelvis.position.copy(body.position)
         pelvis.position.y -= 0.005
@@ -1185,6 +1218,13 @@ export function makeAthlete(scene, cpu) {
       if (strong) neck.mesh.scale.set(0.049, neck.mesh.scale.y, 0.049)
       head.position.copy(headCentre).sub(body.position).applyQuaternion(body.quaternion.clone().invert())
     } else accentGesture(null)
+    if (gojo) {
+      for (const part of bare) part.visible = false
+      const seal = (sorcery?.weight > 0.16 && sorcery.seal !== false) || (!gesture && spell && !serving && !diving &&
+        spell.age > 0.075 && spell.age < 0.46)
+      if (seal) for (const hand of limbs[0].hand.children) hand.visible = false
+      uniform.update(body, hipYaw, head, chest, t, sorcery?.celebrating ? reaction : spell, !!seal, first)
+    }
     if (lefty) {
       root.scale.x = -1
       root.position.x *= -1

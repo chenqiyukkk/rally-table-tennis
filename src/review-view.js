@@ -41,7 +41,8 @@ export function reviewHud(g, set) {
   const remaining = g.credits[mine ? 0 : 1] - (success ? 0 : 1)
   set('reviewBy', (mine ? '我方' : '对方') + (r.appeal ? '申诉' : '质疑'))
   set('reviewAngle', r.age < 1 ? '侧面慢放' : r.age < contact ? '接发视角' : '触球定格')
-  set('reviewTitle', result ? (r.hidden ? '确认遮挡' : '未见遮挡') : '发球可见性复核')
+  const verdictText = !r.hidden ? '未见遮挡' : g.launch.coverage < 1 ? '确认遮挡 · 部分球体' : '确认遮挡'
+  set('reviewTitle', result ? verdictText : '发球可见性复核')
   set('reviewDetail', result ?
     (r.hidden ? (r.appeal ? '维持原判' : '接发方得分') : (r.appeal ? '撤销判罚 · 重发' : '继续接发')) +
     '　·　' + (mine ? '我方' : '对方') + (success ? '保留次数' : '剩余 ' + remaining + ' 次')
@@ -63,17 +64,23 @@ export function drawReview(g, camera, ball, drawPlayer, profile, reduced) {
   if (tossing) b.y = 1.13 + time * (launch.velocity - 4.905 * time)
   const p = { x: hit.originX, z: hit.originZ, vx: 0, vz: 0, phase: 0, grip: hit.hand,
     swing: tossing ? null : hit, wind: tossing ? launch.wind : 0 }
-  const plan = { ...launch.stroke, phase: 'toss', hidden: hit.hidden, headGap: hit.headGap }
+  const plan = { ...launch.stroke, phase: 'toss', hook: launch.hook, contactY: hit.y }
   drawPlayer(p, b, hit.time - (launch.contactTime - time), false, tossing,
     clamp((b.y - 1.13) / launch.height, 0, 1), launch.kind, launch.draw ?? launch.charge,
     plan, null, null, profile.track, profile.id, null, s === 1 ? g.equipment : g.rivalEquipment)
   ball.position.set(b.x, b.y, b.z)
-  const zoom = reduced ? 0 : MathUtils.smoothstep(r.age, 0.77, 1.49)
+  const zoom = reduced ? 1 : MathUtils.smoothstep(r.age, 0.77, 1.49)
   const dir = handedness(profile.id)
-  const side = reduced ? 0 : 1 - zoom
-  camera.position.set(hit.x + s * dir * 1.76 * side, 1.51, hit.z - s * (2.35 + zoom * 0.54))
+  const eye = launch.eye
+  camera.position.set(
+    mix(hit.x + s * dir * 1.76, eye.x * s, zoom),
+    mix(1.51, eye.y, zoom),
+    mix(hit.z - s * 2.35, eye.z * s, zoom),
+  )
   camera.lookAt(mix((p.x + b.x) / 2, b.x, zoom), mix(1.23 + (b.y - 1.13) * 0.55, b.y + 0.03, zoom), b.z)
-  camera.fov = mix(41 + launch.height * 10, 16, zoom) * Math.max(1, Math.min(1.55, 0.95 / camera.aspect))
+  // Crop from the saved eye without dollying closer, which changes parallax.
+  const closeup = 2 * Math.atan(0.35 / camera.position.distanceTo(ball.position)) * 180 / Math.PI
+  camera.fov = mix(41 + launch.height * 10, closeup, zoom) * Math.max(1, Math.min(1.55, 0.95 / camera.aspect))
   camera.updateProjectionMatrix()
   camera.updateMatrixWorld()
   projected.copy(ball.position).project(camera)

@@ -68,6 +68,7 @@ try {
     ['gibbon', [52, 98, 92, 90, 75, 93]],
     ['dazuo', [88, 95, 80, 87, 67, 83]],
     ['liuge', [97, 94, 76, 86, 66, 81]],
+    ['gojo', [75, 75, 75, 75, 75, 75]],
     ['manong', [100, 100, 100, 100, 100, 100]],
   ]) {
     await host.click('[data-profile="' + id + '"]')
@@ -99,8 +100,8 @@ try {
     }
     await host.click('#backCharacters')
   }
-  assert.equal(shapes.size, 10)
-  assert.equal(icons.size, 11)
+  assert.equal(shapes.size, 11)
+  assert.equal(icons.size, 15)
   await host.click('[data-profile="captain"]')
   assert.match(await host.innerText('#skillList'), /联机.*触拍后向随机方向弹出.*人机.*80%/)
   await host.click('#rotateRight')
@@ -153,6 +154,9 @@ try {
   await host.waitForSelector('#hookOption')
   await host.keyboard.press('b')
   await host.waitForSelector('#hideServe:checked')
+  await guest.waitForSelector('#court canvas[data-view=first]')
+  assert.ok(await guest.isDisabled('#view'))
+  await guest.keyboard.press('v')
   const serve = async () => {
     await host.waitForSelector('#hookOption')
     await host.keyboard.press('Space')
@@ -160,6 +164,7 @@ try {
     await guest.waitForSelector('#challengeServe')
   }
   await serve()
+  assert.ok(await guest.isHidden('#closeup'))
   assert.equal(await guest.innerText('#challengeServe kbd'), '空格')
   await guest.keyboard.press('Space')
   for (const p of pages) {
@@ -205,7 +210,9 @@ try {
   await host.keyboard.press('Space')
   await host.mouse.click(500, 340)
   await guest.waitForFunction(() => document.getElementById('hint').textContent.includes('藏锋'))
-  for (const id of ['readServe', 'spinMonitor']) assert.ok(await guest.isHidden('#' + id))
+  for (const id of ['readServe', 'spinMonitor', 'closeup']) assert.ok(await guest.isHidden('#' + id))
+  assert.equal(await guest.getAttribute('#court canvas', 'data-view'), 'third')
+  assert.ok(await guest.isEnabled('#view'))
   assert.ok(await guest.isVisible('#challengeServe'))
   assert.doesNotMatch(await guest.innerText('#shot'), /旋/)
   assert.ok(await host.isVisible('#spinMonitor'))
@@ -268,7 +275,8 @@ try {
   await guest.waitForFunction(() => document.getElementById('theirAthlete').textContent === '长臂猿')
   assert.equal(await host.innerText('#skillLabel'), '长臂护台')
   assert.equal(await guest.innerText('#skillLabel'), '哟西！')
-  assert.equal(await guest.locator('#skillDock .skill-icon').count(), 2)
+  assert.ok(await guest.isHidden('#gojoDock'))
+  assert.equal(await guest.locator('#skillDock .skill-icon:visible').count(), 2)
   assert.match(await guest.innerText('#skillStatus'), /士气 \+14/)
   await guest.keyboard.press('c')
   await Promise.all(pages.map(page => page.waitForSelector('#shout:not([hidden])')))

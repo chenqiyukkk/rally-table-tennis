@@ -31,12 +31,27 @@ try {
   assert.ok(report.readyError < 0.01)
   const characters = await page.evaluate(() => window.verifyNewPlayers())
   for (const pose of characters) {
+    assert.equal(pose.uniform, pose.id === 'gojo', JSON.stringify(pose))
+    assert.equal(pose.boots, pose.id === 'gojo', JSON.stringify(pose))
+    if (pose.id === 'gojo') {
+      assert.ok(pose.guard.neck < 0.06, JSON.stringify(pose))
+      assert.ok(pose.guard.height > 1.52 && pose.guard.height - pose.guard.shoulder > 0.18, JSON.stringify(pose))
+    }
     assert.ok(pose.impact < 0.0001 && pose.grip < 0.0001 && pose.shoulder > 0, JSON.stringify(pose))
     if (pose.id === 'gibbon') assert.ok(pose.arm > 0.65, JSON.stringify(pose))
     if (pose.id === 'manong') assert.ok(pose.shoulderRadius > 0.09 && pose.kneeRadius > 0.06)
     if (pose.id === 'ma') assert.ok(pose.shoulderRadius < 0.06 && pose.kneeRadius < 0.05)
   }
   console.log('New player contacts and switching hands:', characters.length)
+  const hooks = await page.evaluate(() => window.verifyHookView())
+  for (const sample of hooks) {
+    const { u, visibleCover, judged } = sample
+    if (u === 0) assert.equal(visibleCover, 0, JSON.stringify(sample))
+    else if (u === 0.1) assert.equal(visibleCover, 1, JSON.stringify(sample))
+    else assert.ok(Math.abs(visibleCover - 0.5) < 0.15, JSON.stringify(sample))
+    assert.ok(Math.abs(visibleCover - judged) < 0.15, JSON.stringify(sample))
+  }
+  console.log('Receiver sightlines through open, half-covered and hidden hooks:', hooks.length)
   const cameras = await page.evaluate(() => window.verifyEmoteCamera())
   assert.equal(cameras.length, 20)
   for (const sample of cameras) {

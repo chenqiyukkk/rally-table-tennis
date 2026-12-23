@@ -86,7 +86,7 @@ export function capturedServe(kind, plan, wind, ball, toss, swing, age, track = 
     : Number.isFinite(plan?.previewAge)
       ? plan.previewAge
       : ball.vy !== 0 || toss > 0
-        ? -Math.max(0, (ball.vy + Math.sqrt(Math.max(0, ball.vy ** 2 + 19.62 * (ball.y - 1.135)))) / 9.81)
+        ? -Math.max(0, (ball.vy + Math.sqrt(Math.max(0, ball.vy ** 2 + 19.62 * (ball.y - (plan?.contactY ?? 1.135))))) / 9.81)
         : -1
   const original = frame(clip, index),
     contact = frame(clip, clip.contact)

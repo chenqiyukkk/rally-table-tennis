@@ -75,14 +75,17 @@ try {
   await pages[0].waitForSelector('#showdown')
   lobby.tick(4.7, 1)
   for (const page of pages) await page.waitForSelector('#lobby', { state: 'hidden' })
-  await pages[0].keyboard.press('v')
-  await view(pages[0], 'first')
-  await view(pages[1], 'third')
   const match = clients[0].room.game
   for (const seat of [0, 1]) {
     match.first = seat
     match.ready()
     lobby.tick(0, 0)
+    await pages[seat].waitForSelector('#view:enabled')
+    await pages[1 - seat].waitForSelector('#view:disabled')
+    if (seat === 0) await pages[0].keyboard.press('v')
+    await view(pages[seat], seat ? 'third' : 'first')
+    await view(pages[1 - seat], 'first')
+    await pages[1 - seat].keyboard.press('v')
     const g = match.current
     const id = g.athleteId
     assert.equal(id, seat ? 'dazuo' : 'ma')

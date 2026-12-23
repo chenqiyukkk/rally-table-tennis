@@ -1,19 +1,22 @@
-// Each publication gets its own date and sequence, including same-day fixes.
-export const release = {
-  id: '2026-12-23.6',
-  title: '小碎步与触拍弹飞',
-  art: 'assets/captain.webp',
-  notes: [
-    ['步法调整', '连续轻点方向键可小步微调。想快移时，轻点一下同方向键，第二下按住约 0.12 秒，松开后减速。'],
-    ['接发弹飞', '联机接发时，遮挡发球和队长的「藏锋」会让球在触拍后向随机方向弹出。叠加只触发一次，仍可按空格质疑遮挡。'],
-    ['动作预览', '动作轮盘的 10 个动作都可悬停试看。点击图片用当前角色演示并试听，点名称装入。'],
-    ['第一人称', '做动作时镜头跟随角色转身、俯身和侧倾。引拍或挥拍会立即回到击球视角。'],
-    ['排位配置', '按昵称分别记住上次联机排位和人机排位的角色与装备。开局前仍可改选。'],
-    ['对局流畅度', '减少球尾迹和界面的重复绘制，改善联机抖动时动作倒退的问题。'],
-  ],
-}
+import { release, releases } from './releases.js'
+
+export { release, releases }
 
 const storageKey = 'rally.updates.muted'
+const seenKey = 'rally.updates.seen'
+const kinds = { major: '大更新', minor: '小更新', patch: '修复' }
+
+function versionLabel(item) {
+  return item.version ? 'v' + item.version + ' · ' + kinds[item.kind] : '原公告 #' + item.id.split('.')[1]
+}
+
+function readSeen() {
+  try {
+    const ids = JSON.parse(localStorage.getItem(seenKey))
+    if (Array.isArray(ids)) return new Set(ids)
+  } catch { /* Storage may be blocked or contain invalid data. */ }
+  return new Set()
+}
 
 // Use the player's calendar day, not a rolling 24 hours or UTC midnight.
 export function muteStamp(id, date = new Date()) {
@@ -25,24 +28,92 @@ export function setupUpdates(home) {
   const dialog = $('updateDialog')
   const list = $('updateList')
   const mute = $('muteUpdates')
-  const date = release.id.split('.')[0]
+  const latest = $('latestUpdate')
+  const history = $('updateHistory')
+  const archive = releases.slice(1)
+  const seen = readSeen()
+  const version = 'v' + release.version
   dialog.dataset.release = release.id
+  $('homeUpdates').title = '更新公告 · ' + version
   if (location.protocol === 'file:') {
-    document.title = 'RALLY · 本机版 ' + release.id
-    document.querySelector('.home-rail strong span').textContent = '本机版 ' + release.id
-    $('homeUpdates').title = release.title + ' · 查看更新公告'
+    document.title = 'RALLY · 本机版 ' + version
+    document.querySelector('.home-rail strong span').textContent = '本机版 ' + version
   }
-  $('updateDate').dateTime = date
-  $('updateDate').textContent = date.replaceAll('-', '.')
-  $('updateTitle').textContent = release.title
-  for (const [label, copy] of release.notes) {
-    const row = document.createElement('div')
-    const title = document.createElement('b')
-    const text = document.createElement('p')
-    title.textContent = label
-    text.textContent = copy
-    row.append(title, text)
-    list.append(row)
+
+  function remember(id) {
+    if (seen.has(id)) return
+    seen.add(id)
+    try {
+      // Merge visits from other tabs before saving.
+      for (const other of readSeen()) seen.add(other)
+      localStorage.setItem(seenKey, JSON.stringify([...seen]))
+    } catch { /* Still track visits for this session. */ }
+  }
+
+  function setView(view, title) {
+    const unread = archive.filter(item => !seen.has(item.id)).length
+    $('unreadUpdates').hidden = !unread
+    $('unreadUpdates').textContent = unread + ' 未读'
+    $('historyLabel').textContent = view === 'past' ? '‹ 返回目录' : '历史公告'
+    latest.setAttribute('aria-pressed', String(view === 'latest'))
+    history.setAttribute('aria-pressed', String(view !== 'latest'))
+    $('updateTitle').textContent = title
+    $('updateDate').hidden = view === 'history'
+    list.setAttribute('aria-label', title)
+    list.replaceChildren()
+    list.scrollTop = 0
+  }
+
+  function showNotice(item) {
+    const date = item.id.split('.')[0]
+    remember(item.id)
+    setView(item === release ? 'latest' : 'past', item.title)
+    $('updateVersion').textContent = versionLabel(item)
+    $('updateDate').dateTime = date
+    $('updateDate').textContent = date.replaceAll('-', '.')
+    $('updateArt').src = item.art
+    list.dataset.notice = item.id
+    for (const [label, copy] of item.notes) {
+      const row = document.createElement('div')
+      const title = document.createElement('b')
+      const text = document.createElement('p')
+      title.textContent = label
+      text.textContent = copy
+      row.append(title, text)
+      list.append(row)
+    }
+  }
+
+  latest.onclick = () => showNotice(release)
+  history.onclick = () => {
+    const previous = list.dataset.notice
+    setView('history', '历史公告')
+    delete list.dataset.notice
+    $('updateVersion').textContent = '共 ' + archive.length + ' 期'
+    $('updateArt').src = release.art
+    for (const item of archive) {
+      const row = document.createElement('button')
+      row.type = 'button'
+      row.className = 'update-entry'
+      row.dataset.id = item.id
+      const title = document.createElement('strong')
+      const meta = document.createElement('span')
+      title.textContent = item.title
+      meta.textContent = item.id.split('.')[0].replaceAll('-', '.') + '  ·  ' + versionLabel(item)
+      row.append(title, meta)
+      if (!seen.has(item.id)) {
+        const badge = document.createElement('small')
+        badge.textContent = '未读'
+        row.append(badge)
+      }
+      row.onclick = () => {
+        showNotice(item)
+        list.focus({ preventScroll: true })
+      }
+      list.append(row)
+    }
+    // Return to the same row even when the archive spans several screens.
+    if (previous && previous !== release.id) list.querySelector('[data-id="' + previous + '"]')?.focus()
   }
 
   function muted() {
@@ -61,9 +132,8 @@ export function setupUpdates(home) {
   }
   function show() {
     mute.checked = muted()
-    $('updateArt').src = release.art
+    showNotice(release)
     dialog.showModal()
-    list.scrollTop = 0
   }
   $('homeUpdates').onclick = show
   $('acceptUpdate').onclick = $('closeUpdate').onclick = () => dialog.close()

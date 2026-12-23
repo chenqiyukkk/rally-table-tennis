@@ -4,11 +4,12 @@ import { HELL_LEVEL, isRankedLevel, levelNames, rankedLevels } from './difficult
 import { cleanName, localSoloBoard } from './solo-board.js'
 import { rememberRankedPick, setupSoloPicks } from './rank-loadout.js'
 import { serveCamera } from './service-motion.js'
+import { receiveEye, receivingServe } from './receive-view.js'
 import { playContact } from './contacts.js'
 import * as T from 'three'
 import { Game, isMoveKey, overTable, technique } from './game.js'
 import { airShot, jumpAge, jumpLift, longDepth, shortDepth, smashCue } from './tactics.js'
-import { multiplayer } from './online.js'
+import { multiplayer, phonePreview, web } from './online.js'
 import { setupEmotes } from './emote-ui.js'
 import { emoteCamera } from './emote-pose.js'
 import { canEmote, emotes } from './emotes.js'
@@ -27,16 +28,28 @@ import { makeAthlete } from './athlete.js'
 import { athlete, opponentOf, handedness, extraReach, captainSkill, shoutSkill } from './characters.js'
 import { setupRoster, showPlayers, skillHud } from './roster.js'
 import { setupEquipment } from './equipment-ui.js'
-import { normalizeEquipment, equippedServe, penBackhand } from './equipment.js'
+import { normalizeEquipment, equippedServe, isLongPips, longPipsLabel, penBackhand } from './equipment.js'
 import { conditionHud } from './condition-ui.js'
 import { canTakeTimeout } from './condition.js'
-import { pointReaction } from './celebration.js'
+import { gojoCheerCamera, pointReaction } from './celebration.js'
 import { playerEffects } from './player-effects.js'
 import { skillView } from './skill-view.js'
+import { gojoEffects } from './gojo-fx.js'
+import { setupGojoDock } from './gojo-hud.js'
+import { domainCamera, purpleCamera, setupShowcase } from './gojo-showcase.js'
 import { criticalFlight, criticalTrail, drawManong } from './manong-view.js'
 import { courtPointer } from './pointer.js'
+import { actionFor, bindingHint, bindingLabel } from './keybindings.js'
+import { setupTouch, touchEnabled } from './touch.js'
+import { setupControlSettings } from './control-settings.js'
+import { installTouchCopy, touchHint } from './touch-copy.js'
 import { trainingBall, resetBall, spinBall, spinLens, contactEffect, ballTrail } from './feedback.js'
 const $ = (id) => document.getElementById(id)
+const touchMode = touchEnabled()
+if (touchMode) {
+  document.documentElement.classList.add('touch-play')
+  installTouchCopy()
+}
 const scene = new T.Scene(),
   camera = new T.PerspectiveCamera(40, 1, 0.03, 42)
 const renderer = new T.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' })
@@ -44,7 +57,8 @@ $('court').append(renderer.domElement)
 let renderScale = 1, frameSum = 0, frameCount = 0, lastScaleChange = 0
 function resize() {
   detailBounds = null
-  renderer.setPixelRatio(renderScale * Math.min(devicePixelRatio, 1.65, Math.sqrt(3600000 / (innerWidth * innerHeight))))
+  const pixelBudget = touchMode ? 1800000 : 3600000
+  renderer.setPixelRatio(renderScale * Math.min(devicePixelRatio, 1.65, Math.sqrt(pixelBudget / (innerWidth * innerHeight))))
   renderer.setSize(innerWidth, innerHeight)
   camera.aspect = innerWidth / innerHeight
   camera.updateProjectionMatrix()
@@ -74,9 +88,9 @@ scene.traverse((node) => {
     node.matrixWorldAutoUpdate = false
   }
 })
-const opponentGroup = new T.Group()
-scene.add(opponentGroup)
-const human = makeAthlete(scene, false),
+const playerGroup = new T.Group(), opponentGroup = new T.Group()
+scene.add(playerGroup, opponentGroup)
+const human = makeAthlete(playerGroup, false),
   ai = makeAthlete(opponentGroup, true)
 let drawCamp
 const ball = trainingBall()
@@ -130,12 +144,21 @@ function tone(freq, volume, length, type = 'sine', delay = 0) {
   osc.stop(t + length)
 }
 const voices = courtVoices(() => muted)
+const effectAudio = () => muted ? null : ctx
+const sorcery = gojoEffects(reduceMotion, effectAudio)
+const gojoHud = setupGojoDock(kind => {
+  if (paused || result.open) return
+  unlock()
+  control('gojo', kind)
+}, touchMode)
 function resetMatchEffects() {
   voices.reset()
   skillEffects.clear()
+  sorcery.clear()
+  document.body.classList.remove('in-domain', 'gojo-cheer')
 }
 function event(name, val) {
-  if (name === 'skillCast') skillEffects.cast(val, game.isPvp)
+  if (name === 'skillCast') skillEffects.cast(val, game)
   if (name === 'shout') {
     voices.shout(val.mine)
     skillEffects.shout(val)
@@ -161,6 +184,7 @@ function event(name, val) {
       last = performance.now()
     }
     reaction = reduceMotion.matches ? null : pointReaction(game)
+    if (reaction?.kind === 'match') sorcery.victory(game, reaction)
     if (game.manong?.swapFrom) {
       tone(166, 0.18, 0.54, 'triangle')
       tone(332, 0.15, 0.48, 'triangle', 0.22)
@@ -171,6 +195,7 @@ function event(name, val) {
     tone(val > 0 ? 990 : 290, 0.11, 0.26, 'sine', 0.107)
   }
   if (name === 'reset') {
+    sorcery.clear()
     $('diveCut').hidden = true
     document.body.classList.remove('diving', 'reviewing')
     $('reviewPanel').hidden = $('serveCall').hidden = true
@@ -199,6 +224,7 @@ const equipmentEditor = setupEquipment({
   },
 })
 const result = $('matchResult')
+const showcase = setupShowcase(reduceMotion, unlock, effectAudio)
 const roster = setupRoster((profile) => {
   selectedId = profile.id
   // Opening a room from a match must not change or reset the game it interrupted.
@@ -207,7 +233,7 @@ const roster = setupRoster((profile) => {
   if (solo.athleteId !== profile.id && !game.training) solo.reset()
   solo.athleteId = game.athleteId = profile.id
   showPlayers(game)
-}, () => solo.equipment)
+}, () => solo.equipment, showcase)
 const rankPicks = setupSoloPicks(roster, equipmentEditor, () => ({
   athleteId: selectedId, equipment: solo.equipment,
 }))
@@ -237,12 +263,27 @@ let firstPerson = false,
   aimed = false,
   last = performance.now(),
   acc = 0
-const pointer = courtPointer(
-  $('court'),
-  look,
-  () => (aimed = true),
-  () => menu(),
-)
+const pointer = courtPointer($('court'), look, {
+  touchMode,
+  onAim: () => (aimed = true),
+  onEscape: () => menu(),
+  playable: () => !paused && !result.open,
+  onPress(hand) {
+    unlock()
+    control('press', hand)
+  },
+  onRelease(hand, time) {
+    game.motion = look.read(time)
+    control('release', hand, game.motion)
+  },
+  onDown: desktopDown,
+  onUp: desktopUp,
+  onCancel(hand) {
+    if (game.held?.hand === -hand || game.receiveHand === -hand) return
+    game.held = null
+    net.input('cancel')
+  },
+})
 const canOpenWheel = () => !paused && !result.open && !pointer.free && canEmote(game)
 const wheel = setupEmotes({
   canOpen: canOpenWheel,
@@ -257,9 +298,12 @@ const wheel = setupEmotes({
   },
 })
 const set = (id, val) => {
+  if (touchMode) val = touchHint(id, val)
+  else val = bindingHint(id, val)
   const e = $(id)
   if (e.textContent !== String(val)) e.textContent = val
 }
+let touch
 const net = multiplayer({
   event,
   hud,
@@ -279,6 +323,7 @@ const net = multiplayer({
     set('soloMenuStatus', message)
   },
   freeze(value) {
+    if (value) touch?.reset()
     paused = value
     if (value) {
       pointer.leave()
@@ -288,6 +333,7 @@ const net = multiplayer({
     last = performance.now()
   },
   switchGame(next) {
+    touch?.reset()
     wheel.cancel()
     resetMatchEffects()
     if (next?.isPvp) voices.preload(wheel.slots)
@@ -314,16 +360,53 @@ const net = multiplayer({
     $('easyServe').parentElement.hidden = !!next
   },
 })
-function control(op, v) {
+function receivingChallenge() {
+  return game.hookRules && game.server === -1 &&
+    (game.phase === 'toss' || (game.phase === 'play' && game.rally === 1))
+}
+if (touchMode) touch = setupTouch({
+  playable: () => !paused && !result.open && !game.timeout && !game.review &&
+    game.diveCut == null && game.phase !== 'over',
+  control(op, value, time) {
+    if (op === 'jump' && receivingChallenge()) return
+    // Measure a flick at finger-up, not after a busy WebGL frame.
+    if (op === 'release') game.motion = look.read(time)
+    control(op, value, op === 'release' ? game.motion : undefined)
+  },
+  move(code, down, time, walk) {
+    if (down) {
+      const input = { touch: true, walk }
+      game.keyDown(code, time, input)
+      if (game.online) net.input('down', code, { ...look.read(time / 1000), ...input })
+    } else {
+      game.keyUp(code)
+      net.input('up', code)
+    }
+  },
+  brush(dx, dy, time) {
+    look.relative(dx, dy, time)
+    aimed = true
+  },
+  cancel(hand) {
+    if (hand && game.held && game.held.hand !== hand) return
+    if (hand) game.held = null
+    else game.charging = null
+    look.clearStroke()
+    net.input('cancel')
+  },
+  center() { look.center(); aimed = false },
+  wheel, unlock,
+})
+function control(op, v, motion) {
   if (result.open) return
   const chant = op === 'skill' && game.skill === shoutSkill
   if (!chant && (game.timeout || game.diveCut != null || (game.review && op !== 'challenge'))) return
-  if (op === 'skill' || op === 'press' || op === 'charge') wheel.cancel()
+  if (op === 'skill' || op === 'gojo' || op === 'press' || op === 'charge') wheel.cancel()
   if (game.phase === 'over' && !game.training) {
     if (op === 'charge' || op === 'press') reaction = null
     return
   }
-  if (game.online) return net.input(op, v)
+  if (game.online) return net.input(op, v, motion)
   if (activeLesson() && !['charge','press','release','toss'].includes(op)) return
   if (op === 'charge') game.beginToss()
   if (op === 'jump') game.jump()
@@ -332,6 +415,7 @@ function control(op, v) {
   if (op === 'press') game.press(v)
   if (op === 'release') game.release(v)
   if (op === 'skill') game.useSkill()
+  if (op === 'gojo') game.useGojo(v)
   if (op === 'conceal') game.setConcealment(v)
   if (op === 'challenge') game.challenge()
   if (op === 'cycle') game.cycle(v)
@@ -363,6 +447,7 @@ const rivalCaption = emoteCaption('theirEmote', '对手')
 function hud(elapsed = 0) {
   const g = game,
     p = g.human
+  touch?.update(g)
   const series = g.series
   const multi = series.bestOf > 1
   $('seriesLine').toggleAttribute('hidden', !multi)
@@ -376,7 +461,7 @@ function hud(elapsed = 0) {
   set('me', g.score[0])
   set('them', g.score[1])
   if (!g.isPvp) set('opponent', g.hell ? '地狱' : '电脑')
-  skillHud(g, set)
+  skillHud(g, set, gojoHud)
   myCaption(g.phase === 'over' ? null : p.emote)
   rivalCaption(g.phase === 'over' ? null : g.ai.emote)
   conditionHud(g, set, elapsed)
@@ -408,7 +493,8 @@ function hud(elapsed = 0) {
     const floor = zone.min - 0.065
     const range = g.launch ? g.launch.height + 1.13 - floor : 1
     $('timing').classList.toggle('hit', hit)
-    set('height', charging ? '+' + delta.toFixed(2) + ' m' : g.ball.y.toFixed(2) + ' m')
+    const heightText = charging ? '+' + delta.toFixed(2) + ' m' : g.ball.y.toFixed(2) + ' m'
+    set('height', touchMode ? pct + '% · ' + heightText : heightText)
     set(
       'stage',
       g.pendingServe
@@ -432,9 +518,9 @@ function hud(elapsed = 0) {
     set(
       'brush',
       g.online && !g.ranked && g.skill === captainSkill && g.skillActive
-        ? '藏锋 · 对手触拍后随机弹飞'
-        : g.isPvp && g.kind === 2 && g.hideServe
-          ? '遮挡 · 对手触拍后随机弹飞'
+        ? '藏锋 · 长胶可防弹飞'
+        : g.hookRules && g.kind === 2 && g.hideServe
+          ? '部分遮挡也会弹飞 · 长胶可防'
           : charging
             ? '上刷上旋 · 下切下旋 · 横扫侧旋'
             : g.pendingServe
@@ -465,7 +551,8 @@ function hud(elapsed = 0) {
     if (charging) set('brush', '松开空格抛球 · 剩余 ' + g.serveTime + ' 秒')
   }
   const finishing = g.phase === 'over' && reaction && reaction.age < reaction.duration
-  $('toast').toggleAttribute('hidden', activeLesson() || (g.phase !== 'point' && !finishing) || !!g.timeout)
+  $('toast').toggleAttribute('hidden', activeLesson() || (g.phase !== 'point' && !finishing) || !!g.timeout ||
+    !!reaction?.domain || (g.purpleActive && !reduceMotion.matches))
   if (g instanceof Camp) {
     campHud(g, set)
     if (g.phase === 'over' && !$('campResult').open) {
@@ -474,7 +561,7 @@ function hud(elapsed = 0) {
     }
   } else if (!$('toast').hidden) {
     const who = g.winner === 1 ? '你' : g.isPvp ? '对手' : g.hell ? '码农' : '电脑'
-    set('outcome', g.warning ? '裁判判定 · 重发' : who + (reaction?.title ?? '得分'))
+    set('outcome', g.purpleActive ? '虚式「茈」' : g.warning ? '裁判判定 · 重发' : who + (reaction?.title ?? '得分'))
     set('pointReason', g.cause + '　·　' + g.rally + ' 拍')
   }
   if (g.phase === 'over' && !g.training && (!reaction || reaction.age >= reaction.duration)) showResult(g)
@@ -484,11 +571,13 @@ function hud(elapsed = 0) {
     aimed = false
   }
   const hideSpin = g.hideServeSpin
+  const selectedHand = g.held?.hand ?? g.queue?.hand ?? g.receiveHand
   const serveRead =
     !hideSpin &&
     g.assist &&
     !!g.launch?.stroke &&
     ((g.phase === 'toss' && g.server === -1) || (g.phase === 'play' && g.receiver === 1 && g.rally === 1))
+  const longFace = (serveRead || hideSpin) && longPipsLabel(g.equipment, selectedHand)
   $('readServe').toggleAttribute('hidden', !serveRead)
   if (serveRead) {
     const { top, side, depth } = g.launch.stroke
@@ -523,8 +612,9 @@ function hud(elapsed = 0) {
       'counter',
       (length < shortDepth ? '短球 · 上步　' : length < longDepth ? '半长球　' :
         g.equipment?.blade === 'jpen' ? '长球 · 退半步　' : '长球 · 别贴台拧　') +
-        (down ? '向上提拉' : up ? '压拍挡回' : '稳定拍面') +
-        (lateral ? (side > 0 ? ' · 向左修正' : ' · 向右修正') : ''),
+        (longFace ? longFace + '可消旋' :
+          (down ? '向上提拉' : up ? '压拍挡回' : '稳定拍面') +
+          (lateral ? (side > 0 ? ' · 向左修正' : ' · 向右修正') : '')),
     )
     $('readServe').dataset.spin = down ? 'down' : up ? 'up' : 'side'
   }
@@ -560,11 +650,13 @@ function hud(elapsed = 0) {
         }
         const backhand = g.equipment?.blade !== 'jpen' ? '右键 反手'
           : profile.jpenBackhandAttack && !short ? '右键 推挡 / 蓄力反手攻' : '右键 推挡'
+        const hand = selectedHand ?? (dx > 0.145 ? 1 : -1)
         hint =
           (future.z < p.z - 0.83 - extra ? 'W 上步 · ' : dx > 0.74 + extra || dx < -0.5 - extra
             ? (future.x < p.x ? 'A 左移 · ' : 'D 右移 · ') : '') +
-          (dx > 0.145 ? '左键 正手' : backhand) +
-          (hideSpin ? '' : future.top < -33 ? ' · 上刷托球' : future.top > 67 ? ' · 压拍' : '')
+          (hand === 1 ? '左键 正手' : backhand) +
+          (isLongPips(g.equipment, hand) ? ' · 长胶消旋' :
+            hideSpin ? '' : future.top < -33 ? ' · 上刷托球' : future.top > 67 ? ' · 压拍' : '')
       }
     }
     if (g.phase === 'toss') {
@@ -577,10 +669,14 @@ function hud(elapsed = 0) {
       const shot = criticalFlight(g) ? '会心' : g.last
       set('shot', g.rally + ' 拍  ·  ' + shot + (!hideSpin && !serveRead && $('assist').checked ? ' · ' + g.spin : ''))
       if (hideSpin) {
-        hint = g.launch.captainServe ? '藏锋 · 触拍后随机弹飞' : '观察拍面和球路'
+        hint = g.launch.captainServe
+          ? '藏锋 · ' + (longFace ? longFace + '可防弹飞' : '触拍后随机弹飞')
+          : longFace ? longFace + '可防弹飞' : '观察拍面和球路'
       }
       if (g.rally === 2 && g.launch?.deflected)
         hint = (g.launch.captainServe ? '藏锋' : '遮挡发球') + ' · 触拍弹飞　' + hint
+      if (g.rally === 2 && g.launch?.neutralized)
+        hint = (g.receiver === 1 ? '对手' : '') + '长胶化解' + (g.launch.captainServe ? '藏锋' : '遮挡发球') + ' · ' + hint
       if (cue) hint = g.equipment?.blade === 'jpen' ? '侧身起跳 · 左键大力扣杀' : '空格起跳 · 左键大力扣杀 / 右键反手弧圈'
       if (g.receiver === 1 && g.last === '大力扣杀') hint = '快速退台 · 对准来球轻挡'
       if (g.receiver === 1 && !g.remaining && g.ball.y < 0.7 && g.ball.z < p.z + 0.09)
@@ -597,18 +693,41 @@ function hud(elapsed = 0) {
     if (!$('rally').hidden) set('hint', '振臂中 · 暂不能击球')
   }
 }
-// Reuse the current skeleton and lighting for a courtside close-up.
+// Only show follow-through on ordinary serves. A second angle during the
+// toss or on a hook would give the receiver another view of the contact.
 const detailCamera = new T.PerspectiveCamera(32, 1.4, 0.025, 4)
-const observation = new T.PerspectiveCamera()
 const cameraTarget = new T.Vector3()
+// Side-on service cameras were framed for landscape. In portrait, fit the
+// player's stance and the far corners without changing aim or movement yaw.
+function frameTouchServe(p, amount) {
+  camera.updateMatrixWorld()
+  const halfWidth = camera.aspect * Math.tan(camera.fov * PI / 360)
+  let left = Infinity, right = -Infinity
+  function include(x, z) {
+    const v = cameraTarget.set(x, 1, z).applyMatrix4(camera.matrixWorldInverse)
+    const projected = -v.x / (v.z * halfWidth)
+    left = Math.min(left, projected)
+    right = Math.max(right, projected)
+  }
+  include(p.x - 0.53, p.z)
+  include(p.x + 0.53, p.z)
+  include(-W, -L)
+  include(W, -L)
+  include(-W, L)
+  include(W, L)
+  camera.zoom = mix(1, Math.min(1, 1.83 / (right - left)), amount)
+  camera.setViewOffset(innerWidth, innerHeight,
+    innerWidth * (left + right) * 0.25 * camera.zoom * amount,
+    innerHeight * 0.055 * amount, innerWidth, innerHeight)
+}
 function showBlade(g) {
   const frame = $('closeup')
   frame.toggleAttribute('hidden', !(
     g.assist && g.online &&
     innerWidth >= 820 &&
     innerHeight >= 510 &&
-    g.server === -1 &&
-    (g.phase === 'toss' || (g.phase === 'play' && g.rally === 1 && g.elapsed < 0.24))
+    g.server === -1 && !g.hideServeSpin &&
+    g.phase === 'play' && g.rally === 1 && g.elapsed < 0.24
   ))
   if (frame.hidden) {
     detailBounds = null
@@ -637,10 +756,22 @@ function draw(elapsed = 0) {
   document.body.classList.toggle('diving', cut)
   if (reaction && (g.phase === 'point' || g.phase === 'over')) reaction.age += elapsed
   else reaction = null
-  const cheer = reaction && !p.emote && reaction.age < reaction.duration ? reaction : null
-  const highlight = cheer && cheer.kind !== 'point'
+  const cheer = reaction && (reaction.domain || reaction.gojo || !p.emote) && reaction.age < reaction.duration ? reaction : null
+  const domain = cheer?.domain ? { kind: 'domain', age: cheer.age, duration: cheer.duration } : null
+  const fusion = g.purpleActive && !reduceMotion.matches
+  document.body.classList.toggle('in-domain', !!domain || fusion)
+  document.body.classList.toggle('gojo-cheer', !!cheer?.gojo)
+  const highlight = cheer && (cheer.gojo || cheer.kind !== 'point')
   const reviewing = g.review?.stage === 'replay'
-  const first = firstPerson && !cheer && !cut && !reviewing
+  const receiving = receivingServe(g)
+  const first = (receiving || firstPerson) && !cheer && !fusion && !cut && !reviewing
+  const viewButton = $('view')
+  if (viewButton.disabled !== receiving) {
+    viewButton.disabled = receiving
+    viewButton.title = receiving ? '接发时锁定第一人称，对方击球后恢复原视角' : '切换视角 (' + bindingLabel('KeyV') + ')'
+    viewButton.querySelector('kbd').hidden = receiving
+    viewButton.querySelector('span').textContent = receiving || firstPerson ? '第一人称' : '第三人称'
+  }
   const poseTime = g.time + (cheer && (g.timeout || (g.online && g.phase === 'over')) ? cheer.age * g.rate : 0)
   const humanTime = divePoseTime(p, poseTime, g.receiver === -1 ? g.diveCut : null)
   const rivalTime = divePoseTime(g.ai, poseTime, g.receiver === 1 ? g.diveCut : null)
@@ -648,14 +779,16 @@ function draw(elapsed = 0) {
   if (renderer.domElement.dataset.celebration !== display) renderer.domElement.dataset.celebration = display
   document.body.classList.toggle('celebrating', !!cheer || (!!reaction && g.phase === 'point'))
   const shoutAges = [p.shoutAge, g.ai.shoutAge]
-  const hideEffects = cut || reviewing || reduceMotion.matches
+  const hideEffects = !!domain || fusion || cut || reviewing || reduceMotion.matches
   drawEffects(g, cheer, elapsed, first, hideEffects, shoutAges)
   skillEffects.draw(g, elapsed, first, hideEffects)
   const camp = g instanceof Camp
   const feeding = g.training && g.server === -1
   if (camp) drawCamp ??= makeCampView(scene)
   drawCamp?.(camp ? g : null)
-  opponentGroup.visible = !camp
+  // The review camera ends at the receiver's eyes, inside their model.
+  playerGroup.visible = !reviewing || g.server === 1
+  opponentGroup.visible = !camp && (!reviewing || g.server === -1)
   const setup = !feeding && ['ready', 'toss'].includes(g.phase),
     toss = g.phase === 'toss' ? clamp((b.y - 1.13) / g.launch.height, 0, 1) : 0
   const style = g.launch?.kind ?? g.kind
@@ -673,15 +806,16 @@ function draw(elapsed = 0) {
     style,
     g.launch?.charge ?? g.tossPower,
     preview
-      ? { ...preview, phase: g.phase, hidden: g.launch?.hidden ?? g.hideServe, headGap: g.launch?.headGap ?? 0.25 }
+      ? { ...preview, phase: g.phase, hook: g.launch?.hook }
       : null,
     g.receiver === 1 ? incoming : null,
     setup || g.phase === 'play' ? look.hand : null,
     player.track,
     player.id,
-    cheer,
+    domain ? null : cheer,
     g.equipment,
     shoutAges[0],
+    domain && cheer.side === 1 ? domain : g.gojo?.field,
   )
   if (!camp) ai(
     g.ai,
@@ -692,14 +826,15 @@ function draw(elapsed = 0) {
     toss,
     g.cpuStyle,
     g.online && !g.ranked ? (g.launch?.charge ?? g.ai.tossPower ?? 0) : (g.launch?.draw ?? g.aiDraw),
-    g.launch ? { ...g.launch.stroke, phase: g.phase, hidden: g.launch.hidden, headGap: g.launch.headGap } : {phase:g.phase},
+    { ...g.launch?.stroke, phase: g.phase, hook: g.launch?.hook },
     g.receiver === -1 ? incoming : null,
     null,
     rival.track,
     rival.id,
-    cheer,
+    domain ? null : cheer,
     g.rivalEquipment,
     shoutAges[1],
+    domain && cheer.side === -1 ? domain : g.rivalGojo?.field,
   )
   const server = g.server === 1 ? p : g.ai
   const stowed = g.phase === 'ready' && (feeding || server.emote || server.shoutAge != null)
@@ -728,10 +863,25 @@ function draw(elapsed = 0) {
   const crouch = T.MathUtils.smoothstep(p.crouch ?? 0, 0, 1)
   const lift = jumpLift(jumpAge(p, poseTime))
   const highTrack = g.phase === 'play' ? Math.max(0, b.y - 1.82) : 0
+  if (camera.view?.enabled) {
+    camera.zoom = 1
+    camera.clearViewOffset()
+  }
   if (first) {
-    camera.fov = 67 + narrow * 24
-    camera.position.set(p.x - dir * 0.14 * drop, 1.553 - 0.44 * drop + lift - 0.39 * crouch, p.z + 0.059)
-    camera.lookAt(mix(0, p.x, 0.33), 0.74 + 0.6 * lift + 0.82 * highTrack - 0.48 * crouch, p.z - 2.39)
+    receiveEye(p, poseTime, 1, camera.position)
+    camera.position.x -= dir * 0.14 * drop
+    camera.position.y -= 0.44 * drop
+    camera.fov = (receiving ? 52 : 67) + narrow * 24
+    if (receiving) {
+      // Look along the toss line from the player's stance, keeping the
+      // service contact just above the reticle, even on a wide receive.
+      const range = Math.hypot(b.x - camera.position.x, b.z - camera.position.z)
+      const gaze = 0.87 + 0.65 * Math.max(0, b.y - 1.5)
+      // At the near corner a high toss can otherwise disappear behind the score.
+      camera.lookAt(b.x, Math.max(gaze, b.y - 0.26 * range), b.z)
+    } else {
+      camera.lookAt(mix(0, p.x, 0.33), 0.74 + 0.6 * lift + 0.82 * highTrack - 0.48 * crouch, p.z - 2.39)
+    }
     camera.rotation.reorder('YXZ')
     if (g.server===1 && (setup || p.swing?.kind!=null)) {
       serveCamera(camera,p,b,setup?style:p.swing.kind,toss,setup?0:g.time-p.swing.time,setup,dir)
@@ -788,25 +938,35 @@ function draw(elapsed = 0) {
       mix(targetY, 0.63, wide) + track - 0.36 * drop - 0.14 * crouch,
       p.z - mix(mix(mix(2.36, 1.7, profile), 1.36, hookProfile), 1.47, wide) - 0.84 * deep,
     )
+    if (touchMode && camera.aspect < 0.9 && g.server === 1 && k < 1 && !cut && !reviewing && !cheer)
+      frameTouchServe(p, (1 - k) * (1 - T.MathUtils.smoothstep(camera.aspect, 0.6, 0.9)))
   }
   const baseYaw = viewYaw(camera)
   turnView(camera, look.camera, sensitivity.valueAsNumber / 100)
   if (!cut && !g.review) g.moveYaw = movementYaw(camera, baseYaw)
   // Keep the animated turn out of WASD, aim and network input. A stroke
   // cancels the pose and immediately restores the normal court camera.
-  if (emoteEyes) emoteCamera(camera, emoteEyes)
-  const watching = !g.online && g.launch && g.server === -1 &&
-    (g.phase === 'toss' || (g.phase === 'play' && g.rally === 1 && g.elapsed < .224))
-  if (highlight) {
+  if (emoteEyes) {
+    emoteCamera(camera, emoteEyes)
+    if (receiving) receiveEye(p, poseTime, 1, camera.position)
+  }
+  if (fusion) {
+    const own = g.gojo?.field?.kind === 'purple'
+    purpleCamera(camera, own ? p : g.ai, own ? 1 : -1, (own ? g.gojo : g.rivalGojo).field.age)
+  } else if (highlight) {
     // Cut to a courtside camera on dead balls only. The next rally uses
     // the untouched gameplay view and mouse aim.
     const winner = cheer.side === 1 ? p : g.ai
-    const u = cheer.age / cheer.duration
-    camera.position.set(winner.x + cheer.cameraSide * (2.85 - 0.35 * u), 1.42, winner.z - cheer.side * 2.09)
-    camera.lookAt(winner.x, 1.04, winner.z)
-    camera.fov = 41 + narrow * 21
+    if (domain) domainCamera(camera, winner, cheer.side, cheer.age)
+    else if (cheer.gojo) gojoCheerCamera(camera, winner, cheer)
+    else {
+      const u = cheer.age / cheer.duration
+      camera.position.set(winner.x + cheer.cameraSide * (2.85 - 0.35 * u), 1.42, winner.z - cheer.side * 2.09)
+      camera.lookAt(winner.x, 1.04, winner.z)
+      camera.fov = 41 + narrow * 21
+    }
   }
-  const view = reviewing ? 'review' : cut ? 'dive' : watching ? 'receive' : first ? 'first' : 'third'
+  const view = reviewing ? 'review' : cut ? 'dive' : first ? 'first' : 'third'
   if (renderer.domElement.dataset.view !== view) renderer.domElement.dataset.view = view
   if (reviewing) {
     drawReview(g, camera, ball, g.server === 1 ? human : ai, g.server === 1 ? player : rival, reduceMotion.matches)
@@ -821,16 +981,6 @@ function draw(elapsed = 0) {
     $('diveProgress').style.transform = 'scaleX(' + progress + ')'
     through.visible = marker.visible = target.visible = false
     trail.clear()
-  } else if (watching) {
-    const contactX = g.ai.x - handedness(rival.id) * styles[g.cpuStyle].offset
-    const blend = g.phase === 'toss' ? T.MathUtils.smoothstep(g.clock,0,.114) : 1 - T.MathUtils.smoothstep(g.elapsed, 0.052, 0.224)
-    camera.position.lerp(cameraTarget.set(contactX, 1.22, g.ai.z + 2.43), blend)
-    observation.position.copy(camera.position)
-    observation.lookAt(g.ai.x, 1.27 + Math.max(0, b.y - 1.45) * 0.25, g.ai.z + 0.33)
-    camera.quaternion.slerp(observation.quaternion, blend)
-    camera.fov = mix(camera.fov, 43, blend)
-    through.visible = false
-    trail.clear()
   }
   drawManong(g, camera, reduceMotion.matches, set)
   impact.draw(camera, cut ? elapsed * 0.18 : elapsed)
@@ -841,6 +991,7 @@ function draw(elapsed = 0) {
     set('liveSpeed', Math.round(Math.hypot(b.top, b.side) / (2 * PI)) + ' 转/秒')
   }
   camera.updateProjectionMatrix()
+  sorcery.draw(g, camera, elapsed, cheer, scene)
   hud(elapsed)
   lessonUI()
   renderer.render(scene, camera)
@@ -848,11 +999,12 @@ function draw(elapsed = 0) {
   else showBlade(g)
 }
 function frame(now) {
+  if (touchMode) syncControls()
   // A mode switch can reset last after the browser sampled this frame's
   // timestamp. Never let the first frame subtract time from the next stroke.
   const elapsed = clamp((now - last) * 0.001, 0, 0.083)
   last = now
-  if (paused) roster.draw(now)
+  if (paused && !showcase.draw(now)) roster.draw(now)
   if (!paused) {
     game.motion = look.read(performance.now() / 1000)
     look.animate(elapsed, game.motion)
@@ -863,7 +1015,7 @@ function frame(now) {
       if (!game.online) game.tick(dt)
       acc -= dt
       if (game.review || game.diveCut != null) continue
-      if (game.phase === 'play') spinBall(ball, game.ball, dt)
+      if (game.phase === 'play') spinBall(ball, game.ball, dt * (game.ballRate ?? 1))
       if (criticalFlight(game)) {
         fireTrail.sample(game.ball, game.ai.swing)
         trail.clear()
@@ -880,6 +1032,7 @@ function frame(now) {
 }
 function menu(showGuide = false) {
   if (paused || result.open) return
+  touch?.reset()
   wheel.cancel()
   net.input('pause', true)
   paused = true
@@ -901,7 +1054,7 @@ function resume() {
   unlock()
 }
 function view() {
-  if (game.diveCut != null) return
+  if (game.diveCut != null || game.review || receivingServe(game)) return
   firstPerson = !firstPerson
   document.querySelector('#view span').textContent = firstPerson ? '第一人称' : '第三人称'
 }
@@ -941,13 +1094,18 @@ $('skillButton').onclick = () => control('skill')
 $('timeoutButton').onclick = () => control('timeout')
 $('sound').onclick = sound
 $('view').onclick = view
-$('start').onpointerdown = (e) => {
+let servePointer
+if (!touchMode) $('start').onpointerdown = (e) => {
+  if (e.button !== 0) return
+  servePointer = e.pointerId
   e.preventDefault()
   pointer.enter()
   unlock()
   control('charge')
 }
-window.addEventListener('pointerup', () => {
+if (!touchMode) window.addEventListener('pointerup', e => {
+  if (e.button !== 0 || e.pointerId !== servePointer) return
+  servePointer = null
   if (!paused && !game.keys.has('Space')) control('toss')
 })
 $('start').onclick = (e) => {
@@ -980,30 +1138,27 @@ options.forEach((button, i) => {
     }
   }
 })
-window.addEventListener('keydown', (e) => {
-  if (paused || result.open) return
-  if (e.code === 'KeyC' && game.skill === shoutSkill) {
+function desktopDown(e, code) {
+  if (paused || result.open || e.ctrlKey || e.metaKey || e.isComposing) return
+  if (e.altKey && e.key !== 'Alt') return
+  if (wheel.keyDown(e, code) || !code) return
+  e.preventDefault()
+  if (code === 'KeyC' && game.skill === shoutSkill) {
     if (!e.repeat && game.canUseSkill) control('skill')
     return
   }
-  const receiving = game.hookRules && game.server === -1 &&
-    (game.phase === 'toss' || (game.phase === 'play' && game.rally === 1))
-  if (e.code === 'Space' && (receiving || game.review)) {
-    e.preventDefault()
+  if (code === 'Space' && (receivingChallenge() || game.review)) {
     if (!e.repeat && game.canChallengeServe) control('challenge')
     return
   }
-  if ((game.review || game.diveCut != null) && !['Escape', 'KeyM', 'AltLeft', 'AltRight'].includes(e.code)) {
-    if (e.code === 'Space') e.preventDefault()
+  if ((game.review || game.diveCut != null) && !['Escape', 'KeyM', 'AltLeft', 'AltRight'].includes(code)) {
     return
   }
-  if (e.code === 'KeyT' && game instanceof Camp) {
-    e.preventDefault()
+  if (code === 'KeyT' && game instanceof Camp) {
     if (!e.repeat) openCamp()
     return
   }
   if (e.key === 'Alt') {
-    e.preventDefault()
     if (!e.repeat) {
       game.held = null
       net.input('cancel')
@@ -1011,24 +1166,26 @@ window.addEventListener('keydown', (e) => {
     }
     return
   }
-  if (e.code === 'Space' || e.code === 'Escape') e.preventDefault()
+  if (code === 'Forehand' || code === 'Backhand' || code === 'KeyF') {
+    if (touchMode || pointer.free || game.timeout) return
+    if (!e.repeat) pointer.press(code)
+    return
+  }
   if (e.repeat) return
-  if(activeLesson()&&['ArrowLeft','ArrowRight','KeyT'].includes(e.code)){
-    e.preventDefault()
-    if(e.code==='KeyT')$('lessonMap').click()
-    else if(e.code==='ArrowRight')$('lessonNext').click()
+  if(activeLesson()&&['ArrowLeft','ArrowRight','KeyT'].includes(code)){
+    if(code==='KeyT')$('lessonMap').click()
+    else if(code==='ArrowRight')$('lessonNext').click()
     else $('lessonPrev').click()
     return
   }
-  if (e.code === 'KeyT') {
-    e.preventDefault()
+  if (code === 'KeyT') {
     if (canTakeTimeout(game, 0)) control('timeout')
     return
   }
-  if (game.timeout && !['Escape', 'KeyH', 'KeyM', 'KeyV'].includes(e.code)) return
-  game.keyDown(e.code, e.timeStamp)
-  if (isMoveKey(e.code)) net.input('down', e.code)
-  switch (e.code) {
+  if (game.timeout && !['Escape', 'KeyH', 'KeyM', 'KeyV'].includes(code)) return
+  game.keyDown(code, e.timeStamp)
+  if (isMoveKey(code)) net.input('down', code)
+  switch (code) {
     case 'Space':
       pointer.enter()
       unlock()
@@ -1045,10 +1202,11 @@ window.addEventListener('keydown', (e) => {
       aimed = false
       break
     case 'KeyQ':
-      cycle(-1)
-      break
     case 'KeyE':
-      cycle(1)
+      if (game.athleteId === 'gojo' && game.phase === 'play' && !game.training) {
+        unlock()
+        control('gojo', code === 'KeyQ' ? 'blue' : 'red')
+      } else cycle(code === 'KeyQ' ? -1 : 1)
       break
     case 'KeyV':
       view()
@@ -1063,17 +1221,28 @@ window.addEventListener('keydown', (e) => {
       menu()
       break
   }
-})
-window.addEventListener('keyup', (e) => {
+}
+function desktopUp(e, code, aborted = false) {
+  if (!code) return
+  if (aborted) wheel.cancel()
+  if (wheel.keyUp(e, code)) return
+  if (code === 'Forehand' || code === 'Backhand' || code === 'KeyF') return pointer.release(code, e.timeStamp)
   if (e.key === 'Alt' && pointer.free) {
-    e.preventDefault()
     pointer.holdAlt(false)
     return
   }
-  game.keyUp(e.code)
-  if (!paused && isMoveKey(e.code)) net.input('up', e.code)
-  if (!paused && e.code === 'Space' && game.phase === 'ready' && game.server === 1) control('toss')
-})
+  const held = game.keys.has(code)
+  game.keyUp(code)
+  if (!paused && isMoveKey(code)) net.input('up', code)
+  if (!paused && (held || game.charging != null) && code === 'Space' && game.phase === 'ready' && game.server === 1) {
+    if (aborted) {
+      game.charging = null
+      net.input('cancel')
+    } else control('toss')
+  }
+}
+window.addEventListener('keydown', e => desktopDown(e, actionFor(e.code)))
+window.addEventListener('keyup', e => desktopUp(e, actionFor(e.code)))
 window.addEventListener('blur', () => {
   if (game.online && !paused) {
     for (const code of game.keys) if (isMoveKey(code)) net.input('up', code)
@@ -1085,22 +1254,7 @@ window.addEventListener('blur', () => {
   pointer.leave()
   if (!game.online && (['play', 'toss'].includes(game.phase) || (game instanceof Camp && game.phase === 'point'))) menu()
 })
-window.addEventListener('contextmenu', (e) => e.preventDefault())
-$('court').addEventListener('mousedown', (e) => {
-  if (paused || pointer.free || e.button === 1) return
-  e.preventDefault()
-  pointer.enter()
-  unlock()
-  control('press', e.button === 0 ? 1 : -1)
-})
-window.addEventListener('mouseup', (e) => {
-  if (!paused && !pointer.free && e.button !== 1) {
-    game.motion = look.read(performance.now() / 1000)
-    control('release', e.button === 0 ? 1 : -1)
-  }
-})
 const home = $('homeMenu'), soloMenu = $('soloMenu'), panel = $('lessonPanel')
-const web = location.protocol === 'https:' || ['localhost','127.0.0.1'].includes(location.hostname)
 const activeLesson = () => game instanceof Tutorial
 export function currentMode() {
   if ($('lobby').open || game.online) return 'pvp'
@@ -1119,6 +1273,8 @@ if (offlineSolo) {
 let soloLevel = 1, boardLevel = rankedLevels[0], boardRequest = 0, rankBusy = false
 function showResult(g) {
   if (!result.open) {
+    sorcery.clear()
+    document.body.classList.remove('in-domain', 'gojo-cheer')
     pointer.leave()
     g.stopInput()
     result.style.setProperty('--mine', athlete(g.athleteId).color)
@@ -1188,6 +1344,7 @@ result.oncancel = (e) => {
   openHome()
 }
 function freezeForScreen() {
+  touch?.reset()
   paused = true
   game.stopInput()
   game.charging = game.queue = null
@@ -1264,6 +1421,7 @@ $('campHome').onclick = openHome
 $('campResult').oncancel = (e) => { e.preventDefault(); openCamp() }
 function selectLesson(i) {
   if(!activeLesson()||!lessons[i])return
+  touch?.reset()
   if($('curriculum').open)closeMap()
   game.next(i)
   look.center()
@@ -1315,8 +1473,14 @@ $('homePvp').onclick = () => {
 }
 $('homePvp').disabled = !web && !offlineSolo
 if (offlineSolo) set('roomCaption','本机双窗　/　排位赛　/　好友约战')
+else if (phonePreview) {
+  set('roomCaption','局域网对战 · 数据独立保存')
+  $('rankBoard').querySelector('summary').textContent = '局域网净得分榜'
+  $('homePvp').title = '联机仅限同一台电脑提供的预览房间'
+}
 else if(!web)set('roomCaption','联机请使用在线版')
 homeControls(home,sound)
+const syncControls = setupControlSettings(touchMode)
 $('soloBack').onclick = openHome
 let bestOf = 1
 const formatButtons = [...document.querySelectorAll('#formats button')]
@@ -1334,13 +1498,15 @@ $('soloPractice').onclick = () => {
   beginMode()
 }
 $('lessonPrev').onclick = () =>selectLesson(game.lesson-1)
-$('lessonFeed').onpointerdown = e=>{
-  if(!activeLesson() || lessons[game.lesson].serve==null)return
+if (!touchMode) $('lessonFeed').onpointerdown = e=>{
+  if(e.button !== 0 || !activeLesson() || lessons[game.lesson].serve==null)return
+  servePointer = e.pointerId
   e.preventDefault()
   unlock()
   game.beginToss()
 }
 $('lessonFeed').onclick = e=>{
+  if (touchMode && e.detail !== 0) return
   if(!activeLesson())return
   if(lessons[game.lesson].serve!=null){
     if(e.detail===0){game.beginToss();game.releaseToss()}

@@ -2,6 +2,7 @@
   box-sizing: border-box;
 }
 :root {
+  overscroll-behavior: none;
   --lime: #c1fa47;
   --plate: rgba(8, 17, 28, 0.88);
   --gap: clamp(20px, 2.6vw, 50px);
@@ -1459,6 +1460,69 @@ nav button{border-color:var(--line);background:var(--glass)}
     radial-gradient(ellipse at 50% 57%,#bb4829,#411924 58%,#160e1c 94%);
 }
 #characterList .cpu-only strong { background:#30131b; color:#ffca9c; border:1px solid #ed845a88 }
+#characterList .limited, #playerDetails.limited .character-stage {
+  border-color:#acddffab;
+  background:
+    radial-gradient(ellipse at 48% 56%,#0e172a24 28%,#03081f88 77%),
+    radial-gradient(ellipse at 88% 60%,#fd5089b0,transparent 43%),
+    radial-gradient(ellipse at 12% 46%,#119fff,transparent 53%),#242259;
+}
+#characterList .limited::before {
+  width:3px; background:linear-gradient(#70f2ff,#9572ff 65%,#ff7e95);
+}
+#characterList .limited::after, #playerDetails.limited .character-stage::after {
+  content:""; position:absolute; inset:-40%; z-index:-2; pointer-events:none; opacity:.8;
+  background:radial-gradient(circle,#fff 0 .75px,transparent 1px) 3px 7px/79px 97px,
+    radial-gradient(circle,#a2ebff 0 1.3px,transparent 2px) 30px 5px/97px 71px;
+}
+#characterList .limited strong {
+  background:#131635eb; color:#c6f4ff; border:1px solid #94eaffab; letter-spacing:.13em;
+}
+#characterList .limited b { white-space:nowrap; font-size:clamp(16px,1.75vw,23px) }
+@media (prefers-reduced-motion:no-preference) {
+  #playerDetails.limited .character-stage::after, #characterList .limited:hover::after {
+    animation:gojo-drift 10s linear infinite;
+  }
+  @keyframes gojo-drift { to { background-position:82px -90px,-67px -66px } }
+}
+#playerDetails.limited .character-stage::before {
+  border-color:#cbf8ffb8; box-shadow:0 0 20px #37baff94, inset 0 0 12px #955fff,0 0 0 9px #9a91ff35;
+}
+#characters #previewGojo {
+  position:absolute; top:10px; left:10px; height:35px; width:auto; gap:6px;
+  padding:0 11px; font:650 13px 'Microsoft YaHei',sans-serif; border:1px solid #bceaff94;
+  color:#e4fbff; background:#081631da; border-radius:20px;
+}
+#previewGojo::before { content:''; border:5px solid transparent; border-left:8px solid #8feaff; margin-right:-4px }
+#characters #previewGojo:hover { background:#214b80 }
+#playerDetails.limited .skill-details {
+  background:linear-gradient(105deg,color-mix(in srgb,var(--skill) 11%,#091327),#081225 88%);
+}
+#playerDetails.limited .skill-details kbd { background:color-mix(in srgb,var(--skill),white 40%) }
+@media (min-width:761px) and (min-height:490px) {
+  #playerDetails.limited { height:clamp(390px,calc(94dvh - 110px),795px) }
+  #playerDetails.limited .character-stage, #playerDetails.limited .character-details { min-height:0 }
+  #playerDetails.limited .character-details > div { overflow:auto; padding-right:7px; scrollbar-width:thin }
+  #playerDetails.limited .character-details { gap:12px }
+  #playerDetails.limited #useCharacter { flex-shrink:0 }
+}
+@media (min-width:761px) and (max-height:900px) {
+  #playerDetails.limited .character-form { margin-bottom:7px; grid-template-columns:1fr 48% }
+  #playerDetails.limited .rating-hint { display:none }
+  #playerDetails.limited #attributeChart { max-height:min(20dvh,165px) }
+  #playerDetails.limited .ratings figcaption { margin-top:3px }
+  #playerDetails.limited #characterStyle { margin:4px 0 7px }
+  #playerDetails.limited #characterTrait { line-height:1.5; font-size:13px }
+  #playerDetails.limited .skills h3 { font-size:14px; margin-bottom:6px }
+  #playerDetails.limited #skillList { gap:5px }
+  #playerDetails.limited .skill-details { padding:clamp(5px,calc(4dvh - 23px),11px) 10px }
+  #playerDetails.limited .skill-details .skill-icon { font-size:22px }
+  #playerDetails.limited .skill-details > div { font-size:15px; gap:7px }
+  #playerDetails.limited #skillList p { margin:3px 0 0; line-height:1.45; font-size:13px }
+}
+@media (max-width:390px) {
+  #characterList .limited small, #characterList .limited span::after { display:none }
+}
 #characterList button:is(:hover,:focus-visible) { outline:2px solid var(--player); outline-offset:-2px }
 @media(prefers-reduced-motion:no-preference) {
   #characterList button:is(:hover,:focus-visible) img { transform:scale(1.07) }
@@ -1530,6 +1594,126 @@ nav button{border-color:var(--line);background:var(--glass)}
 .court-left { justify-items:start }
 .court-right { justify-items:end }
 #skillDock, #skillExtras, .skill-title { display:flex; align-items:center; gap:8px }
+#gojoDock { display:flex; gap:7px; align-items:center; padding-bottom:4px }
+#gojoDock > span {
+  font-size:28px; display:flex; padding:3px; border-radius:50%; background:#091631b0; pointer-events:auto;
+}
+#gojoDock > span { position:relative }
+#gojoDock > span.lit::after {
+  content:attr(data-rate); position:absolute; bottom:-14px; left:50%; transform:translateX(-50%);
+  color:#d4fbff; background:#081933de; padding:0 4px; border-radius:4px; white-space:nowrap;
+  font:700 11px/16px ui-monospace,monospace; font-variant-numeric:tabular-nums
+}
+#gojoDock button {
+  --bright:color-mix(in srgb,var(--skill),white 42%); position:relative;
+  display:flex; align-items:center; justify-content:center; padding:4px; gap:3px; width:65px; height:54px;
+  border:1px solid var(--bright); border-radius:13px 4px; color:var(--bright);
+  background:radial-gradient(ellipse at 32% 48%,color-mix(in srgb,var(--skill) 27%,#091126),#070f22ed);
+  box-shadow:inset 0 0 12px color-mix(in srgb,var(--skill) 30%,transparent);
+  font-size:23px; touch-action:none;
+}
+#gojoDock button:disabled { cursor:default; transform:none }
+#gojoDock button:disabled:not(.lit,.cooling) { filter:saturate(.8); opacity:.9 }
+/* The mask covers the icon and name, leaving the turn count legible on top. */
+#gojoDock button.cooling { isolation:isolate }
+#gojoDock button.cooling::after {
+  content:''; position:absolute; inset:-1px; border-radius:inherit; z-index:2; pointer-events:none;
+  --surface:color-mix(in srgb,var(--bright) 55%,transparent);
+  background:linear-gradient(to bottom, #02081996 var(--remaining), var(--surface) var(--remaining),
+    var(--surface) calc(var(--remaining) + 1px), transparent calc(var(--remaining) + 1px));
+}
+#gojoDock .lit, #gojoDock button:enabled:hover {
+  filter:drop-shadow(0 0 7px var(--skill)); background:color-mix(in srgb,var(--skill) 54%,#071326);
+}
+#gojoDock .lit .skill-icon { color:#fff }
+#gojoDock kbd, #gojoDock small {
+  position:absolute; padding:2px 5px; font:750 12px/1.2 'Segoe UI','Microsoft YaHei',sans-serif;
+  background:var(--bright); color:#11182c; border:0; border-radius:3px; bottom:-7px; white-space:nowrap;
+}
+#gojoDock .cooling kbd { z-index:3; color:#c1cce1; background:#20304a }
+#gojoDock small {
+  z-index:3; top:-6px; right:-4px; bottom:auto; margin:0; padding:0; border-radius:50%;
+  width:21px; height:21px; font:800 15px/21px 'Segoe UI',sans-serif; text-align:center;
+  background:var(--bright); box-shadow:0 0 0 2px #071126; text-shadow:none;
+}
+#gojoDock small:empty, .touch-play #gojoDock kbd, .touch-play #gojoDock > span { display:none }
+.touch-play #gojoDock button {
+  position:fixed; top:var(--pad-y); left:var(--pad-x); width:var(--pad-w); height:var(--pad-h);
+  border-radius:50%; transform:none; font-size:calc(var(--pad-w) * .55); background-color:#071225;
+}
+.touch-play #gojoDock .skill-icon { position:absolute; opacity:.4; width:83%; height:83% }
+.touch-play #gojoDock button b { font-size:calc(var(--pad-w) * .42); color:#fff; text-shadow:0 1px 4px #020a22; z-index:1 }
+.touch-play #gojoDock #cast-purple[data-rate]:not([data-rate=""])::before {
+  content:"六眼 " attr(data-rate); position:absolute; z-index:4; left:50%; transform:translateX(-50%); bottom:-10px;
+  color:#b6faff; background:#07172ef5; padding:1px 4px; border-radius:4px; white-space:nowrap;
+  font:700 clamp(9px, calc(var(--pad-w) * .21), 12px)/1.25 ui-monospace,monospace; pointer-events:none
+}
+.touch-play #gojoDock button small { width:18px; height:18px; font-size:13px; line-height:18px; top:-3px; right:-2px }
+.touch-play body #skillDock:has(#gojoDock:not([hidden])) { z-index:4 }
+@media (max-width:690px) {
+  #gojoDock > span { display:none }
+  #gojoDock button { width:53px; font-size:20px }
+}
+.in-domain > :is(header,footer,#reticle,#smashCue,#timing,#readServe,#skillCasts,#closeup,#touchControls) { visibility:hidden }
+.lineup-skills:has(span:nth-child(4)) {
+  display:grid; grid-template-columns:auto auto; align-content:center; gap:.35em 1em; font-size:clamp(13px,1.2vw,23px)
+}
+.lineup-skills:has(span:nth-child(4)) span { white-space:nowrap; gap:.3em }
+@media (max-width:940px) {
+  .lineup-skills:has(span:nth-child(4)) { font-size:clamp(11px,1.6vw,15px); gap:.3em .65em }
+  .lineup-skills:has(span:nth-child(4)) b { display:none }
+}
+@media (max-width:595px) {
+  .lineup-skills:has(span:nth-child(4)) { font-size:12px; gap:2px 8px }
+  .lineup-data:has(.lineup-skills span:nth-child(4)) { gap:7px; padding-block:6px }
+}
+
+/* Full-screen character preview. The WebGL canvas returns to the roster on close. */
+html body #gojoShowcase {
+  position:fixed; inset:0; margin:0; padding:0; width:100%; height:100%; max-width:none; max-height:none;
+  overflow:hidden; border:none; border-radius:0; background-color:#030714;
+  background-image:
+    radial-gradient(ellipse at 46% 43%,color-mix(in srgb,var(--tint) 32%,transparent),transparent 53%),
+    radial-gradient(ellipse at 24% 98%,#5d22a254,transparent 63%),
+    linear-gradient(107deg,#020718,#102b56 55%,#010313);
+}
+#gojoShowcase::backdrop { background:#030714 }
+#gojoShowcase::before {
+  content:""; position:absolute; inset:0; opacity:.58;
+  background:radial-gradient(circle,#fff 0 .65px,transparent 1px) 7px 14px/101px 127px,
+    radial-gradient(circle,#aaeaff 0 1px,transparent 1.6px) 69px 7px/157px 109px,
+    repeating-linear-gradient(114deg,transparent 0 12vw,#96caff0b 12.05vw 12.12vw);
+}
+#gojoShowcase #characterModel { height:100%; cursor:default; pointer-events:none }
+#exitShowcase, #techniqueList, #cheerCaption { position:absolute; z-index:2 }
+#cheerCaption {
+  left:max(16px,env(safe-area-inset-left)); top:max(16px,env(safe-area-inset-top));
+  border-left:3px solid var(--tint); padding-left:.65em;
+  font-weight:800; font-size:clamp(15px,2.6vw,28px); color:white; text-shadow:0 2px 8px #01091e;
+}
+#cheerCaption:empty { display:none }
+html #exitShowcase {
+  top:max(12px,env(safe-area-inset-top)); right:max(14px,env(safe-area-inset-right));
+  padding:0 14px; height:38px; background:#070f22bd; font-size:14px; border:1px solid #aacfff60;
+}
+#techniqueList {
+  display:flex; gap:clamp(4px,1.1vw,12px); bottom:max(2.5vh,env(safe-area-inset-bottom));
+  left:50%; transform:translateX(-50%); white-space:nowrap;
+}
+html body #techniqueList button {
+  position:relative; padding:0 clamp(9px,2vw,29px); color:#fff; border:1px solid #c8daff47;
+  background:#040c23b8; font-size:clamp(13px,1.7vw,18px); height:clamp(35px,6vh,52px);
+}
+html body #techniqueList button[aria-pressed=true] {
+  border-color:var(--tint); background:color-mix(in srgb,var(--tint) 27%,#040d27); color:white;
+}
+@media (max-width: 360px) {
+  html body #techniqueList button { padding-inline:clamp(4px,calc(7vw - 15px),9px); min-width:0 }
+}
+#techniqueList [aria-pressed=true]::after {
+  content:''; height:3px; position:absolute; inset:auto 0 0; background:var(--tint);
+  transform:scaleX(var(--progress)); transform-origin:left;
+}
 #skillButton {
   --glow:var(--skill);
   position:relative; min-width:246px; height:62px; padding:5px 12px 5px 5px;
@@ -2911,7 +3095,7 @@ body:has(#hellStatus:not([hidden])):has(#readServe:not([hidden])) #challengeServ
   border-radius:12px;
   background:#0b192d;
 }
-#updateDialog[open] { display:grid; grid-template-rows:auto minmax(0,1fr) auto }
+#updateDialog[open] { display:grid; grid-template-rows:auto auto minmax(0,1fr) auto }
 #updateDialog::backdrop { background:#020b1ac7; backdrop-filter:blur(6px) }
 .update-banner {
   position:relative;
@@ -2933,9 +3117,10 @@ body:has(#hellStatus:not([hidden])):has(#readServe:not([hidden])) #challengeServ
 #updateArt {
   position:absolute;
   z-index:-1;
-  width:56%;
-  top:-5%;
-  right:-2%;
+  width:min(48%, 40dvh);
+  top:50%;
+  right:0;
+  transform:translateY(-36%);
   filter:drop-shadow(5px 7px 6px #01183470);
 }
 .update-banner > div { display:flex; align-items:center; gap:14px; font-size:14px }
@@ -2943,6 +3128,7 @@ body:has(#hellStatus:not([hidden])):has(#readServe:not([hidden])) #challengeServ
 .update-banner time { color:#cadcf5; font:700 13px Arial; letter-spacing:.08em }
 #updateTitle {
   position:relative;
+  max-width:80%;
   margin:12px 0 0;
   font:italic 900 clamp(22px, 5.2vw, 36px)/1.22 'Microsoft YaHei',sans-serif;
   text-shadow:0 2px 8px #00132c;
@@ -2958,11 +3144,59 @@ body:has(#hellStatus:not([hidden])):has(#readServe:not([hidden])) #challengeServ
   font:23px/1 Arial;
 }
 #closeUpdate:hover { background:#081831 }
+.update-nav {
+  display:flex;
+  gap:clamp(16px,5vw,32px);
+  padding:0 var(--pad);
+  border-bottom:1px solid #a6d2ff24;
+  background:#10223b;
+}
+.update-nav button {
+  display:flex;
+  gap:6px;
+  height:44px;
+  align-items:center;
+  padding:0 2px;
+  font-size:14px;
+  color:#c3d5ee;
+  background:none;
+  border:0;
+  border-radius:0;
+}
+.update-nav button[aria-pressed=true] { color:var(--lime); box-shadow:inset 0 -3px var(--lime) }
+.update-nav button:hover, .update-entry:hover { background:#83bcff12 }
+#unreadUpdates, .update-entry small {
+  color:#c5f969;
+  background:#b7f74c19;
+  border-radius:5px;
+  padding:3px 7px;
+  font-size:12px;
+  white-space:nowrap;
+}
+.update-entry {
+  display:grid;
+  width:100%;
+  height:auto;
+  align-items:center;
+  text-align:left;
+  grid-template-columns:minmax(0,1fr) auto auto;
+  gap:5px 12px;
+  padding:15px 0;
+  background:none;
+  border:0;
+  border-radius:0;
+}
+.update-entry + .update-entry { border-top:1px solid #a6d2ff24 }
+.update-entry strong { color:#eff6ff; font-size:16px; overflow-wrap:anywhere }
+.update-entry span { grid-column:1; font-size:12px; color:#a4c2e4; font-weight:500 }
+.update-entry small { grid-area:1 / 2 / 3 }
+.update-entry::after { content:'›'; grid-area:1 / 3 / 3; font:24px/1 Arial; color:#9ac5f6 }
+.update-entry:focus-visible, .update-nav button:focus-visible { outline-offset:-2px }
 #updateList { overflow:auto; overscroll-behavior:contain; padding:4px var(--pad); scrollbar-color:#466790 transparent }
 #updateList:focus-visible { outline:2px solid var(--lime); outline-offset:-3px }
 #updateList > div {
   display:grid;
-  grid-template-columns:4.4em 1fr;
+  grid-template-columns:6em minmax(0,1fr);
   gap:16px;
   align-items:baseline;
   padding:13px 0;
@@ -2994,9 +3228,883 @@ body:has(#hellStatus:not([hidden])):has(#readServe:not([hidden])) #challengeServ
   #acceptUpdate { height:38px }
 }
 @media (max-width:430px) {
+  .update-entry { column-gap:6px; padding-block:12px }
+  .update-entry strong { font-size:14px }
+  .update-nav button { font-size:13px }
+  #updateTitle { max-width:86% }
   #updateList > div { display:block }
   #updateList p { margin-top:2px }
-  #updateArt { right:-9%; top:10%; width:59% }
+  #updateArt { right:-9%; width:59% }
   .update-banner > div { font-size:12px; gap:9px }
   .update-banner time { font-size:11px }
+}
+@media (max-height:430px) {
+  #updateArt { right:5%; width:min(42%, 51dvh) }
+  #updateDialog .update-banner { padding-block:9px }
+  #updateDialog #updateTitle { font-size:19px; margin-top:3px }
+  .update-nav button { height:36px }
+  .update-entry { padding-block:9px }
+  #updateDialog .update-actions { padding-block:4px }
+}
+
+/* Touch court. Keep the play surface between the two thumbs clear. */
+html.touch-play {
+  --edge-l: max(12px, env(safe-area-inset-left));
+  --edge-r: max(12px, env(safe-area-inset-right));
+  --edge-t: max(8px, env(safe-area-inset-top));
+  --edge-b: max(10px, env(safe-area-inset-bottom));
+  --pad-size: clamp(100px, 30vmin, 152px);
+  --shot-size: clamp(64px, 18.8vmin, 95px);
+  --aux-size: clamp(42px, 11.8vmin, 54px);
+  --stick-b: calc(var(--edge-b) + 12px);
+  --shots-b: calc(var(--edge-b) + 14px);
+  --tc-glass: #071728d9;
+  overscroll-behavior: none;
+  -webkit-text-size-adjust: 100%;
+}
+.touch-play body { overscroll-behavior: none; -webkit-user-select: none }
+.touch-play button { touch-action: manipulation; -webkit-tap-highlight-color: transparent }
+.touch-play :is(#touchControls, #court, header, footer, #lessonPanel) { -webkit-touch-callout: none }
+.touch-play :is(#touchControls button, #start, #lessonFeed) { touch-action: none }
+.touch-play :is(#touchControls button, #start) { transform: none }
+#touchControls { position:fixed; inset:0; pointer-events:none; z-index:3 }
+.touch-play body:has(dialog[open]) #touchControls { display:none }
+#touchControls button {
+  border:1px solid #d5e7ffa3; border-radius:50%; padding:0; color:#f4fbff;
+  background:linear-gradient(150deg,#23445ad9,#0b1a31db);
+  box-shadow:inset 0 1px 2px #b7f0ff33,0 3px 12px #03091938;
+  font-size:clamp(15px,4vmin,19px); font-weight:850; text-shadow:0 1px 5px #0006;
+}
+#touchControls #touchStick {
+  position:absolute; bottom:var(--stick-b); left:calc(var(--edge-l) + 8px);
+  width:var(--pad-size); height:var(--pad-size); background:#06162763; border-color:#defaff78;
+  box-shadow:inset 0 0 24px #b4deff28;
+}
+#touchStick svg { position:absolute; width:100%; height:100%; color:#e7f3ff; stroke-width:2.4 }
+#touchThumb {
+  display:block; width:46%; aspect-ratio:1; border-radius:50%;
+  border:1.5px solid #dcf5ffe0; box-shadow:0 2px 8px #0004, inset 0 0 0 4px #d7faff1c;
+  background:linear-gradient(155deg,#acc9dcb0,#2d536ea3);
+  transition:transform .09s ease-out; will-change:transform;
+}
+#touchStick.is-pressed #touchThumb { transition:none; border-color:var(--lime); background:#ceff5773 }
+#touchAux, #touchShots {
+  display:flex; position:absolute; align-items:center; gap:10px;
+  bottom:var(--shots-b); right:calc(var(--edge-r) + 10px);
+}
+#touchAux { bottom:calc(var(--shots-b) + var(--shot-size) + 11px) }
+#touchAux button { width:var(--aux-size); height:var(--aux-size); border-color:#ddf5ff82 }
+#touchControls #touchShots button {
+  --ring:#9ce6ff;
+  width:var(--shot-size); height:var(--shot-size); flex-direction:column; gap:2px;
+  color:var(--ring); border:2px solid var(--ring);
+  background:radial-gradient(circle at 45% 15%,#29506bd9,#0a1a2de6);
+  box-shadow:0 3px 14px #030a1855,inset 0 0 0 3px #101f34b3,inset 0 0 14px #8de7ff2e;
+}
+#touchControls #touchShots #touchForehand {
+  --ring:var(--lime); background:radial-gradient(circle at 45% 15%,#405331db,#142325e8);
+}
+#touchShots svg { width:44%; height:34%; stroke-width:2.3 }
+#touchBackhand svg { transform:scaleX(-1) }
+#touchControls #touchShots :is(#touchForehand, #touchBackhand).is-pressed, #touchControls #touchAux button.is-pressed {
+  background:var(--ring, var(--lime)); color:#071322; text-shadow:none;
+  box-shadow:0 0 16px #d3ff6b4f,inset 0 0 0 3px #10242330;
+}
+.pvp #touchCenter { position:relative }
+.pvp #touchCenter:after {
+  content:'动作'; position:absolute; top:-13px; padding:2px 6px; background:#101f37;
+  border-radius:4px; font-size:10px; color:var(--lime); white-space:nowrap;
+}
+#touchFlick {
+  position:absolute; right:calc(var(--edge-r) + var(--shot-size) - 5px);
+  bottom:calc(var(--shots-b) + var(--shot-size) + var(--aux-size) + 24px);
+  display:grid; place-items:center; width:38px; height:38px; border-radius:50%;
+  color:var(--lime); background:#061427eb; border:1px solid #e2ff99;
+}
+#touchFlick svg { width:26px; height:26px; stroke-width:2.5 }
+.touch-play :is(header, footer, nav, #scoreboard, #campBoard) { zoom:1 }
+.touch-play header { top:var(--edge-t); left:var(--edge-l); right:var(--edge-r) }
+.touch-play footer { bottom:var(--edge-b); left:var(--edge-l); right:var(--edge-r) }
+.touch-play :is(#pointerHint, #reticle, #feet, #serveCards, #view span, #roomName, #force .sub,
+  header kbd, footer kbd, #challengeServe kbd, #effortCue, #timeoutButton:disabled) { display:none }
+.touch-play nav { position:fixed; top:var(--edge-t); right:var(--edge-r); gap:5px }
+.touch-play body nav :is(#pause, #view, #sound, #help, #online, #homeButton) {
+  flex:none; width:38px; height:38px; padding:0; border-radius:10px;
+  background:var(--tc-glass); border:1px solid #c6edff30; gap:2px;
+}
+.touch-play nav #homeButton { font-size:0 }
+.touch-play nav #homeButton:before {
+  content:''; width:18px; height:18px; background:currentColor;
+  clip-path:polygon(0 42%,50% 0,100% 42%,91% 42%,91% 97%,58% 97%,58% 62%,42% 62%,42% 97%,9% 97%,9% 42%);
+}
+.touch-play nav #online { display:none }
+.touch-play body.pvp nav #online {
+  display:flex; width:auto; min-width:38px; padding:0 6px; font-size:11px;
+}
+.touch-play .pvp #online svg { display:none }
+.touch-play #scoreboard {
+  width:clamp(158px,23vw,205px); border-radius:9px; overflow:hidden;
+  background:var(--tc-glass); font-variant-numeric:tabular-nums;
+}
+.touch-play #scoreboard :is(.brand, .reserve, .resource-summary, output) { display:none }
+.touch-play #scoreboard .team { padding:0 7px; height:23px; font-size:12px; letter-spacing:0; border:0 }
+.touch-play #scoreboard .team i { width:3px; height:12px; margin-right:5px }
+.touch-play #scoreboard .team small { margin-left:6px; font-size:10px; letter-spacing:0 }
+.touch-play #scoreboard .team strong { width:auto; margin-left:auto; line-height:1; font-size:18px }
+.touch-play #scoreboard .dot { width:6px; height:6px; margin-left:6px }
+.touch-play #scoreboard .resources {
+  display:grid; grid-template-columns:1fr 1fr; gap:7px; padding:0 7px 5px;
+}
+.touch-play #scoreboard .resources > div { grid-template-columns:auto 1fr auto; gap:3px; font-size:10px; line-height:1 }
+.touch-play #scoreboard .resources i { height:5px }
+.touch-play #scoreboard .resources b { font-size:11px }
+.touch-play #scoreboard .cpu { border-top:1px solid var(--line) }
+.touch-play #seriesLine { font-size:10px; padding:3px 7px }
+.touch-play #timeoutButton { height:34px; padding-inline:8px; font-size:12px; background:#d0ff4f1f }
+.touch-play #timeoutStatus { font-size:11px }
+.touch-play #spinMonitor { top:calc(100% + 4px); font-size:12px; gap:6px; padding:3px 7px; border-radius:6px }
+.touch-play #spinLens { width:32px; height:32px }
+.touch-play #liveSpeed { font-size:10px; margin:1px 0 0 }
+.touch-play #campBoard { width:clamp(164px,24vw,230px); padding:5px 8px; border-radius:9px; background:var(--tc-glass) }
+.touch-play #campBoard > div { margin:0; gap:5px; padding:0 }
+.touch-play #campBoard :is(#campName,#campProgress) { font-size:14px }
+.touch-play #campBoard :is(#campTask,#campRecord) { font-size:11px; white-space:normal }
+.touch-play #campBoard #campEdit { height:30px; font-size:12px; padding:0 9px }
+.touch-play #campBoard .camp-track { margin:4px 0 }
+.touch-play #middle, .touch-play footer:has(#skillDock, #hellStatus) #middle:not(.playing) {
+  position:fixed; bottom:var(--edge-b); left:50%; transform:translateX(-50%);
+}
+.touch-play #servePanel { gap:6px; padding:4px; border-radius:12px; background:var(--tc-glass) }
+.touch-play #spin { margin:0; gap:5px }
+.touch-play #spin b, .touch-play #action { font-size:14px; letter-spacing:0 }
+.touch-play #spin button { width:38px; height:40px; padding:0; font:700 25px/1 Arial; border-radius:8px }
+.touch-play #start { height:42px; padding-inline:14px; border-radius:8px }
+.touch-play #hookOption { line-height:22px; bottom:calc(100% + 5px) }
+.touch-play #hideServe { width:18px; height:18px; accent-color:var(--lime) }
+.touch-play body #middle.playing, .touch-play body:has(#scoreboard,#campBoard,#hellStatus) #middle.playing {
+  top:var(--edge-t); width:min(32vw,320px); left:50%; right:auto;
+  transform:translateX(-50%); text-align:center; white-space:normal;
+}
+.touch-play body #middle.playing #rally { padding:5px 7px; font-size:12px; gap:2px; background:var(--tc-glass) }
+.touch-play #hint { font-size:11px; line-height:1.35 }
+.touch-play #shot { font-size:13px; letter-spacing:0 }
+.touch-play #force, .touch-play footer:has(#skillDock,#hellStatus) .court-right #force {
+  display:block; position:fixed; min-width:0; width:clamp(138px,23vw,208px);
+  bottom:var(--edge-b); left:50%; transform:translateX(-50%); text-shadow:0 1px 3px #000;
+}
+.touch-play .court-right:has(#hellStatus) #force #powerText, .touch-play #force #powerText {
+  display:block; font-size:12px; letter-spacing:0;
+}
+.touch-play #percent { font-size:17px }
+.touch-play #bar { margin:3px 0 0; height:5px }
+.touch-play body:has(#servePanel:not([hidden]),#timing:not([hidden]),#readServe:not([hidden]),#challengeServe:not([hidden]),#toast:not([hidden])) #force { display:none }
+.touch-play #timing, .touch-play #readServe {
+  zoom:1; bottom:var(--edge-b); width:clamp(186px,35vw,305px); padding:7px 10px;
+  border-radius:9px; background:var(--tc-glass);
+}
+.touch-play #timing .readout, .touch-play #height, .touch-play #spinType { font-size:13px }
+.touch-play #brush, .touch-play #counter, .touch-play #spinSpeed { font-size:11px; white-space:normal }
+.touch-play #path { margin:7px 0; height:5px }
+.touch-play #readServe { gap:7px; white-space:normal }
+.touch-play #spinIcon { width:32px; height:32px; font-size:21px; line-height:28px; flex:none }
+.touch-play body:has(#hellStatus):has(#readServe) #challengeServe {
+  bottom:var(--edge-b); height:38px; gap:6px; font-size:13px; border-radius:8px; padding:0 10px;
+}
+.touch-play body:has(#hellStatus):has(#readServe:not([hidden])) #challengeServe { bottom:calc(var(--edge-b) + 65px) }
+.touch-play #smashCue { left:50%; bottom:calc(var(--edge-b) + 45px); padding:7px; font-size:12px; gap:6px }
+.touch-play #smashTitle { font-size:14px }
+.touch-play #skillDock { position:fixed; left:var(--edge-l); bottom:calc(var(--stick-b) + var(--pad-size) + 9px) }
+.touch-play #skillButton { min-width:0; padding:2px 9px 2px 2px; height:45px; gap:6px; border-radius:25px 8px 8px 25px }
+.touch-play #skillEmblem { width:37px; height:37px; font-size:23px }
+.touch-play #skillButton .skill-title { display:grid; gap:0 }
+.touch-play #skillLabel { font-size:13px; letter-spacing:0 }
+.touch-play #skillState { margin:0; font-size:10px; line-height:1.2 }
+.touch-play :is(#skillStatus, #skillExtras) { display:none }
+.touch-play #hellStatus { position:fixed; top:calc(var(--edge-t) + 44px); right:var(--edge-r); min-width:0; max-width:165px; padding:5px; gap:3px }
+.touch-play #hellIcons { font-size:16px; gap:2px }
+.touch-play #hellStatus :is(b,span) { font-size:10px }
+.touch-play body #skillCasts, .touch-play body:has(#hellStatus) #skillCasts { right:var(--edge-r); bottom:42%; transform:scale(.65) }
+.touch-play body #toast, .touch-play body:not(.gojo-cheer):has(#campBoard) #toast:has(#moraleChange) {
+  top:42%; left:50%; right:auto; bottom:auto; transform:translate(-50%,-50%);
+  width:max-content; max-width:80vw; white-space:normal; padding:9px 15px;
+}
+.touch-play #toast b { font-size:20px }
+/* Keep the face and raised fingers clear during the courtside close-up. */
+.touch-play body.gojo-cheer #touchControls { visibility:hidden }
+.touch-play body.gojo-cheer #toast:has(#moraleChange) {
+  top:auto; bottom:calc(var(--edge-b) + 4dvh); transform:translateX(-50%);
+  max-width:90vw; text-align:center;
+}
+@media (min-aspect-ratio: 6/5) {
+  .touch-play body.gojo-cheer #toast:has(#moraleChange) {
+    top:calc(var(--edge-t) + 54px); left:auto; right:var(--edge-r); bottom:auto;
+    transform:none; max-width:28vw; padding:7px 10px;
+  }
+}
+.touch-play :is(#pointReason,#moraleChange) { font-size:12px }
+.touch-play #emoteDial { width:min(65dvh,76vw,310px) }
+.touch-play body:has(#emoteWheel:not([hidden])) :is(#servePanel,#timing,#force,#readServe,#challengeServe) {
+  visibility:hidden;
+}
+
+/* Lesson controls stay reachable even when the coach's explanation scrolls. */
+.touch-play .training #lessonPanel {
+  position:fixed; top:var(--edge-t); left:var(--edge-l); width:clamp(178px,28vw,270px);
+  max-height:calc(100dvh - var(--edge-t) - var(--stick-b) - var(--pad-size) - 11px);
+  padding:7px 9px; border-radius:9px; border-top-width:2px; scrollbar-width:thin;
+  background:#081729e8; overscroll-behavior:contain;
+}
+.touch-play #lessonPanel :is(#lessonRoad,small) { display:none }
+.touch-play #lessonPanel .lesson-top { letter-spacing:0; font-size:11px; gap:2px }
+.touch-play #lessonMap { height:32px; padding:0 6px; font-size:11px }
+.touch-play #lessonPanel h2 { font-size:17px; margin:2px 0 4px }
+.touch-play #lessonKeys { margin:5px 0; gap:4px }
+.touch-play #lessonKeys kbd { padding:3px 5px; font-size:11px }
+.touch-play #lessonGauge i { height:3px }
+.touch-play #lessonPanel :is(#lessonCue,#lessonStatus) { line-height:1.35; margin:5px 0; font-size:12px }
+.touch-play #coachDemo { max-height:clamp(55px,18dvh,110px); object-fit:contain }
+.touch-play #coachBeat { font-size:10px; padding:2px; top:2px; left:2px }
+.touch-play #lessonFeed {
+  position:fixed; left:50%; bottom:var(--edge-b); transform:translateX(-50%);
+  width:118px; height:42px; margin:0; border-radius:10px;
+  background:var(--lime); color:var(--ink); font-weight:850;
+}
+.touch-play #lessonFeed:is(:active,:hover) { transform:translateX(-50%) }
+.touch-play .lesson-controls { position:fixed; right:var(--edge-r); top:calc(var(--edge-t) + 45px) }
+.touch-play .lesson-controls button {
+  flex:none; padding:0 11px; background:var(--tc-glass); border:1px solid var(--line); border-radius:8px;
+}
+.touch-play .lesson-controls button.passed { background:var(--lime) }
+.touch-play .training #lessonPanel:not(.busy) ~ footer #force { visibility:hidden }
+
+@media (max-width: 779px) {
+  .touch-play body nav :is(#sound, #help) { display:none }
+  .touch-play .pvp nav #online { max-width:58px }
+  .touch-play #pingMs { white-space:nowrap; font-size:10px }
+  .touch-play #scoreboard .team small { max-width:60px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+  .touch-play #scoreboard .resources > div { gap:2px }
+}
+@media (max-width: 315px) {
+  .touch-play body nav :is(#homeButton, #view, #pause) { width:34px }
+  .touch-play nav { gap:3px }
+  .touch-play :is(#scoreboard, #campBoard) {
+    max-width:calc(100vw - var(--edge-l) - var(--edge-r) - 114px);
+    min-width:0;
+  }
+  .touch-play #scoreboard .team small { max-width:40px }
+  .touch-play #scoreboard .resources { gap:4px; padding-inline:4px }
+}
+@media (max-width:970px) and (orientation:landscape) {
+  .touch-play .pvp nav :is(#help,#sound) { display:none }
+  .touch-play .pvp nav #online { position:absolute; top:44px; right:0; height:28px }
+}
+@media (max-height: 410px) {
+  .touch-play #lessonPanel:not(.busy) #lessonKeys { display:none }
+  .touch-play #lessonPanel #lessonStatus { margin-bottom:0 }
+  .touch-play .training #lessonPanel { display:grid; grid-template-columns:1fr auto; gap:0 4px }
+  .touch-play #lessonPanel > * { grid-column:1/-1 }
+  .touch-play #lessonPanel .lesson-top { display:contents }
+  .touch-play #lessonCount { display:none }
+  .touch-play #lessonPanel #lessonTitle { grid-column:1; grid-row:1; align-self:center; font-size:15px }
+  .touch-play #lessonPanel #lessonMap { grid-column:2; grid-row:1; margin-bottom:4px }
+  .touch-play #lessonPanel #coachDemo { max-height:min(14dvh,62px) }
+  .touch-play #spinMonitor { display:none }
+}
+@media (max-height: 360px) {
+  .touch-play #lessonPanel:not(.busy) #coachScreen { display:none }
+  .touch-play #lessonPanel #lessonCue { line-height:1.25; margin:3px 0 }
+  .touch-play #scoreboard #seriesLine { padding-block:1px }
+  .touch-play #skillButton { height:42px }
+}
+@media (max-width: 610px) and (orientation:landscape) {
+  html.touch-play { --edge-l:max(6px,env(safe-area-inset-left)); --edge-r:max(6px,env(safe-area-inset-right)) }
+  .touch-play #spin { gap:3px }
+  .touch-play #servePanel { gap:4px }
+  .touch-play #spin button { width:34px }
+  .touch-play #start { padding-inline:8px }
+  .touch-play #servePanel :is(#action,#kind) { font-size:12px }
+  .touch-play #touchShots, .touch-play #touchAux { gap:6px; right:var(--edge-r) }
+  .touch-play #touchControls #touchStick { left:var(--edge-l) }
+  .touch-play #timing, .touch-play #readServe { width:175px }
+  .touch-play #rally #hint { font-size:10px }
+}
+
+/* In portrait, put the serve / feedback strip above both thumbs. */
+@media (orientation:portrait), (max-width: 529px) {
+  html.touch-play { --strip:calc(var(--shots-b) + var(--shot-size) + var(--aux-size) + 22px) }
+  .touch-play #middle, .touch-play footer:has(#skillDock, #hellStatus) #middle:not(.playing),
+  .touch-play #lessonFeed, .touch-play #timing, .touch-play #readServe,
+  .touch-play body:has(#hellStatus):has(#readServe) #challengeServe,
+  .touch-play footer:has(#skillDock,#hellStatus) .court-right #force { bottom:var(--strip) }
+  .touch-play #timing, .touch-play #readServe { width:min(78vw,290px) }
+  .touch-play body:has(#hellStatus):has(#readServe:not([hidden])) #challengeServe {
+    bottom:calc(var(--strip) + 64px);
+  }
+  .touch-play #smashCue { bottom:calc(var(--strip) + 46px) }
+  .touch-play body:has(#scoreboard,#campBoard,#hellStatus) #middle.playing {
+    width:min(80vw,310px); top:calc(var(--edge-t) + 128px);
+  }
+  .touch-play body #middle.playing #rally { max-width:none; border-radius:8px }
+  .touch-play #skillDock { bottom:calc(var(--stick-b) + var(--pad-size) + 7px) }
+  .touch-play #skillButton { padding:2px; border-radius:50% }
+  .touch-play #skillButton .skill-text { display:none }
+  .touch-play #touchFlick { right:var(--edge-r) }
+  .touch-play body.pvp nav #online { position:absolute; right:0; top:44px; height:28px }
+  .touch-play #hellStatus { max-width:125px }
+  .touch-play #spinMonitor { display:none }
+  .touch-play .training #lessonPanel {
+    width:calc(100vw - var(--edge-l) - var(--edge-r)); top:calc(var(--edge-t) + 45px);
+    display:grid; grid-template-columns:35% 1fr; gap:4px 9px; max-height:26dvh;
+  }
+  .touch-play .lesson-controls { top:var(--edge-t); left:var(--edge-l); right:auto }
+  .touch-play .lesson-controls button { padding-inline:9px }
+  .touch-play #lessonPanel .lesson-top { grid-column:2; grid-row:1; justify-content:flex-end }
+  .touch-play #lessonTitle { grid-column:1; grid-row:1; align-self:center }
+  .touch-play #lessonPanel:not(.busy) #coachScreen { grid-column:1; grid-row:2; align-self:center }
+  .touch-play #lessonPanel:not(.busy) #lessonCue { grid-column:2; grid-row:2; margin:0; align-self:center }
+  .touch-play #lessonPanel #lessonGauge, .touch-play #lessonPanel #lessonStatus { grid-column:1/-1; margin:0 }
+  .touch-play #lessonPanel:not(.busy) #lessonKeys { display:none }
+  .touch-play #lessonPanel.busy #lessonKeys { grid-column:1/-1; margin:0 }
+  .touch-play #coachBeat { display:none }
+  .touch-play #lessonPanel #coachDemo { max-height:9dvh }
+}
+@media (max-width: 369px) {
+  .touch-play #touchAux, .touch-play #touchShots { right:var(--edge-r); gap:7px }
+  .touch-play #touchControls #touchStick { left:var(--edge-l) }
+  .touch-play #lessonPanel #lessonCount { display:none }
+  .touch-play #lessonPanel #lessonTitle { font-size:15px }
+  .touch-play .training #lessonPanel { max-height:27dvh }
+}
+
+
+
+/* Keep touch menus clear of the camera cutout, browser toolbar and home indicator. */
+html.touch-play {
+  --menu-x: max(10px, env(safe-area-inset-left), env(safe-area-inset-right));
+  --menu-top: max(6px, env(safe-area-inset-top));
+  --menu-bottom: max(6px, env(safe-area-inset-bottom));
+  --menu-height: calc(100dvh - var(--menu-top) - var(--menu-bottom));
+}
+.touch-play dialog[open]:not(#homeMenu, #controlSettings, #gojoShowcase, [data-screen=showdown]) {
+  inset-block: var(--menu-top) var(--menu-bottom);
+  max-width: calc(100vw - 2 * var(--menu-x));
+  max-height: var(--menu-height);
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.touch-play dialog :is(summary, label, a) { touch-action: manipulation; -webkit-tap-highlight-color: transparent }
+.touch-play dialog :is(#rosterSearch, #rankName, #campCount, #lobby input) { font-size: 16px }
+.touch-play #showdown { padding-block: env(safe-area-inset-top) env(safe-area-inset-bottom); --edge: max(var(--menu-x), 3vw) }
+.touch-play :is(.home-rail, .home-foot) { inset-inline: max(var(--menu-x), 4.4%) }
+.touch-play .home-rail { top: max(var(--menu-top), 2.5dvh) }
+.touch-play .home-foot { bottom: max(var(--menu-bottom), 2.5dvh) }
+.touch-play .home-rail button { min-width: 41px; height: 40px }
+.touch-play #homeSupport { height: 38px }
+.touch-play #homeMenu .mode-tile { transform: none }
+.touch-play #homeMenu .mode-tile:active { scale: .97 }
+.touch-play :is(#closeUpdate, #closeCharacters, #closeEquipment, #leaveRoom, #close, #closeStandings, #browsePlayers button, .character-stage button) {
+  min-width: 38px; height: 38px; flex-shrink: 0;
+}
+.touch-play #menu { padding: 14px }
+.touch-play #menu :is(.heading, .setting) { gap: 8px; margin-bottom: 8px }
+.touch-play #menu .setting { padding-top: 8px; min-height: 40px }
+.touch-play #menu input[type=checkbox] { flex: none; width: 22px; height: 22px }
+.touch-play #menu #actions { margin-top: 12px }
+.touch-play #difficulty button { height: 38px; padding-inline: 8px }
+.touch-play #curriculum { padding: 12px 16px }
+.touch-play #curriculum .heading { margin-bottom: 10px }
+.touch-play #courseList { grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 6px }
+.touch-play #courseList button { height: clamp(40px, 8dvh, 55px); padding-inline: 9px }
+.touch-play #campBack { white-space: nowrap }
+.touch-play #soloMenu fieldset { min-width: 0 }
+.touch-play #soloMenu #rankBoard button { height: 38px }
+.touch-play #rankForm { grid-template-columns: minmax(0,1fr) auto }
+.touch-play #rankForm .rank-picks { grid-template-columns: minmax(0,1fr) minmax(0,1.65fr) }
+.touch-play #rankForm .rank-picks button { line-height: 1.25 }
+
+@media (max-width: 540px) {
+  .touch-play #homeMenu .mode-list { margin-bottom: max(10dvh, calc(var(--menu-bottom) + 56px)); width: 88% }
+  .touch-play #homeMenu .mode-tile:not(.setup-tile) { grid-template-columns: 10% minmax(0,1fr) auto; padding-inline: 5% 7%; gap: 4% }
+  .touch-play #homeMenu .mode-tile small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+  .touch-play #homeMenu .mode-tile span { min-width: 0 }
+  .touch-play #homeMenu .mode-tile { background-color: #112849c7 }
+  .touch-play #homeMenu .mode-tile:is(.featured, :active) { background: var(--lime); color: var(--ink) }
+  .touch-play .home-rail strong span { display: none }
+  .touch-play #soloMenu .solo-heading, .touch-play #campMenu .solo-heading { margin-bottom: 10px }
+  .touch-play .solo-heading .menu-eyebrow { display: none }
+  .touch-play .solo-heading h1 { margin: 0 }
+  .touch-play #soloMenu #soloPractice { margin-top: 4px }
+  .touch-play #soloMenu .rank-side { border-top: 1px solid var(--line); padding-top: 18px }
+  .touch-play #campMenu :is(.camp-options button, #campCount, .camp-tabs button) { min-height: 40px }
+  .touch-play #campSummary { text-wrap: balance }
+  .touch-play .roster-head { gap: 4px }
+  .touch-play #browsePlayers { gap: 3px }
+  .touch-play #browsePlayers span { min-width: 42px }
+  .touch-play #rosterFilters button { height: 38px }
+}
+@media (max-width: 365px) {
+  .touch-play #homeMenu .mode-tile:not(.setup-tile) { grid-template-columns: 10% 1fr }
+  .touch-play #homeMenu .mode-tile:not(.setup-tile) i { display: none }
+  .touch-play #courseList button { height: clamp(40px, calc((var(--menu-height) - 137px) / 10), 54px) }
+  .touch-play #motionSetting { flex-wrap: wrap }
+  .touch-play #motionSetting a { order: 1 }
+}
+
+/* A two-column launcher leaves enough vertical room for thumb-sized targets. */
+@media (orientation: landscape) and (max-height: 560px) {
+  .touch-play .mode-list {
+    margin-left: max(var(--menu-x), 5vw);
+    width: clamp(290px, 49vw, 448px);
+    margin-block: var(--menu-top) var(--menu-bottom);
+  }
+  .touch-play #homeHeading { width: min(70%, 46dvh); margin-bottom: 3dvh }
+  .touch-play .modes { width: 100%; gap: 2dvh 8px }
+  .touch-play .modes .mode-tile {
+    grid-column: auto; grid-template-columns: 20% minmax(0,1fr) auto;
+    padding: 0 8% 0 5%; gap: 5%;
+    height: clamp(40px, calc((var(--menu-height) - 114px) / 4), 76px);
+    background-color: #102744d9;
+  }
+  .touch-play .modes .mode-tile b { font-size: clamp(14px, 4.6cqi, 21px); white-space: nowrap }
+  .touch-play .modes .mode-tile i { font-size: clamp(12px, 4cqi, 18px) }
+  .touch-play .modes .mode-tile svg, .touch-play #homePortrait { width: min(100%, 8dvh) }
+  .touch-play .modes .mode-tile:is(.featured, :active) { background: var(--lime); color: var(--ink) }
+  .touch-play .home-foot { padding-top: 4px }
+  .touch-play .home-rail button span { display: none }
+  .touch-play .home-rail button { padding-inline: 10px }
+  .touch-play .poster { width: min(69vw, 112dvh); right: calc(var(--menu-x) - 3vw) }
+  .touch-play .update-banner { padding-block: 12px }
+  .touch-play #updateTitle { font-size: 22px; margin-top: 4px }
+  .touch-play .update-actions { padding-block: 5px }
+}
+@media (orientation: landscape) and (max-height: 345px) {
+  .touch-play #homeHeading { display: none }
+  .touch-play .modes .mode-tile { height: clamp(36px, calc((var(--menu-height) - 111px) / 3), 57px) }
+}
+
+@media (min-width: 540px) and (max-height: 560px) {
+  .touch-play #curriculum { padding-block: 8px }
+  .touch-play #curriculum .heading { margin-bottom: 6px }
+  .touch-play #courseList button { height: clamp(40px, calc((var(--menu-height) - 98px) / 5), 54px) }
+  .touch-play #menu[open] { width: min(740px,96vw); display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px 18px }
+  .touch-play #menu :is(.heading, #actions, #guide, #motionSetting) { grid-column: 1/-1 }
+  .touch-play #menu :is(.heading, .setting, #backHomeFromPause, #campPauseEdit, #actions) { margin: 0 }
+  .touch-play #menu .setting { flex-wrap: wrap; align-content: center; font-size: 13px }
+  .touch-play #menu #guide { padding-block: 9px }
+  .touch-play #menu :is(#backHomeFromPause, #campPauseEdit, #actions button) { height: 39px }
+  .touch-play #menu #backHomeFromPause:has(+ [hidden]) { grid-column: 1/-1 }
+  .touch-play #difficulty button { padding-inline: 5px }
+
+  .touch-play #characters { --pad: 12px; padding-bottom: 10px }
+  .touch-play .roster-head { padding-block: 7px }
+  .touch-play #characters :is(.menu-eyebrow, .rating-hint, .roster-foot) { display: none }
+  .touch-play #characterList { height: max(135px, calc(var(--menu-height) - 118px)); grid-template-columns: repeat(auto-fill,minmax(148px,1fr)); gap: 9px }
+  .touch-play #characterList button { height: clamp(145px, calc(var(--menu-height) - 118px), 210px) }
+  .touch-play #characterList span { padding-inline: 7px; gap: 4px }
+  .touch-play #characterList b { font-size: 17px }
+  .touch-play #characterList small { font-size: 11px }
+  .touch-play #playerDetails { grid-template-columns: 33% minmax(0,1fr); gap: 14px }
+  .touch-play :is(.character-stage, .character-details) { height: max(170px, var(--menu-height) - 68px); min-height: 0 }
+  .touch-play .character-stage > div { width: 100%; padding-inline: 6px; justify-content: space-between; font-size: 0; bottom: 42% }
+  .touch-play .character-form { grid-template-columns: 1fr 46%; margin-bottom: 6px }
+  .touch-play #characters #characterName { font-size: 22px }
+  .touch-play #characters #characterTrait { font-size: 13px; line-height: 1.5 }
+  .touch-play .character-details { gap: 10px }
+  .touch-play .character-details > div { overflow: auto }
+  .touch-play #attributeChart { max-height: 38dvh }
+  .touch-play #useCharacter { height: 41px; flex-shrink: 0 }
+  .touch-play #equipmentMenu .equipment-controls { height: clamp(262px, var(--menu-height) - 46px, 386px) }
+
+  .touch-play #soloMenu, .touch-play #campMenu { padding: 9px 14px }
+  .touch-play .solo-heading .menu-eyebrow { display: none }
+  .touch-play #soloMenu .solo-heading, .touch-play #campMenu .solo-heading { margin-bottom: 6px }
+  .touch-play .solo-heading h1 { margin: 0; font-size: 22px }
+  .touch-play .solo-heading button { height: 38px; font-size: 14px }
+  .touch-play .solo-grid { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16px }
+  .touch-play #soloMenu h3 { font-size: 13px; margin: 0 0 4px }
+  .touch-play #soloMenu section:first-child > h3:first-child { display: none }
+  .touch-play #soloMenu #soloCharacters { height: clamp(54px, 17dvh, 80px); margin-bottom: 7px }
+  .touch-play #soloTrait { margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+  .touch-play #soloMenu .menu-row, .touch-play #soloMenu #formats { margin: 0 }
+  .touch-play #soloMenu #soloLevels button { height: 38px; font-size: 14px }
+  .touch-play #soloMenu #levelHint { margin: 4px 0; font-size: 12px }
+  .touch-play #formats button { height: 45px; font-size: 14px }
+  .touch-play #soloMenu #soloPractice { margin-top: 9px; padding: 7px 10px; gap: 2px }
+  .touch-play #soloMenu #soloPractice small { margin: 0; font-size: 12px }
+  .touch-play #rankForm .rank-picks button { font-size: 12px; padding-inline: 5px; gap: 4px }
+  .touch-play #rankForm .rank-picks img { width: 24px; height: 28px }
+  .touch-play #rankForm .rank-local-note { font-size: 12px }
+  .touch-play #soloMenu legend { margin-bottom: 6px }
+  .touch-play #soloMenu fieldset { padding-bottom: 0 }
+  .touch-play #rankBoard { padding-block: 10px }
+
+  .touch-play #campMenu[open] { display: grid; grid-template-columns: 1fr auto 1fr; gap: 7px; align-items: center }
+  .touch-play #campMenu .solo-heading { display: contents }
+  .touch-play #campMenu #campBack { grid-area: 1 / 3; justify-self: end }
+  .touch-play .camp-tabs { grid-area: 1 / 2; padding: 0 }
+  .touch-play .camp-tabs button { font-size: 14px; height: 38px; padding-inline: 10px; gap: 6px }
+  .touch-play .camp-layout, .touch-play .camp-actions { grid-column: 1/-1; margin: 0 }
+  .touch-play .camp-layout { grid-template-columns: .79fr 1.21fr; gap: 14px }
+  .touch-play .camp-table { min-height: 144px; margin-bottom: 10px }
+  .touch-play #campMenu h3 { font-size: 13px; margin-bottom: 0 }
+  .touch-play #campMenu #zoneLabel { margin-bottom: 6px }
+  .touch-play #campMenu .camp-controls h3:not(:first-child) { margin-top: 0 }
+  .touch-play #campMenu .camp-controls h3 small { display: none }
+  .touch-play #machineOptions { display: contents }
+  .touch-play .camp-controls { display: grid; grid-template-columns: auto minmax(0,1fr); gap: 6px; align-items: center }
+  .touch-play :is(#serviceOptions, #campSpins, #machineOptions h3:first-child) { grid-column: 1/-1 }
+  .touch-play .camp-options { gap: 4px }
+  .touch-play .camp-options button, .touch-play #campCount { height: clamp(36px, var(--menu-height) * .1, 44px); font-size: 13px }
+  .touch-play #campSpins button { height: clamp(42px, var(--menu-height) * .12, 56px); font-size: 12px; gap: 1px }
+  .touch-play #campSpins i { font-size: 18px }
+  .touch-play #campKind { margin-top: 6px }
+  .touch-play .camp-instructions { margin-top: 8px; padding: 8px 10px; font-size: 13px }
+  .touch-play #campMenu .camp-instructions p { font-size: 12px; line-height: 1.45; margin-top: 4px }
+  .touch-play .camp-actions { position: static; padding: 7px 0 0; background: transparent }
+  .touch-play #campStart { padding-inline: 16px; height: 40px; gap: 10px; font-size: 16px }
+
+  .touch-play #lobby:is([data-screen=account], [data-screen=idle]) { padding: 10px 16px }
+  .touch-play #lobby .arena-bar small { display: none }
+  .touch-play #lobby .arena-bar h1 { font-size: 22px }
+  .touch-play #lobby :is(#roomStatus, #localDuel, .account-actions, #accountForm label) { margin-block: 8px }
+  .touch-play #lobby #backSolo { margin-top: 4px }
+  .touch-play #lobby[data-screen=idle] { width: min(96vw,820px) }
+  .touch-play #roomOptions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 16px }
+  .touch-play #roomOptions :is(#ratedChoices, #joinRoom, .friend-label) { margin: 0 }
+  .touch-play #roomOptions #ratedChoices { grid-area: 1/1/3/2; align-self: center }
+  .touch-play #roomOptions #findMatch { grid-area: 3/1 }
+  .touch-play #roomOptions .friend-label { grid-area: 1/2; align-self: end }
+  .touch-play #roomOptions #createRoom { grid-area: 2/2 }
+  .touch-play #roomOptions #joinRoom { grid-area: 3/2 }
+  .touch-play #roomOptions .room-loadout { grid-column: 1/-1; padding-block: 6px; border-block: 1px solid var(--line) }
+  .touch-play #roomOptions :is(#findMatch, #findRated, #pvpBoard) { padding-inline: 8px; gap: 6px; height: 64px }
+  .touch-play #roomOptions #findMatch { height: 48px }
+  .touch-play #roomOptions #findMatch span { display: flex; align-items: center; gap: 10px }
+  .touch-play #roomOptions :is(#findMatch, #findRated, #pvpBoard) b { font-size: 17px }
+  .touch-play #roomOptions :is(#findMatch, #findRated, #pvpBoard) small { font-size: 12px }
+  .touch-play #roomOptions :is(#pvpBoard svg, #findRated i) { display: none }
+}
+
+@media (min-width: 540px) and (max-height: 389px) {
+  .touch-play #campMenu .solo-heading > div { grid-area: 3/1 }
+  .touch-play #campMenu .solo-heading h1 { font-size: 15px; color: var(--muted) }
+  .touch-play #campMenu #campBack { grid-area: 1/1; justify-self: start }
+  .touch-play .camp-actions { display: contents }
+  .touch-play #campStart { grid-area: 1/3; justify-self: end; height: 38px }
+  .touch-play #campSummary { grid-area: 3/2/4/4; justify-self: end; font-size: 12px }
+  .touch-play #soloMenu #soloPractice { flex-direction: row; align-items: center; justify-content: space-between; margin-top: 6px }
+  .touch-play #soloMenu #soloPractice b { font-size: 16px; flex-shrink: 0 }
+  .touch-play #soloMenu #soloPractice small { text-align: right }
+  .touch-play #menu[open] { gap: 4px 12px; padding: 6px 12px }
+  .touch-play #menu .setting { min-height: 35px; padding-top: 4px }
+  .touch-play #menu #guide { padding-block: 6px }
+  .touch-play #roomOptions #findMatch { height: 46px }
+  .touch-play #roomOptions #findMatch small, .touch-play #roomOptions #findRated svg { display: none }
+}
+@media (min-width: 540px) and (max-height: 345px) {
+  .touch-play #soloMenu section:first-child > h3 { display: none }
+  .touch-play #soloMenu #soloLevels { margin-top: 6px }
+  .touch-play #characters .skills h3 { margin-bottom: 4px }
+  .touch-play #characters #skillList > p { margin: 0 }
+  .touch-play #characterList { gap: 5px }
+}
+
+
+/* Touch targets and their editing handles share the same safe-area geometry. */
+#controlBounds {
+  position: fixed; inset: var(--edge-t,8px) var(--edge-r,12px) var(--edge-b,10px) var(--edge-l,12px);
+  visibility: hidden; pointer-events: none;
+}
+.touch-play #touchAux, .touch-play #touchShots { display: contents }
+.touch-play #touchControls button:is(#touchStick,#touchJump,#touchCenter,#touchCrouch,#touchForehand,#touchBackhand),
+.touch-play body #skillDock, .touch-play body #servePanel, #layoutHandles button[data-control] {
+  position: fixed; inset: var(--pad-y) auto auto var(--pad-x);
+  width: var(--pad-w); height: var(--pad-h); opacity: var(--pad-opacity);
+  margin:0; transform:none; font-size:clamp(12px, calc(var(--pad-h) * .22), 20px);
+}
+.touch-play #touchControls #touchAux button { font-size:clamp(13px, calc(var(--pad-h) * .36), 22px) }
+.touch-play #touchControls button.is-pressed:is(#touchStick,#touchJump,#touchCenter,#touchCrouch,#touchForehand,#touchBackhand) { opacity:1 }
+#touchStep, .touchStep {
+  position:absolute; bottom:6%; left:50%; transform:translateX(-50%);
+  padding:2px 6px; border-radius:6px; white-space:nowrap;
+  font:700 clamp(10px, calc(var(--pad-h) * .095), 14px)/1.3 'Microsoft Yahei',sans-serif;
+  color:#e5f6ff; background:#081425db;
+}
+#touchControls #touchStick.is-outer { border-color:#e6ffaf; box-shadow:inset 0 0 0 3px #ceff5770 }
+#touchControls #touchStick.is-fast { border-color:var(--lime); box-shadow:0 0 15px #b7ff5c45,inset 0 0 0 4px #ceff5799 }
+#touchStick.is-fast #touchStep { background:var(--lime); color:var(--ink); text-shadow:none }
+.touch-play body #skillDock #skillButton {
+  min-width:0; width:100%; height:100%; padding:3px; border-radius:50%; justify-content:center; transform:none;
+}
+.touch-play body #skillDock #skillEmblem {
+  width:100%; height:100%; font-size:clamp(18px,calc(var(--pad-w) * .52),36px);
+}
+.touch-play #skillButton .skill-text { display:none }
+.touch-play #skillDock #skillButton.waiting { opacity:.7 }
+.touch-play .pvp #touchCenter:after { top:auto; bottom:0; font-size:9px; padding:1px 4px }
+.touch-play body footer:has(#skillDock,#hellStatus) #middle:not(.playing) { transform:none }
+.touch-play #servePanel, #layoutHandles [data-control=servePanel] {
+  --bar-text:clamp(11px,calc(var(--pad-w) * .057),17px);
+  --bar-gap:clamp(3px,calc(var(--pad-w) * .02),8px);
+  padding:3px; gap:var(--bar-gap); justify-content:center;
+  color:#edf8ff; line-height:1.14; border-radius:12px; background:#071728ef;
+}
+.touch-play #servePanel #spin { height:100%; gap:var(--bar-gap); flex:none }
+.touch-play #servePanel #spin b, .touch-play #servePanel #action { font-size:var(--bar-text); white-space:normal }
+.touch-play #servePanel #spin button, #layoutHandles [data-control=servePanel] span {
+  width:clamp(32px,calc(var(--pad-w) * .152),60px); height:100%; display:grid; place-items:center;
+  border:1px solid #bcd3ff57; background:#223046; border-radius:7px; font:700 24px/1 Arial;
+}
+.touch-play #servePanel #start, #layoutHandles [data-control=servePanel] b {
+  flex:1; padding:0 3px; height:100%; display:grid; place-items:center; font-size:var(--bar-text);
+  background:var(--lime); color:var(--ink); border-radius:7px; overflow-wrap:anywhere;
+}
+.touch-play body #servePanel #hookOption { font-size:12px; white-space:nowrap }
+.touch-play body:has(#scoreboard,#hellStatus) :is(#timing,#readServe,#lessonFeed,#challengeServe),
+.touch-play body footer:has(#skillDock,#hellStatus) .court-right #force {
+  left:var(--feedback-x); right:auto; bottom:var(--feedback-b); transform:translateX(-50%);
+}
+.touch-play body:has(#scoreboard,#hellStatus) :is(#timing,#readServe) {
+  width:var(--feedback-w); pointer-events:none;
+}
+.touch-play body:has(#scoreboard,#hellStatus) #lessonFeed { max-width:var(--feedback-w) }
+.touch-play body:has(#scoreboard,#hellStatus) #challengeServe { z-index:4; max-width:var(--feedback-w) }
+.touch-play body:has(#scoreboard,#hellStatus):has(#challengeServe:not([hidden])) #readServe { bottom:calc(var(--feedback-b) + 44px) }
+#menu .heading #pauseSettings {
+  height:36px; padding:0 11px; margin-left:auto; font-size:14px; color:var(--lime); white-space:nowrap;
+}
+#menu .heading:has(#pauseSettings) { gap:8px; align-items:center }
+#menu .heading:has(#pauseSettings) h1 { margin:0; line-height:1.15 }
+@media(max-width:420px) {
+  #menu .heading:has(#pauseSettings) h1 { font-size:18px }
+  #menu .heading #pauseSettings { padding-inline:7px; font-size:13px }
+}
+
+/* Full-scale layout editor. The toolbar stays out of the editable region. */
+html body #controlSettings[open] {
+  --tool-x: max(10px,env(safe-area-inset-right),env(safe-area-inset-left));
+  --tool-t: max(5px,env(safe-area-inset-top));
+  display:flex; flex-direction:column; inset:0; margin:auto; padding:0; cursor:default;
+  isolation:isolate; overflow:hidden; background:#0b1c33;
+  width:min(840px,100vw - 2 * var(--tool-x)); height:min(730px,100dvh - 2 * var(--tool-t) - env(safe-area-inset-bottom));
+  max-width:none; max-height:none; text-shadow:none; overscroll-behavior:contain;
+}
+html body #controlSettings[open][data-pane=touch] {
+  width:100%; height:100dvh; border:none; border-radius:0; touch-action:none;
+  background:radial-gradient(ellipse at 50% 60%,#193e5e88,transparent 70%),
+    linear-gradient(#6594cc19 1px,transparent 1px),linear-gradient(90deg,#6594cc19 1px,transparent 1px),#08182b;
+  background-size:auto,28px 28px,28px 28px,auto;
+}
+#controlSettings button { transform:none; white-space:nowrap; flex:none; font-size:14px; font-weight:750 }
+#controlSettings .controls-bar {
+  position:relative; z-index:2; display:flex; align-items:center; justify-content:flex-start;
+  flex:none; gap:10px; padding:10px 18px; background:#071427; border-bottom:1px solid #ffffff20;
+}
+#controlSettings[data-pane=touch] .controls-bar { padding:var(--tool-t) var(--tool-x) 6px }
+.controls-bar h1 { font-size:20px; font-weight:850; margin:0 18px 0 0; white-space:nowrap }
+#controlSettings .controls-bar button { height:38px; border-radius:8px; padding-inline:14px }
+#controlSettings #closeControls { width:38px; padding:0 }
+#closeControls svg { width:22px; height:22px; stroke-width:2.5 }
+.controls-tabs { display:flex; gap:2px; padding:2px; background:#0c223e; border-radius:9px; margin-right:auto }
+#controlSettings .controls-tabs button { height:34px; color:#bbcee9; background:none; border-color:transparent }
+#controlSettings .controls-tabs [aria-pressed=true] { color:white; background:#29486b; border-color:#6291c478 }
+#controlSettings #saveLayout { background:var(--lime); color:var(--ink); min-width:72px }
+#controlSettings #saveLayout:hover { background:#e2ffa2 }
+#layoutMode { font-size:13px; color:#a8c3dd; white-space:nowrap }
+#keyboardPane { overflow:auto; min-height:0 }
+.layout-tools {
+  position:relative; display:flex; align-items:center; justify-content:center; z-index:2;
+  padding:7px var(--tool-x); gap:clamp(10px,3vw,36px); background:#10263fc9;
+  border-bottom:1px solid #b2d2ff2e;
+}
+#layoutTarget {
+  color:#e2ff92; background:#172f47; border:1px solid #6b8baf; border-radius:7px; min-width:86px;
+  padding:0 7px; height:36px; font:750 15px 'Microsoft YaHei',sans-serif;
+}
+.layout-tools label {
+  display:flex; align-items:center; gap:7px; white-space:nowrap; color:#bed3ec;
+  font-size:13px; font-weight:650; min-width:0; height:36px;
+}
+.layout-tools output { color:white; min-width:36px; text-align:right; font-variant-numeric:tabular-nums }
+.layout-tools input[type=range] {
+  margin:0; padding:0; height:32px; max-width:100%; min-width:0; width:clamp(75px,19vw,225px);
+  touch-action:none; accent-color:var(--lime); cursor:ew-resize;
+}
+#layoutCourt {
+  position:absolute; inset:24% 0 0; display:grid; place-items:center; pointer-events:none; opacity:.38;
+}
+#layoutCourt svg { width:min(64vw,96dvh); height:auto; stroke:none; opacity:.8 }
+#layoutHint {
+  position:absolute; top:calc(var(--tool-t) + 116px); left:50%; transform:translateX(-50%);
+  width:max-content; max-width:82%; font-size:13px; font-weight:650; line-height:1.5;
+  color:#d0e4fa; text-align:center; pointer-events:none; text-shadow:0 1px 4px #000;
+}
+#controlSettings.placing #layoutHint { visibility:hidden }
+#layoutHandles button[data-control] {
+  touch-action:none; -webkit-touch-callout:none; padding:0; cursor:grab; gap:1px; font-weight:850;
+  color:#f4fbff; border:1px solid #c2e9ff99; border-radius:50%;
+  background:linear-gradient(150deg,#23445aeb,#0b1a31ec); box-shadow:inset 0 1px 2px #b7f0ff33,0 3px 12px #03091938;
+}
+#layoutHandles button[data-control]:active { cursor:grabbing }
+#layoutHandles button[data-control][aria-pressed=true] {
+  outline:2px dashed white; outline-offset:3px; box-shadow:0 0 22px #68d0ff70; z-index:1;
+}
+#layoutHandles button[data-control=touchStick] { background:#06162763; border-color:#deffff77 }
+#layoutHandles [data-control=touchStick] svg { position:absolute; width:100%; height:100%; stroke-width:2.4 }
+#layoutHandles .touchThumb {
+  width:46%; aspect-ratio:1; border-radius:50%; display:block;
+  background:linear-gradient(155deg,#acc9dcb0,#2d536ea3); border:1px solid #dcf5ffe0;
+}
+#layoutHandles button[data-control=skillDock] { color:#ffd18b; border:2px solid #ffa948; background:#493928 }
+#layoutHandles button[data-control=touchJump], #layoutHandles button[data-control=touchCrouch] { font-size:clamp(13px,calc(var(--pad-h) * .36),22px) }
+#layoutHandles button:is([data-control=touchForehand],[data-control=touchBackhand]) {
+  flex-direction:column; color:#9ce6ff; border:2px solid; background:radial-gradient(circle at 45% 15%,#29506bd9,#0a1a2de6);
+}
+#layoutHandles button[data-control=touchForehand] { color:var(--lime); background:radial-gradient(circle at 45% 15%,#405331db,#142325e8) }
+#layoutHandles button:is([data-control=touchForehand],[data-control=touchBackhand]) svg { width:44%; height:34%; stroke-width:2.3 }
+#layoutHandles [data-control=touchBackhand] svg { transform:scaleX(-1) }
+#layoutHandles button[data-control=servePanel] {
+  padding:3px; border-radius:12px; gap:var(--bar-gap); background:#071728ef; font-size:var(--bar-text);
+}
+@media (max-width:700px), (max-height:365px) {
+  #controlSettings .controls-bar { gap:6px; padding:6px 10px }
+  #controlSettings .controls-bar h1 { display:none }
+  #controlSettings .controls-bar button { font-size:13px; padding-inline:10px }
+  #controlSettings #saveLayout { min-width:56px }
+  #layoutHint { font-size:12px; top:calc(var(--tool-t) + 102px) }
+}
+@media (max-width:479px) {
+  #layoutMode { display:none }
+  #controlSettings .controls-bar { gap:4px }
+  #controlSettings .controls-bar button { padding-inline:8px }
+  #controlSettings #saveLayout { min-width:48px }
+  .layout-tools { padding-block:6px; gap:9px }
+  #layoutTarget { font-size:14px; min-width:72px; padding-inline:2px; height:42px }
+  .layout-tools label { display:grid; grid-template-columns:1fr auto; height:auto; flex:1; gap:0; font-size:12px }
+  .layout-tools input[type=range] { grid-column:1/-1; width:100%; height:30px }
+  #layoutHint { top:calc(var(--tool-t) + 134px); font-size:12px }
+}
+@media (max-width:339px) {
+  #controlSettings .controls-bar button { padding-inline:6px }
+  #controlSettings #closeControls { width:34px }
+}
+
+
+/* Rebinding also works in the desktop layout on a narrow display. */
+#keyboardPane {
+  padding: 0 clamp(12px, 2.5vw, 24px) 14px;
+  color: #edf5ff;
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+}
+#keyboardPane .bind-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 0;
+  margin: 0 0 3px;
+  min-height: 58px;
+  background: #0b1c33;
+  box-shadow: 0 4px 10px #04112633;
+}
+#keyboardPane .bind-toolbar button {
+  height: 34px;
+  font: inherit;
+  font-weight: 700;
+  font-size: 13px;
+  padding: 0 12px;
+  white-space: nowrap;
+  border: 1px solid #46658a;
+  background: #17314e;
+  color: #dcecff;
+  border-radius: 7px;
+}
+#keyboardPane #swapBinding { background: var(--lime); color: var(--ink); border-color: transparent }
+#keyboardPane .bind-toolbar button:hover { border-color: var(--lime) }
+#keyboardPane #bindingStatus, #keyboardPane .bind-note {
+  flex: 1;
+  color: #b4cde8;
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+}
+#keyboardPane .bind-note { margin-top: 14px; color: #9cb6d3; font-size: 12px }
+#keyboardPane .bind-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 285px), 1fr));
+  gap: 15px 24px;
+}
+#keyboardPane .bind-grid h3 {
+  font-size: 14px;
+  color: var(--lime);
+  margin: 0 0 8px;
+  font-weight: 800;
+}
+#keyboardPane button[data-binding] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  margin: 0;
+  padding: 5px 9px 5px 12px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  color: #deebfc;
+  background: #b3d8ff08;
+  font-size: 14px;
+  font-weight: 600;
+  text-align: left;
+  min-height: 41px;
+}
+#keyboardPane button[data-binding]:nth-of-type(odd) { background: #86bbff12 }
+#keyboardPane button[data-binding]:hover { background: #204265 }
+#keyboardPane button[data-binding][aria-pressed="true"] { border-color: var(--lime); background: #233b41 }
+#keyboardPane button[data-binding] kbd {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  min-width: 72px;
+  height: 28px;
+  padding: 0 8px;
+  margin: 0;
+  font: inherit;
+  font-weight: 750;
+  border: 1px solid #52759c;
+  border-bottom-width: 3px;
+  border-radius: 6px;
+  color: white;
+  background: #1e3755;
+  white-space: nowrap;
+}
+#keyboardPane .changed[data-binding] kbd { color: #66e6ff; border-color: #368198 }
+#keyboardPane [data-binding][aria-pressed="true"] kbd { color: var(--ink); background: var(--lime); border-color: #acd239 }
+html:not(.touch-play) #spin button { width: auto; min-width: 34px; padding-inline: 7px }
+@media (max-width: 540px) {
+  #keyboardPane .bind-toolbar { flex-wrap: wrap; gap: 6px; padding-block: 7px }
+  #keyboardPane #bindingStatus { flex-basis: 100%; font-size: 12px }
+  #keyboardPane button[data-binding] { font-size: 13px }
+}
+
+
+/* Keep four menu shortcuts and the score readable on narrow touch screens. */
+.touch-play .home-rail div { flex-shrink: 0 }
+.touch-play #scoreboard .team :is(#opponent, #myAthlete, #theirAthlete) {
+  min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+}
+.touch-play #scoreboard .team :is(strong, .dot) { flex-shrink: 0 }
+@media (max-width: 850px), (max-height: 560px) {
+  .touch-play .home-rail button { width: 42px; padding: 0 }
+  .touch-play .home-rail button span { display: none }
+  .touch-play .home-rail div { gap: 5px }
+}
+@media (max-width: 355px) {
+  .touch-play .home-rail button { min-width: 38px; width: 38px }
+  .touch-play .home-rail strong { font-size: 16px }
+  .touch-play .home-foot a { gap: 4px; font-size: 12px }
+  .touch-play #homeSupport { padding-inline: 7px; font-size: 12px }
 }

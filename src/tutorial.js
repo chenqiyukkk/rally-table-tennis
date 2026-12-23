@@ -5,10 +5,15 @@ import { normalizeEquipment } from './equipment.js'
 import { jpenSkill } from './characters.js'
 
 export const lessons = [
-  { name: '准备与站位', cue: '左键是正手，右键是反手。按 A 左移，再按 D 回中。连续轻点走小步，双击同一方向键并按住第二下快移。按住 Shift 下蹲救低球，移速变慢，松开后需要时间起身。' },
+  {
+    name: '准备与站位',
+    cue: '左键正手，右键或 F 反手。按 A 左移，再按 D 回中。连续轻点走小步，双击同一方向键并按住第二下快移。按住 Shift 下蹲救低球，移速变慢，松开后需要时间起身。',
+    touchCue: '摇杆先向左推，再向右推。横向轻推是并步，推到外圈并按住是交叉步。同向连推两次并按住也能快移。',
+  },
   {
     name: '正手攻球',
     cue: '来球到正手侧。鼠标不要刷，按住左键约 0.2 秒，球弹起后在身前触球。',
+    touchCue: '点「送一球」。球快落台时按住「正手」约 0.2 秒，手指别滑，球弹起后松手。',
     hand: 1,
     spin: 0,
     tags: ['正手攻球'],
@@ -16,18 +21,21 @@ export const lessons = [
   {
     name: '反手攻球',
     cue: '来球到反手侧。鼠标保持平稳，按住右键约 0.2 秒。游戏里这板叫反手快拨。',
+    touchCue: '按住「反手」约 0.2 秒，手指别滑。球弹到身前时松手，打出反手快拨。',
     hand: -1,
     spin: 0,
     tags: ['反手快拨'],
     penhold: {
       name: '反手推挡',
       cue: '日直用正手这面胶皮推挡。来球到反手侧时，按住右键约 0.2 秒，球弹起后在身前平稳前送。',
+      touchCue: '日直用同一面胶皮推挡。按住「反手」约 0.2 秒，手指别滑，球弹起后松手。',
       tags: ['反手推挡'],
     },
   },
   {
     name: '正手拉球',
     cue: '对出台的下旋球，用左键引拍，快触球时短促向上刷，注意看球飞过网。',
+    touchCue: '按住「正手」，快触球时用同一根手指向上滑一下再松手，拉出上旋。',
     hand: 1,
     spin: -36,
     brush: 1,
@@ -36,7 +44,8 @@ export const lessons = [
   {
     name: '反手拉球',
     needsBackRubber: true,
-    cue: '换右键引拍，在身前向上刷球。先看触球结果，再提高力度。',
+    cue: '按住右键或 F 引拍。球到身前时，向上刷鼠标再松键。右键上刷会跳页的话，直接用 F。',
+    touchCue: '这次按住「反手」。等球弹到身前，向上滑一下再松手。',
     hand: -1,
     spin: -36,
     brush: 1,
@@ -45,6 +54,7 @@ export const lessons = [
   {
     name: '搓球',
     cue: '台内短下旋：右键引拍，在球弹起后向下短切。先练稳定过网。',
+    touchCue: '按住「反手」，球弹起后短促下滑再松手。轻轻切出下旋，先求过网。',
     hand: -1,
     spin: -34,
     short: true,
@@ -54,7 +64,8 @@ export const lessons = [
   {
     name: '拧拉',
     needsBackRubber: true,
-    cue: '台内短球，按住右键引拍。先架肘、收腕，让拍头朝向自己。触球时向上刷，熟练后再加横向摩擦。',
+    cue: '台内短球，按住右键或 F 引拍。先架肘、收腕，让拍头朝向自己。触球时向上刷，熟练后再加横向摩擦。',
+    touchCue: '接台内短球，按住「反手」，快触球时向上滑再松手。熟练后斜向上滑，加点侧旋。',
     hand: -1,
     spin: -19,
     short: true,
@@ -64,6 +75,7 @@ export const lessons = [
   {
     name: '挑打',
     cue: '正手台内短球：左键小引拍，球弹起来就在台面上方短促向上挑。',
+    touchCue: '短按「正手」，球刚弹起就向上轻挑再松手，别蓄满力。',
     hand: 1,
     spin: 0,
     short: true,
@@ -75,12 +87,14 @@ export const lessons = [
     serve: 0,
     hand: 1,
     cue: '按住空格半秒，持拍手向肩侧引拍。松开抛球，按住左键等球落下。按 V 看第一人称。',
+    touchCue: '按住「引拍」半秒，松手抛球。再按住「正手」，等球下落自动击出。',
   },
   {
     name: '勾手发球',
     serve: 2,
     hand: 1,
     cue: '按住空格让球拍低撤，松开抛球、提肘。按住左键，球下落时向右短扫，发出侧旋。',
+    touchCue: '按住「引拍」，松手抛球。按住「正手」，球下落快触拍时向右短扫，带出侧旋。',
   },
 ]
 
@@ -95,7 +109,8 @@ function lessonPlan(config) {
     // Long pips cannot generate the required hook-serve sidespin from rest.
     if ((single && row.needsBackRubber) || (row.serve === 2 && selected.forehand.type === 'long')) {
       const reason = row.serve === 2 ? '长胶难发强侧旋' : '日直没有反面胶皮'
-      return { ...row, equipment: teaching, cue: reason + '，本课借用双面反胶教学横板。' + row.cue }
+      const notice = reason + '，本课借用双面反胶教学横板。'
+      return { ...row, equipment: teaching, cue: notice + row.cue, touchCue: notice + row.touchCue }
     }
     return { ...row, equipment: selected }
   })
@@ -143,11 +158,11 @@ export class Tutorial extends Game {
   get done() {
     return this.lesson === 0 ? this.steps.size === 2 : this.hits >= 2
   }
-  get rate() {
+  get baseRate() {
     return 0.58
   }
-  keyDown(code, time) {
-    super.keyDown(code, time)
+  keyDown(code, time, input) {
+    super.keyDown(code, time, input)
     if (this.lesson === 0 && (code === 'KeyA' || code === 'KeyD')) this.steps.add(code)
   }
   move(t) {

@@ -209,6 +209,7 @@ export function settlePoint(conditions, winner, shots, finished, score) {
 export function canTakeTimeout(game, seat, score = game.score) {
   return (
     !game.training &&
+    !game.purpleActive &&
     !game.timeout &&
     !game.conditions[seat].timeoutUsed &&
     score[0] + score[1] > 0 &&

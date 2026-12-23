@@ -35,7 +35,8 @@ function lineup(player,seat,mine,serving) {
     type.textContent=skill.passive?'被动':'主动'
     const inactive=skill===jpenSkill && kit.blade!=='jpen'
     item.style.setProperty('--skill',skillColor(skill))
-    item.append(skillIcon(skill),type,skill.name+(inactive?'（未生效）':''))
+    item.title=skill.name
+    item.append(skillIcon(skill),type,(skill.label ?? skill.name)+(inactive?'（未生效）':''))
     part('skills').append(item)
   }
   if(!skills.length) part('skills').textContent='无专属技能'
@@ -93,7 +94,7 @@ export function duelUI({send,login,logout,roster,equipmentEditor,selectedAthlete
     $('cancelPair').hidden=!duel && name!=='invite' && name!=='queue'
     text('cancelPair',duel?'退出对战':name==='invite'?'关闭房间':'取消匹配')
     $('backSolo').hidden=showdown||!$('cancelPair').hidden
-    text('lobbyTitle',({intro:'找到对手',pick:'选择出场角色',queue:'正在匹配',invite:'等待好友',showdown:'匹配成功'})[name] || (fromDisk?'本机双窗对战':'联机对战'))
+    text('lobbyTitle',({intro:'找到对手',pick:'盲选出场角色',queue:'正在匹配',invite:'等待好友',showdown:'匹配成功'})[name] || (fromDisk?'本机双窗对战':'联机对战'))
     status(message)
     if (!lobby.open) lobby.showModal()
   }
@@ -169,21 +170,17 @@ export function duelUI({send,login,logout,roster,equipmentEditor,selectedAthlete
     text('lockEquipment',ready?'已锁定 ✓':lockPending==='equipment'?'锁定中…':'锁定装备')
   }
   const progress=(id,ready)=>id?athlete(id).name+(ready?' · 已锁定':' · 选装备'):'选择角色'
-  function locks([mine,theirs],[ready,rivalReady]=[false,false]) {
+  function locks([mine],[ready,rivalReady]=[false,false],rivalLocked=false) {
     if (!pair) return
     const firstPick=mine && !ready && picks.dataset.step==='character'
     if ((mine && lockPending==='character') || ready) lockPending=null
     picks.dataset.step=ready?'ready':mine?'equipment':'character'
-    const rival=$('duelRival').parentElement
-    rival.classList.toggle('unpicked',!theirs)
-    if(theirs) rival.style.setProperty('--portrait','url("assets/'+athlete(theirs).id+'.webp")')
-    else rival.style.removeProperty('--portrait')
     text('leftLock',progress(mine,ready))
-    text('rightLock',progress(theirs,rivalReady))
+    text('rightLock',rivalReady?'已锁定':rivalLocked?'选装备':'选择角色')
     updateButtons()
     if (!mine) return
     text('lobbyTitle',ready?'准备就绪':'选择本局装备')
-    if (ready) status(rivalReady?'准备开球…':'已锁定，等待对手准备…')
+    if (ready) status(rivalReady?'双方即将亮相…':'已锁定，等待对手一起亮相…')
     else status('本局装备不会更改主菜单的配置。')
     if (firstPick) {
       $('pickEquipment').focus({preventScroll:true})
@@ -192,6 +189,7 @@ export function duelUI({send,login,logout,roster,equipmentEditor,selectedAthlete
   }
   function paired(data) {
     pair=data
+    for (const card of $('showdown').querySelectorAll('.lineup')) card.remove()
     lockPending=null
     me=data.me
     const last=pair.rated && lastRankedPick('pvp',me.name)
@@ -206,7 +204,7 @@ export function duelUI({send,login,logout,roster,equipmentEditor,selectedAthlete
     screen('intro',title)
     if (pair.again) text('lobbyTitle','再战一局')
     timer=setTimeout(()=>{
-      screen('pick',title)
+      screen('pick',title+'　·　双方锁定装备后同时亮相')
       $('pickCharacter').focus({preventScroll:true})
     },reduced.matches?150:1200)
   }
@@ -243,7 +241,7 @@ export function duelUI({send,login,logout,roster,equipmentEditor,selectedAthlete
       text('copyRoom',fromDisk?'复制房间码':'复制邀请链接')
     }
     if(data.paired)paired(data.paired)
-    if(data.locked)locks(data.locked,data.equipmentLocked)
+    if(data.locked)locks(data.locked,data.equipmentLocked,data.rivalLocked)
     if(data.showdown && pair) {
       screen('showdown','双方已锁定角色和装备。')
       reveal(data.showdown,pair)

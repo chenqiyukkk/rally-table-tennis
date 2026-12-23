@@ -207,14 +207,17 @@ export function setupEmotes({ canOpen, onPlay, onPreview, onTap, onToggle }) {
   const wheel = $('emoteWheel')
   const dial = $('emoteDial')
   const game = createDial(dial, false)
+  const prompt = wheel.querySelector('.emote-prompt')
+  const mousePrompt = [...prompt.childNodes]
   const cursor = document.createElement('i')
   cursor.className = 'emote-cursor'
   dial.append(cursor)
-  let timer, x, y, radius, selected, renderedSlots
+  let timer, x, y, radius, selected, renderedSlots, touch
 
   function cancel() {
     if (timer) clearTimeout(timer)
     timer = null
+    touch = null
     if (wheel.hidden) return
     wheel.hidden = true
     onToggle?.()
@@ -223,19 +226,21 @@ export function setupEmotes({ canOpen, onPlay, onPreview, onTap, onToggle }) {
     if (selected === i) return
     selected = i
     const action = emotes[slots[i]]
-    if (i < 0) game.select(i, '选择动作', '鼠标或方向键')
+    if (i < 0) game.select(i, '选择动作', touch ? '滑动选择' : '鼠标或方向键')
     else game.select(i, arrows[i], action?.line ?? '空位 · 取消')
   }
   function open() {
     timer = null
-    if (!canOpen()) return
+    if (!canOpen()) return cancel()
     onToggle?.()
     if (!renderedSlots || slots.some((id, i) => id !== renderedSlots[i])) {
       game.fill(slots)
       renderedSlots = [...slots]
     }
     selected = null
-    select(-1)
+    select(touch ? touch.direction : -1)
+    if (touch) prompt.textContent = '松手释放　·　滑回起点取消'
+    else prompt.replaceChildren(...mousePrompt)
     wheel.hidden = false
     x = y = 0
     radius = dial.offsetWidth / 2
@@ -247,6 +252,14 @@ export function setupEmotes({ canOpen, onPlay, onPreview, onTap, onToggle }) {
     }
     requestAnimationFrame(check)
   }
+  function finish() {
+    const tap = !!timer
+    const id = slots[selected]
+    cancel()
+    if (!canOpen()) return
+    if (tap) onTap?.()
+    else if (id) onPlay(id)
+  }
   function capture(e) {
     e.preventDefault()
     e.stopImmediatePropagation()
@@ -254,11 +267,13 @@ export function setupEmotes({ canOpen, onPlay, onPreview, onTap, onToggle }) {
   // Keep the browser's pointer lock. Capture both mouse APIs so neither aim
   // nor spin reacts to wheel gestures, including in unlocked fallback mode.
   window.addEventListener('pointermove', e => {
-    if (!wheel.hidden) e.stopImmediatePropagation()
+    // The wheel only owns its own finger. Keep the movement stick live.
+    if (!wheel.hidden && !touch) e.stopImmediatePropagation()
   }, true)
   window.addEventListener('mousemove', e => {
     if (wheel.hidden) return
     e.stopImmediatePropagation()
+    if (touch) return
     if (document.pointerLockElement) {
       x += e.movementX
       y += e.movementY
@@ -273,42 +288,55 @@ export function setupEmotes({ canOpen, onPlay, onPreview, onTap, onToggle }) {
     }
     select(sector(x, y, radius * .32))
   }, true)
-  window.addEventListener('keydown', e => {
-    if (e.code === 'KeyR' && !e.ctrlKey && !e.metaKey && !e.altKey && canOpen()) {
+  function keyDown(e, code) {
+    if (code === 'KeyR' && !e.ctrlKey && !e.metaKey && !e.altKey && canOpen()) {
       capture(e)
       if (!e.repeat && !timer && wheel.hidden) timer = setTimeout(open, holdTime)
-      return
+      return true
     }
     if (!timer && wheel.hidden) return
-    if (e.code === 'Escape') {
+    if (code === 'Escape') {
       capture(e)
       cancel()
-    } else if (e.key === 'Alt' || ['KeyC', 'KeyH', 'Space'].includes(e.code)) {
+      return true
+    } else if (e.key === 'Alt' || ['KeyC', 'KeyH', 'Space', 'Forehand', 'Backhand', 'KeyF'].includes(code)) {
       cancel()
-    } else if (!wheel.hidden && arrowKeys.includes(e.code)) {
+    } else if (!touch && !wheel.hidden && arrowKeys.includes(e.code)) {
       capture(e)
       cursor.hidden = true
       x = y = 0
       select(arrowKeys.indexOf(e.code))
+      return true
     }
-  }, true)
-  window.addEventListener('keyup', e => {
-    if (e.code !== 'KeyR' || (!timer && wheel.hidden)) return
+  }
+  function keyUp(e, code) {
+    if (code !== 'KeyR' || touch || (!timer && wheel.hidden)) return
     capture(e)
-    const tap = !!timer
-    const id = slots[selected]
-    cancel()
-    if (!canOpen()) return
-    if (tap) onTap?.()
-    else if (id) onPlay(id)
-  }, true)
-  // An attempted shot always wins over a pending selection. Pass the
-  // original buttons through to the court without requiring a second click.
-  for (const event of ['mousedown', 'mouseup', 'blur', 'resize']) window.addEventListener(event, cancel, true)
+    finish()
+    return true
+  }
+  for (const event of ['blur', 'resize']) window.addEventListener(event, cancel, true)
   document.addEventListener('pointerlockchange', cancel)
   document.addEventListener('visibilitychange', cancel)
   return {
     cancel,
+    keyDown,
+    keyUp,
+    touchStart() {
+      if (timer || !wheel.hidden || !canOpen()) return false
+      touch = { direction: -1 }
+      timer = setTimeout(open, holdTime)
+      return true
+    },
+    touchMove(dx, dy) {
+      if (!touch) return
+      // A thumb may already have slid before the long press opens the dial.
+      touch.direction = sector(dx, dy, 16)
+      if (!wheel.hidden) select(touch.direction)
+    },
+    touchEnd() {
+      if (touch) finish()
+    },
     get active() { return !wheel.hidden },
     get slots() { return [...slots] },
   }
