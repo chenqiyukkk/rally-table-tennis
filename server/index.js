@@ -1,15 +1,22 @@
 import { WebSocketServer } from 'ws'
-import { randomInt } from 'node:crypto'
-import { Match } from './match.js'
+import { playerStore } from './players.js'
+import { createLobby } from './lobby.js'
+import { encodeSnapshot } from './snapshots.js'
 import { athlete } from '../src/characters.js'
 import { RankedGame } from './ranked.js'
 import { boardStore, cleanName } from './scores.js'
 import { join } from 'node:path'
 
-const rooms = new Map()
+const players = playerStore(join(process.env.STATE_DIRECTORY || process.cwd(),'players.json'))
+const lobby = createLobby(players,send,(ws,game,seat,start)=>{
+  if(ws.readyState !== 1) return
+  // Skip redundant snapshots for a slow client, never the scoring events.
+  if(!start && !game.events.length && game.current.phase!=='over' && ws.bufferedAmount>16000) return
+  if(ws.bufferedAmount>256000) return ws.terminate()
+  ws.send(encodeSnapshot(ws,game,seat,start))
+})
 const activeRanks = new Map()
 const board = boardStore(join(process.env.STATE_DIRECTORY || process.cwd(),'rankings.json'))
-const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 const server = new WebSocketServer({
   host: '127.0.0.1',
   port: 18763,
@@ -27,9 +34,7 @@ function fail(ws, error) {
 server.on('connection', (ws) => {
   ws.on('error', () => ws.terminate())
   if (server.clients.size > 100) return fail(ws, '服务器忙，请稍后再试')
-  let room,
-    seat,
-    allowance = 160,
+  let allowance = 160,
     last = Date.now()
   const deadline = setTimeout(() => ws.close(), 10000)
   ws.alive = true
@@ -37,11 +42,10 @@ server.on('connection', (ws) => {
   ws.on('close', () => {
     clearTimeout(deadline)
     activeRanks.delete(ws)
-    if (!room || rooms.get(room.code) !== room) return
-    rooms.delete(room.code)
-    for (const other of room.players) if (other !== ws) fail(other, '对手已离开，房间已关闭')
+    lobby.disconnect(ws)
   })
   ws.on('message', (data) => {
+    if (ws.readyState !== 1) return
     const now = Date.now()
     allowance = Math.min(160, allowance + (now - last) * 0.1) - 1
     last = now
@@ -55,7 +59,9 @@ server.on('connection', (ws) => {
     if (!msg || typeof msg.op !== 'string') return
     const rank = activeRanks.get(ws)
     if (rank) return rank.game.input(msg)
-    if (!room) {
+    if (!ws.profile) {
+      if (typeof msg.browserId==='string' && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(msg.browserId))
+        ws.browserId=msg.browserId
       clearTimeout(deadline)
       if(msg.op==='rank-list') {
         if(![1,2].includes(msg.v))return fail(ws,'无效的排行榜')
@@ -77,35 +83,12 @@ server.on('connection', (ws) => {
         const nick=cleanName(name)
         if(![1,2].includes(level)||!nick)return fail(ws,'昵称只用文字、数字、空格或 . _ -，最多 16 字')
         if(activeRanks.size>=8)return fail(ws,'排位球台已满，请稍后再试')
-        activeRanks.set(ws,{game:new RankedGame(level,nick,board,athlete(msg.athleteId).id),since:now})
+        activeRanks.set(ws,{game:new RankedGame(level,nick,board,athlete(msg.athleteId).id,msg.equipment),since:now})
         return send(ws,{ranked:level})
       }
-      if (msg.op === 'create') {
-        let code
-        do {
-          code = Array.from({ length: 6 }, () => alphabet[randomInt(alphabet.length)]).join('')
-        } while (rooms.has(code))
-        room = { code, players: [], last: now }
-        rooms.set(code, room)
-      } else if (msg.op === 'join') {
-        const target = rooms.get(msg.v)
-        if (!target) return fail(ws, '房间不存在或已关闭')
-        if (target.players.length !== 1) return fail(ws, '房间已满，换个房间试试')
-        room = target
-      } else return ws.close()
-      ws.athleteId = athlete(msg.athleteId).id
-      seat = room.players.push(ws) - 1
-      send(ws, { room: room.code })
-      if (seat === 1) {
-        room.game = new Match(room.players.map(client => client.athleteId))
-        room.last = now
-        for (const client of room.players) send(client, { start: true })
-      }
-      return
     }
-    if (!room.game) return
-    if (msg.op !== 'motion') room.last = now
-    room.game.input(seat, msg)
+    if (msg.op==='ping') return send(ws,{pong:true})
+    lobby.input(ws,msg)
   })
 })
 let last = performance.now(),
@@ -113,15 +96,7 @@ let last = performance.now(),
 setInterval(() => {
   const now = performance.now()
   frame++
-  for (const room of rooms.values()) {
-    const game = room.game
-    if (!game) continue
-    game.update((now - last) / 1000)
-    if (!game.events.length && frame % (game.current.phase === 'ready' || game.timeout ? 6 : 3))
-      continue
-    room.players.forEach((ws, i) => send(ws, { state: game.state(i) }))
-    game.events.length = 0
-  }
+  lobby.tick((now-last)/1000,frame)
   for (const [ws, rank] of activeRanks) {
     rank.game.update((now-last)/1000)
     if(rank.game.events.length || frame%3===0){
@@ -141,9 +116,5 @@ setInterval(() => {
     ws.ping()
   }
   for(const [ws,rank] of activeRanks) if(Date.now()-rank.since>900000) fail(ws,'排位挑战已超时')
-  for (const room of rooms.values())
-    if (Date.now() - room.last > 900000) {
-      for (const ws of room.players) fail(ws, '房间闲置超时，请重新建房')
-      rooms.delete(room.code)
-    }
+  lobby.expire(Date.now())
 }, 15000)

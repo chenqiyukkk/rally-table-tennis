@@ -7,7 +7,7 @@ Type=simple
 DynamicUser=yes
 WorkingDirectory=/opt/rally-pvp
 StateDirectory=rally-pvp
-Environment=RALLY_ORIGIN=https://pingpong-198-44-123-189.sslip.io:8443
+Environment=RALLY_ORIGIN=https://pingpong.example.com
 ExecStart=/opt/rally-pvp/node /opt/rally-pvp/server.cjs
 Restart=on-failure
 RestartSec=3

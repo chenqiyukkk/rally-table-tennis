@@ -33,7 +33,7 @@ export function spinBall(ball, b, seconds) {
   omega.set((b.top * b.vz) / speed, b.side, (-b.top * b.vx) / speed)
   const rate = omega.length()
   if (!rate) return
-  // Slow only the visible rotation to avoid strobing and direction reversals.
+  // Keep the seam readable without changing the spin used by the physics.
   const angle = 26 * Math.tanh(rate / 95) * seconds
   ball.quaternion.premultiply(step.setFromAxisAngle(omega.normalize(), angle)).normalize()
 }

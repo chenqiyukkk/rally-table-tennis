@@ -1,11 +1,13 @@
 import { Game, isMoveKey } from '../src/game.js'
+import { judgeServe } from '../src/review.js'
 import { dt, clamp } from '../src/physics.js'
 import { neutral } from '../src/motion.js'
 import { athlete } from '../src/characters.js'
+import { normalizeEquipment } from '../src/equipment.js'
 import { canTakeTimeout, takeTimeout, settlePoint } from '../src/condition.js'
 
 // Only the server or current receiver advances the ball. Rotate the court
-// 180 degrees at each stroke so both seats use the same right-handed controls.
+// 180 degrees at each stroke so both seats use the same court-relative controls.
 function turn(p) {
   if (!p) return null
   const q = { ...p, x: -p.x, z: -p.z }
@@ -13,18 +15,23 @@ function turn(p) {
   return q
 }
 export class Match {
-  constructor(athleteIds = ['ma', 'fan']) {
+  constructor(athleteIds = ['ma', 'fan'], first = 0, equipment = []) {
     this.games = [new Game(), new Game()]
+    // Lock only the blade and rubber choices. Never copy speed, spin or
+    // character abilities from a packet, even when both seats pick the same player.
+    const rackets = [normalizeEquipment(equipment[0]), normalizeEquipment(equipment[1])]
     this.games.forEach((g, i) => {
       g.online = g.pvpHooks = true
       g.athleteId = athlete(athleteIds[i]).id
+      g.equipment = rackets[i]
+      g.rivalEquipment = rackets[1 - i]
     })
     this.resetConditions()
     this.votes = [false, false]
     this.events = []
     this.score = [0, 0]
     this.acc = 0
-    this.first = 0
+    this.first = first
     this.ready()
   }
   resetConditions() {
@@ -37,6 +44,7 @@ export class Match {
     b.conditions[1] = a.conditions[0]
   }
   ready() {
+    this.receiveHand = null
     const total = this.score[0] + this.score[1]
     this.active = this.first ^ (total >= 20 ? total : Math.floor(total / 2)) % 2
     this.games.forEach((g, i) => {
@@ -54,6 +62,7 @@ export class Match {
   settle() {
     const g = this.current
     if (g.phase === 'point') {
+      this.receiveHand = null
       if (g.warning) return
       const winner = g.winner === 1 ? this.active : 1 - this.active
       this.score[winner]++
@@ -69,6 +78,8 @@ export class Match {
       this.active = 1 - this.active
       const p = this.current
       for (const key of [
+        'reviewQueued',
+        'challenged',
         'phase',
         'launch',
         'clock',
@@ -82,16 +93,33 @@ export class Match {
       ])
         p[key] = g[key]
       p.receiver = 1
+      // The shared cut follows the ball to its new owner. The attacker's
+      // swing stays on their own seat, including throughout recovery.
+      p.diveCut = g.diveCut
+      g.diveCut = null
       p.ball = turn(g.ball)
       p.samples = g.samples.map(turn)
       p.landing = turn(g.landing)
       p.note = p.feedback = ''
+      if (p.rally === 1) judgeServe(p)
+      if (p.review) this.receiveHand = null
+      // A held receive button only starts charging after the server strikes.
+      if (this.receiveHand !== null) {
+        p.press(this.receiveHand)
+        this.receiveHand = null
+      }
     }
   }
   input(i, msg) {
     const { op, v, m, yaw } = msg
     const p = this.games[i]
     if (this.timeout) return
+    if (op === 'challenge') return this.current.challenge(i === this.active ? 1 : -1)
+    if (this.current.review) {
+      if (op === 'up' && isMoveKey(v)) p.keyUp(v)
+      return
+    }
+    if (i !== this.active && (op === 'cancel' || (op === 'pause' && v))) this.receiveHand = null
     if (op === 'timeout') {
       if (!canTakeTimeout(this.current, this.active ^ i, this.score)) return
       this.timeout = takeTimeout(this.games[0].conditions, i)
@@ -107,13 +135,20 @@ export class Match {
       p.queue = null
       return
     }
+    if (this.current.diveCut != null) {
+      if (op === 'up' && isMoveKey(v)) p.keyUp(v)
+      return
+    }
     if (this.current.phase === 'over' && op === 'charge') {
       this.votes[i] = true
       if (this.votes.every(Boolean)) {
         this.score = [0, 0]
         this.votes.fill(false)
         this.first = 1 - this.first
-        for (const game of this.games) game.resetAbilities()
+        for (const game of this.games) {
+          game.resetAbilities()
+          game.credits = [2, 2]
+        }
         this.resetConditions()
         this.ready()
       }
@@ -129,14 +164,16 @@ export class Match {
       if (op === 'up') p.keyUp(v)
     }
     if (op === 'jump' && this.current.phase === 'play') p.jump()
-    if (this.active !== i) return
-    if (op === 'skill') p.useSkill()
-    if (op === 'conceal') p.setConcealment(v)
-    // After service the receiver owns the simulation. Only that seat can
-    // challenge, once before returning the first ball.
-    if (op === 'challenge' && p.challenge(-1)) {
-      this.games[1 - i].cards[0] = p.cards[1]
+    // The receiver can shout even when the other seat owns the ball.
+    if (op === 'skill') return p.useSkill()
+    if (this.active !== i) {
+      if (this.current.phase === 'toss' && (v === 1 || v === -1)) {
+        if (op === 'press') this.receiveHand = v
+        if (op === 'release' && this.receiveHand === v) this.receiveHand = null
+      }
+      return
     }
+    if (op === 'conceal') p.setConcealment(v)
     if (op === 'charge' && p.phase === 'ready') p.beginToss()
     if (op === 'toss') p.releaseToss()
     if (op === 'cancel') {
@@ -157,11 +194,24 @@ export class Match {
       return
     }
     if (this.current.phase === 'over') return
-    this.acc += Math.min(seconds, 0.1) * this.current.rate
-    while (this.acc >= dt) {
-      this.acc -= dt
+    // Keep the remainder in wall seconds so a frame spanning contact
+    // cannot run its first part of the rally at toss speed.
+    this.acc += Math.min(seconds, 0.1)
+    while (this.acc >= dt / this.current.rate) {
+      this.acc -= dt / this.current.rate
       const g = this.current,
         other = this.games[1 - this.active]
+      if (g.review) {
+        g.tick(dt)
+        other.credits[0] = g.credits[1]
+        other.credits[1] = g.credits[0]
+        if (!g.review) this.settle()
+        continue
+      }
+      if (g.diveCut != null) {
+        g.advanceDiveCut(dt / g.rate)
+        continue
+      }
       if (g.phase === 'point') {
         g.clock += dt
         // Both players' pose clocks must continue through the point break.
@@ -186,6 +236,7 @@ export class Match {
     const { held, queue, pendingServe, charging, kind, human, step, special } = p
     return {
       phase,
+      diveCut: g.diveCut,
       time,
       clock,
       launch,
@@ -199,12 +250,17 @@ export class Match {
       pvpHooks: true,
       athleteId: p.athleteId,
       rivalId: rival.athleteId,
-      cards: p.cards,
+      equipment: p.equipment,
+      rivalEquipment: rival.equipment,
+      credits: p.credits,
+      review: g.review,
+      reviewQueued: g.reviewQueued,
       hideServe: p.hideServe,
       challenged: g.challenged,
       skillActive: p.skillActive,
       skillCooldown: p.skillCooldown,
       held,
+      receiveHand: side === -1 ? this.receiveHand : null,
       queue,
       pendingServe,
       charging,
@@ -233,7 +289,10 @@ export class Match {
       requested: this.votes[1 - i],
       events: this.events
         .filter(([name, , seat]) => name !== 'reset' || seat === i)
-        .map(([name, v]) => [name, name === 'point' && ended ? (this.winner === i ? 1 : -1) : v]),
+        .map(([name, v, seat]) => {
+          if (name === 'shout') return [name, { ...v, mine: seat === i }]
+          return [name, name === 'point' && ended ? (this.winner === i ? 1 : -1) : v]
+        }),
     }
   }
 }

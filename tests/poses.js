@@ -2,12 +2,15 @@ import * as T from 'three'
 import { diveTiming, styles, tossHeight } from '../src/motion.js'
 import { makeAthlete } from '../src/athlete.js'
 import { bladeCenter, wristOffset } from '../src/details.js'
+import { athletes, handedness } from '../src/characters.js'
+import { normalizeEquipment } from '../src/equipment.js'
 import { trainingBall } from '../src/feedback.js'
 
 const v = (...args) => new T.Vector3(...args)
 // Measure the centre of a 40 mm ball tangent to the rubber, not a
 // ball embedded halfway through the racket. Use world-space transforms.
-const contactPoint = (bat, hand) => bat.localToWorld(v(0, bladeCenter, -hand * (0.02 + 0.007)))
+const contactPoint = (bat, hand, blade) =>
+  bat.localToWorld(v(0, bladeCenter, -hand * (0.02 + (blade === 'jpen' ? 0.0088 : 0.007))))
 const scene = new T.Scene()
 const player = makeAthlete(scene, false)
 const cpu = makeAthlete(scene, true)
@@ -222,6 +225,37 @@ function layout(serves = false) {
     renderer.render(scene, camera)
   }
 }
+window.verifyNewPlayers = () => {
+  const results = []
+  for (const side of [1, -1]) {
+    const update = side === 1 ? player : cpu
+    const root = scene.children.filter(o => o.isGroup)[side === 1 ? 0 : 1]
+    const bat = root.getObjectByName('Racket')
+    const joint = name => root.getObjectByName('Right' + name).getWorldPosition(v())
+    // Switch back to a righty in the same render instance to catch stale reflections.
+    for (const id of ['dazuo', 'gibbon', 'ma']) {
+      const dir = id === 'dazuo' ? -1 : 1
+      for (const hand of [1, -1]) {
+        const width = id === 'gibbon' ? (hand === 1 ? 0.91 : -0.69) : (hand === 1 ? 0.42 : -0.18)
+        const p = { x: 0.19, z: side * 2, vx: 0, vz: 0, phase: 0, grip: hand, wind: 0 }
+        const hit = { time: 1, hand, x: p.x + side * dir * width, y: 1.1, z: side * 1.66,
+          originX: p.x, originZ: p.z, label: hand > 0 ? '正手弧圈' : '反手快拨', power: 0.8 }
+        p.swing = hit
+        update(p, { ...hit, vz: -5 * side, vy: 0 }, 1, false, false, 0, 0, 0, null, null, null, 1, id)
+        scene.updateMatrixWorld(true)
+        results.push({
+          side, id, hand,
+          impact: contactPoint(bat, hand).distanceTo(v(hit.x, hit.y, hit.z)),
+          grip: bat.localToWorld(wristOffset.clone()).distanceTo(joint('Wrist')),
+          shoulder: (joint('Shoulder').x - root.getObjectByName('LeftShoulder').getWorldPosition(v()).x) * side * dir,
+          arm: joint('Shoulder').distanceTo(joint('Elbow')) + joint('Elbow').distanceTo(joint('Wrist')),
+        })
+      }
+    }
+  }
+  return results
+}
+
 window.verifyAthletes = async () => {
   const draw = layout()
   const report = { strikes: 0, contactError: 0, wristError: 0, footError: 0, maxArmLength: 0, readyError: 0 }
@@ -513,16 +547,24 @@ window.verifyFootwork = () => {
       runs.push(run)
     }
   }
-  const dives = []
-  for (const track of [1, -1]) {
-    const hit = { label: '倒地爆冲', time: 5, x: 0.41, y: 1.26, z: 1.64, hand: 1, power: 1, top: 174 }
-    const p = { x: 0, z: 2, vx: 0, vz: 0, phase: 0, grip: 1, wind: 0, swing: hit }
-    const run = { track, brace: 0, maxJump: 0, armReach: 0, minGap: 1, turn: 0, slip: 0, low: 0 }
+  function checkDive(side, { id, track }, blade) {
+    const update = side === 1 ? player : cpu
+    const root = scene.children.filter((o) => o.isGroup)[side === 1 ? 0 : 1]
+    const joint = (name) => root.getObjectByName('Bip01_' + name).getWorldPosition(v())
+    const dir = handedness(id)
+    const equipment = normalizeEquipment({ blade })
+    const hit = { label: '倒地爆冲', time: 5, x: 0.41 * side * dir, y: 1.26, z: 1.64 * side, hand: 1, power: 1, top: 174 }
+    const p = { x: 0, z: 2 * side, vx: 0, vz: 0, phase: 0, grip: 1, wind: 0, swing: hit }
+    const run = { side, id, blade, track, brace: 0, maxJump: 0, armReach: 0, minGap: 1, turn: 0, slip: 0, low: 0 }
     let angle = 0, planted, palm
     let last
     for (let i = 0; i <= 155; i++) {
-      player(p, { ...hit, vz: -8, vy: 0, z: hit.z - 8 * i / 100 }, 5 + i / 100, false, false,
-        0, 0, 0, null, null, null, track)
+      // A point celebration must never steal the end of the stand-up.
+      const reaction = i / 100 < diveTiming.ready && i >= 90
+        ? { kind: 'match', age: (i - 90) / 100, duration: 1.8, side } : null
+      const pointer = side === 1 && i / 100 < diveTiming.ready ? { x: 0.8, y: -0.75 } : null
+      update(p, { ...hit, vz: -8 * side, vy: 0, z: hit.z - 8 * side * i / 100 }, 5 + i / 100, false, false,
+        0, 0, 0, null, null, pointer, track, id, reaction, equipment)
       scene.updateMatrixWorld(true)
       const points = ['L_Hand', 'L_Forearm', 'L_Foot', 'L_Calf', 'R_Foot', 'R_Calf', 'Pelvis', 'R_Hand'].map(joint)
       if (last) for (const [j, point] of points.entries()) {
@@ -535,8 +577,8 @@ window.verifyFootwork = () => {
       }
       if (points[0].y < 0.035 && points[6].y < 0.26) run.brace++
       const axis = v(1, 0, 0).applyQuaternion(root.quaternion)
-      run.minGap = Math.min(run.minGap, points[4].clone().sub(points[2]).dot(axis))
-      const yaw = Math.atan2(-axis.z, axis.x)
+      run.minGap = Math.min(run.minGap, points[4].clone().sub(points[2]).dot(axis) * dir)
+      const yaw = Math.atan2(-axis.z * side * dir, axis.x * side)
       run.turn += Math.atan2(Math.sin(yaw - angle), Math.cos(yaw - angle))
       angle = yaw
       if (i === 30) run.landingAngle = run.turn
@@ -551,11 +593,15 @@ window.verifyFootwork = () => {
         run.low = Math.max(run.low, points[6].y)
       }
       run.armReach = Math.max(run.armReach, points[0].distanceTo(joint('L_UpperArm')), points[7].distanceTo(joint('R_UpperArm')))
-      if (i === 0) run.contact = contactPoint(root.getObjectByName('Racket'), 1).distanceTo(v(hit.x, hit.y, hit.z))
+      if (i === 0) run.contact = contactPoint(root.getObjectByName('Racket'), 1, blade).distanceTo(v(hit.x, hit.y, hit.z))
       last = points
     }
     run.height = last[6].y
-    dives.push(run)
+    return run
   }
+  const dives = []
+  for (const profile of Object.values(athletes))
+    for (const blade of ['shake', 'jpen'])
+      for (const side of [1, -1]) dives.push(checkDive(side, profile, blade))
   return { runs, dives }
 }

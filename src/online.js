@@ -1,170 +1,194 @@
 import { Game } from './game.js'
-import { predict, advance, dt } from './physics.js'
+import { predict } from './physics.js'
+import { duelUI } from './duel.js'
+import { Playback } from './playback.js'
+import { browserId } from './presence.js'
 
-const $ = (id) => document.getElementById(id)
+const $ = id=>document.getElementById(id)
 const lobby = $('lobby')
-export function multiplayer({ event, freeze, switchGame, look, rankStatus, selectedAthlete, showPlayers }) {
-  let socket,
-    match,
-    code,
-    lastUpdate = 0,
-    lastMotion = 0,
-    motionKey = ''
-  function send(op, v, m) {
-    if (socket?.readyState === 1) socket.send(JSON.stringify({ op, v, m, yaw: match?.moveYaw }))
+export function multiplayer({ event, freeze, switchGame, look, rankStatus, roster, equipmentEditor, selectedAthlete, selectedEquipment, showPlayers, home, hud }) {
+  let socket, match, playback, timer, pingAt, fromHome=false
+  let lastMotion=0, motionKey=''
+  const ping=$('pingMs')
+  function measurePing(){
+    if(!match?.isPvp || pingAt!=null || socket?.readyState!==1)return
+    pingAt=performance.now()
+    send('ping')
   }
-  function input(op, v) {
-    if (!match) return
-    send(op, v, look.read(performance.now() / 1000))
+  function showPing(ms){
+    ping.textContent=ms==null?'同步中':ms+' ms'
+    ping.dataset.quality=ms==null||ms>=180?'poor':ms>=90?'fair':'good'
   }
-  function frame(now, elapsed) {
-    const g = match
-    if (!g || g.waiting || g.timeout) return
-    if (now - lastMotion > 32) {
-      const key = JSON.stringify(g.motion) + ':' + g.moveYaw.toFixed(3)
-      if (key !== motionKey) {
-        send('motion', null, g.motion)
-        motionKey = key
+  function send(op,v,m){
+    if(socket?.readyState!==1)return
+    const equipment=op==='lockEquipment'?ui.equipment:undefined
+    socket.send(JSON.stringify({op,v,m,yaw:match?.moveYaw,id:ui.pair?.id,equipment}))
+  }
+  const ui=duelUI({send,roster,equipmentEditor,selectedAthlete,selectedEquipment,login:connect,logout(){close();open()}})
+  function input(op,v){
+    if(!match || match.phase==='over')return
+    send(op,v,look.read(performance.now()/1000))
+    // A quick swipe can begin and end between motion packets. Send the
+    // next sample even when it matches the previous idle position.
+    motionKey=''
+  }
+  function frame(now,elapsed){
+    const g=match
+    if(!g||g.waiting||g.timeout||g.phase==='over')return
+    if(g.isPvp && now-playback.received>450 && !g.syncDelayed){
+      g.syncDelayed=true
+      showPing(null)
+    }
+    if(now-lastMotion>=32 && socket?.bufferedAmount<4096){
+      const key=Object.values(g.motion).map(x=>Math.round(x*500)).join(',')+':'+g.moveYaw.toFixed(3)
+      if(key!==motionKey){
+        send('motion',null,g.motion)
+        motionKey=key
       }
-      lastMotion = now
+      lastMotion=now
     }
-    // Extrapolate only until the next snapshot. Only the server can award a point.
-    if (now - lastUpdate > 100 || !['play', 'toss', 'point'].includes(g.phase)) return
-    let t = elapsed * g.rate
-    g.clock += t
-    g.time += t
-    if (g.phase === 'point') return
-    if (g.phase === 'play') {
-      g.elapsed += t
-      while (t > 0) {
-        advance(g.ball, Math.min(t, dt))
-        t -= dt
-      }
-    } else {
-      g.ball.y += t * (g.ball.vy - 4.905 * t)
-      g.ball.vy -= 9.81 * t
-    }
+    playback.render(g,now,elapsed)
   }
-  function apply(s) {
-    const g = match
-    if (!g) return
-    if (s.phase === 'play' && (g.phase !== 'play' || g.rally !== s.rally)) {
-      g.samples = predict(s.ball, s.receiver, s.remaining).samples.map((p) => ({ ...p, t: p.t + s.elapsed }))
+  function apply(data){
+    const g=match
+    if(!g)return
+    const s=playback.accept(data,performance.now())
+    if(g.syncDelayed){
+      g.syncDelayed=false
+      if(g.pingMs!=null)showPing(g.pingMs)
+      measurePing()
     }
-    const changed = (s.athleteId && s.athleteId !== g.athleteId) || s.rivalId !== g.rivalId
-    if (s.timeout && !g.timeout) g.stopInput()
-    Object.assign(g, s)
-    if (changed) showPlayers(g)
-    lastUpdate = performance.now()
-    $('waiting').hidden = !s.waiting
-    for (const [name, value] of s.events) event(name, value)
+    if(s.phase==='play' && (g.phase!=='play'||g.rally!==s.rally)){
+      g.samples=predict(s.ball,s.receiver,s.remaining).samples.map(p=>({...p,t:p.t+s.elapsed}))
+    }
+    const changed=(s.athleteId && s.athleteId!==g.athleteId)||s.rivalId!==g.rivalId
+    if(s.timeout&&!g.timeout)g.stopInput()
+    Object.assign(g,s)
+    if(changed)showPlayers(g)
+    $('waiting').hidden=!s.waiting
+    for(const [name,value] of s.events)event(name,value)
   }
-  function close() {
-    const old = socket
-    socket = null
-    old?.close()
-    if (match) {
-      match = null
+  function endMatch(){
+    if(match){
+      match=null
       switchGame(null)
+      freeze(true)
     }
-    $('waiting').hidden = true
-    $('roomName').textContent = '好友对战'
-    $('invite').hidden = true
-    $('roomOptions').hidden = false
-    $('roomCharacters').disabled = false
+    $('waiting').hidden=true
+    $('roomName').textContent='联机对战'
   }
-  function leave() {
+  function close(){
+    clearInterval(timer)
+    const old=socket
+    socket=null
+    pingAt=null
+    old?.close()
+    endMatch()
+    ui.close()
+  }
+  function leave(){
     close()
-    lobby.close()
     freeze(false)
   }
-  function open(message) {
-    freeze(true)
-    $('roomStatus').textContent = message || '邀请一位好友，进行 11 分制单打。'
-    if (!lobby.open) lobby.showModal()
+  function back(){
+    const toMenu=fromHome||!!match||!!ui.pair
+    leave()
+    if(toMenu)home()
   }
-  function connect(op, v) {
-    if (socket) return
-    const ranked = op === 'rank-join'
-    if (!ranked) {
-      $('roomOptions').hidden = true
-      $('roomCharacters').disabled = true
-      $('roomStatus').textContent = '正在连接球台…'
-    }
-    const ws = (socket = new WebSocket(endpoint()))
-    const fail = (message) => {
-      if (ws !== socket) return
-      if (match?.phase === 'over' && !ranked) {
-        socket = null
+  function open(message,menu=false){
+    fromHome=menu
+    freeze(true)
+    $('backSolo').textContent=menu?'返回主菜单':'返回人机比赛'
+    ui.open(message)
+  }
+  function connect(op,v){
+    if(socket?.readyState===1)return send(op,v)
+    if(socket)return
+    const ranked=op==='rank-join'
+    const ws=socket=new WebSocket(endpoint())
+    timer=setTimeout(()=>fail('连接超时，请重试。'),10000)
+    function fail(message){
+      if(socket!==ws)return
+      clearInterval(timer)
+      if(match?.phase==='over'&&!ranked){
+        socket=null
         ws.close()
-        match.disconnected = true
+        match.disconnected=match.offline=true
         return
       }
+      const menu=fromHome||!!match
       close()
-      if (ranked) {
+      if(ranked){
         freeze(true)
-        rankStatus(message, false)
-      } else open(message)
+        rankStatus(message,false)
+      }else open(message,menu)
     }
-    ws.onclose = () => fail(ranked ? '排位连接中断，请重试。' : '连接中断，请重新创建或加入房间。')
-    ws.onopen = () => {
-      if (socket === ws) ws.send(JSON.stringify({ op, v, athleteId: selectedAthlete() }))
+    ws.onclose=()=>fail(ranked?'排位连接中断，请重试。':'连接中断，请重新登录。')
+    ws.onopen=()=>{
+      if(socket!==ws)return
+      clearTimeout(timer)
+      const equipment=ranked?selectedEquipment?.():undefined
+      ws.send(JSON.stringify({op,v,athleteId:selectedAthlete(),browserId,equipment}))
+      if (!ranked) timer=setInterval(measurePing,3500)
     }
-    ws.onmessage = (e) => {
-      if (socket !== ws) return
-      const data = JSON.parse(e.data)
-      if (data.error) return fail(data.error)
-      if (data.room) {
-        code = data.room
-        $('roomStatus').textContent = '等待好友加入'
-        $('invite').hidden = false
-        $('shareCode').textContent = code
-        $('copyRoom').textContent = '复制邀请链接'
+    ws.onmessage=e=>{
+      if(socket!==ws)return
+      const data=JSON.parse(e.data)
+      if(data.error)return fail(data.error)
+      if(data.pong) {
+        if(match && pingAt!=null){
+          match.pingMs=Math.round(performance.now()-pingAt)
+          if(!match.syncDelayed)showPing(match.pingMs)
+        }
+        pingAt=null
+        return
       }
-      if (data.start || data.ranked) {
-        if (data.ranked) rankStatus('', false)
+      if(data.paired || data.idle || (data.left&&match?.phase!=='over'))endMatch()
+      if(!data.state && !data.patch && !data.ranked)ui.update(data,match)
+      if(data.start||data.ranked){
+        if(data.ranked)rankStatus('',false)
+        roster.closePick()
+        equipmentEditor.closePick()
         lobby.close()
-        $('roomName').textContent = data.ranked ? '人机排位' : '房间 ' + code
-        match = new Game()
-        match.online = true
-        match.ranked = !!data.ranked
-        match.level = data.ranked || 0
-        motionKey = ''
+        const pair=ui.pair
+        $('roomName').textContent=data.ranked?'人机排位':pair.random?'随机匹配':'房间 '+pair.code
+        $('pingMs').textContent=''
+        match=new Game()
+        match.online=true
+        match.ranked=!!data.ranked
+        match.level=data.ranked||0
+        if(pair) Object.assign(match,{rivalName:pair.rival.name,randomPair:pair.random,myLikes:pair.me.likes,rivalLikes:pair.rival.likes})
+        playback=new Playback()
+        motionKey=''
         switchGame(match)
         freeze(false)
+        measurePing()
       }
-      if (data.state) apply(data.state)
+      if(data.state||data.patch)apply(data)
+      if(data.start && data.state) hud()
     }
   }
-  $('leaveRoom').onclick = $('backSolo').onclick = leave
-  lobby.oncancel = (e) => {
-    e.preventDefault()
-    leave()
+  $('likeRival').onclick=()=>{
+    if(!match||match.phase!=='over'||match.liked||match.likePending||match.offline)return
+    match.likePending=true
+    match.likeError=''
+    send('like')
   }
-  $('createRoom').onclick = () => connect('create')
-  $('joinRoom').onsubmit = (e) => {
-    e.preventDefault()
-    const v = $('roomCode').value.trim().toUpperCase()
-    if (!/^[A-Z2-9]{6}$/.test(v)) return open('请输入 6 位房间码。')
-    connect('join', v)
+  $('nextRival').onclick=()=>{
+    if(!match?.randomPair||match.offline)return
+    endMatch()
+    send('leave')
+    send('queue')
   }
-  $('copyRoom').onclick = async () => {
-    try {
-      const link = new URL('./', location.href)
-      link.hash = 'room=' + code
-      await navigator.clipboard.writeText(link.href)
-      $('copyRoom').textContent = '已复制邀请链接'
-    } catch {
-      $('copyRoom').textContent = '请直接分享上方房间码'
-    }
-  }
-  if (location.protocol === 'https:' || ['localhost', '127.0.0.1'].includes(location.hostname)) {
-    $('online').hidden = false
-    const invite = location.hash.match(/^#room=([A-Z2-9]{6})$/)
-    if (invite) {
-      $('roomCode').value = invite[1]
-      open('好友邀请你打球，点击「加入房间」开始。')
-      history.replaceState(null, '', location.pathname)
+  $('leaveRoom').onclick=$('backSolo').onclick=back
+  lobby.oncancel=e=>{e.preventDefault();back()}
+  if(location.protocol==='https:'||['localhost','127.0.0.1'].includes(location.hostname)){
+    $('online').hidden=false
+    const invite=location.hash.match(/^#room=([A-Z2-9]{6})$/)
+    if(invite){
+      $('roomCode').value=invite[1]
+      open('好友邀请你打球，登录后即可加入。',true)
+      history.replaceState(null,'',location.pathname)
     }
   }
   function rank(level, name) {
@@ -207,5 +231,5 @@ export function multiplayer({ event, freeze, switchGame, look, rankStatus, selec
       return data
     })
   }
-  return { open, input, frame, leave, rank, board, submitRank, cancel: close }
+  return { open, input, frame, leave, rematch:()=>send("rematch"), rank, board, submitRank, cancel: close }
 }

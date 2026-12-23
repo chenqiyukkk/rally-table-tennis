@@ -6,7 +6,14 @@ node_modules/
 __pycache__/
 rankings.json
 rankings.json.tmp
+players.json
+players.json.tmp
+traffic.json
+traffic.json.tmp
+*.dpapi
 .env
 .env.*
 *.pem
 *.key
+assets/support-alipay.jpg
+Open-RALLY-Admin.cmd

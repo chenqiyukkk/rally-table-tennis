@@ -1,12 +1,19 @@
 // Ratings (0–100) are shared by the roster and simulation. Stamina starts
 // at its character-specific maximum. Morale can rise above its opening value.
-export const captainSkill = { name: '藏锋', cooldown: 2, penaltyFactor: 0.2 }
+export const captainSkill = {
+  name: '藏锋', cooldown: 2, penaltyFactor: 0.2,
+  // [topspin, sidespin] in rad/s at contact. Backspin loses more speed on the two bounces.
+  spins: [[195, 0], [-180, 0], [0, -96], [0, 96], [170, -78], [170, 78], [-175, -50], [-175, 50]],
+}
 export const resilienceSkill = { name: '高额韧性', passive: true, recoveryScale: 0.35 }
 export const heartSkill = { name: '大心脏', passive: true }
 export const chopSkill = {
   name: '削球手', passive: true, cutPower: 0.35, farMin: 0.28, farMax: 0.70,
   backspinScale: 1.4, costScale: 0.30,
 }
+export const reachSkill = { name: '长臂护台', passive: true, extra: 0.14, quality: 0.055 }
+export const shoutSkill = { name: '哟西！', cooldown: 3, gain: 12, catchUpRate: 0.20, loss: 8, stamina: 5 }
+export const jpenSkill = { name: '日直精通', passive: true, bonus: 3, attackPower: 0.55 }
 export const athletes = {
   ma: {
     id: 'ma', name: '小蓝', track: 1, color: '#41d6f1', style: '舒展引拍 · 正手抢攻',
@@ -48,12 +55,45 @@ export const athletes = {
     stamina: 96, morale: 70, speed: 87, cost: 0.96, decay: 0.48, sensitivity: 0.85,
     skill: chopSkill,
   },
+  gibbon: {
+    id: 'gibbon', name: '长臂猿', track: 1, color: '#55ebc0', style: '长臂护台 · 两面强攻',
+    type: '覆盖型', trait: '四肢修长，站在中台就能照顾两侧大角度来球。移速较慢，击球后尽早回中。',
+    forehand: 98, backhand: 92, power: 90,
+    stamina: 93, morale: 75, speed: 52, cost: 1.09, decay: 0.59, sensitivity: 0.8,
+    skill: reachSkill,
+  },
+  dazuo: {
+    id: 'dazuo', name: '大左', track: 1, color: '#ffd360', style: '左手持拍 · 正手抢攻',
+    type: '鼓舞型', trait: '擅长从左侧发起正手抢攻。多打对手的空当，在关键分前提振士气。',
+    forehand: 95, backhand: 80, power: 87,
+    stamina: 83, morale: 67, speed: 88, cost: 1.02, decay: 0.62, sensitivity: 1.1,
+    leftHanded: true, skill: shoutSkill,
+  },
+  liuge: {
+    id: 'liuge', name: '柳哥', track: 1, color: '#c6ef54', style: '高速步法 · 日直快攻',
+    type: '速攻型', trait: '启动快，擅长侧身抢攻。用反手推挡压住对手，等来球出台，再突然加力打直线。',
+    forehand: 94, backhand: 76, power: 86,
+    stamina: 81, morale: 66, speed: 97, cost: 1.04, decay: 0.61, sensitivity: 0.98,
+    jpenBackhandAttack: true, skill: jpenSkill,
+  },
 }
 
-export function athlete(id) {
-  return typeof id === 'string' && Object.hasOwn(athletes, id) ? athletes[id] : athletes.ma
+// The two seats can pick the same character with different blades. Keep the
+// base roster untouched and resolve each seat from its own equipment.
+const penLiuge = { ...athletes.liuge, blade: 'jpen' }
+for (const key of ['speed', 'forehand', 'backhand', 'power', 'morale', 'stamina']) {
+  penLiuge[key] = Math.min(100, penLiuge[key] + jpenSkill.bonus)
 }
+
+export function athlete(id, equipment) {
+  const profile = typeof id === 'string' && Object.hasOwn(athletes, id) ? athletes[id] : athletes.ma
+  return profile === athletes.liuge && equipment?.blade === 'jpen' ? penLiuge : profile
+}
+
+// Convert court X to the player's forehand side. Mouse buttons always name the stroke.
+export const handedness = (id) => athlete(id).leftHanded ? -1 : 1
+export const extraReach = (id) => athlete(id).skill?.extra ?? 0
 
 export function opponentOf(game) {
-  return athlete(game.rivalId ?? (game.athleteId === 'fan' ? 'ma' : 'fan'))
+  return athlete(game.rivalId ?? (game.athleteId === 'fan' ? 'ma' : 'fan'), game.rivalEquipment)
 }

@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { build } from 'esbuild'
 import { chromium } from 'playwright-core'
+import { dismissUpdate } from './dismiss-update.mjs'
 const { outputFiles } = await build({
   stdin: {
     contents:
@@ -37,6 +38,7 @@ try {
     return r.fulfill({ status: 404 })
   })
   await p.goto('http://localhost/index.html')
+  await dismissUpdate(p)
   const shot = async (name) => {
     if (process.env.CAPTURE) await p.screenshot({ path: '.deploy/cond-' + name + '.jpg', quality: 90 })
   }
@@ -50,7 +52,9 @@ try {
   const stats = () =>
     p.locator('#myResources b').evaluateAll((nodes) => nodes.map((node) => Number(node.textContent)))
   await p.click('#homeSolo')
-  await p.click('[data-athlete-id="waixie"]')
+  await p.click('#soloCharacters')
+  await p.click('[data-profile="waixie"]')
+  await p.click('#useCharacter')
   await p.click('[data-bo="3"]')
   await shot('bo')
   await p.click('#soloPractice')
@@ -209,6 +213,43 @@ try {
   assert.match(await p.innerText('#myResources .resource-summary'), /士气 \+35\s+连救扣杀 \+2　·　得分 \+33/)
   assert.match(await p.innerText('#theirResources .resource-summary'), /士气 -10\s+连扣受阻 -3　·　失分 -7/)
   await shot('comeback')
+  // The rule takes effect at the keypress, while each meter follows a
+  // separate continuous path. Capture both poses without advancing play.
+  await p.emulateMedia({ reducedMotion: 'no-preference' })
+  await p.setViewportSize({ width: 1280, height: 720 })
+  await p.click('#homeButton')
+  await p.click('#homeSolo')
+  await p.click('#soloCharacters')
+  await p.click('[data-profile="dazuo"]')
+  await p.click('#useCharacter')
+  await p.click('#soloPractice')
+  for (const server of [1, -1]) {
+    await p.evaluate(server => {
+      const g = window.matchForTest()
+      g.reset()
+      g.server = server
+      g.ready()
+      Object.assign(g.conditions[0], { morale: 30, stamina: 55 })
+      g.conditions[1].morale = 70
+      window.paintForTest(0)
+    }, server)
+    assert.match(await p.innerText('#skillStatus'), /士气 \+20.*体力 \+5/)
+    await p.keyboard.press('c')
+    await draw(0.18)
+    const [stamina, morale] = await stats()
+    const theirs = Number(await p.locator('#theirResources b').last().textContent())
+    assert.ok(stamina > 55 && stamina < 60 && morale > 30 && morale < 50 && theirs < 70 && theirs > 62)
+    assert.match(await p.innerText('#shout'), /士气 \+20.*体力 \+5.*对手士气 −8/)
+    await draw(0.24)
+    await shot(server === 1 ? 'shout-serve' : 'shout-receive')
+    await draw(0.35)
+    assert.deepEqual(await stats(), [60, 50])
+    assert.equal(await p.locator('#theirResources b').last().textContent(), '62')
+    await draw(0.55)
+    await score(0, 0, 3, 1, 0.5)
+    assert.match(await p.innerText('#myResources .resource-summary'), /哟西！\+20/)
+    assert.match(await p.innerText('#theirResources .resource-summary'), /哟西！-8/)
+  }
   assert.deepEqual(errors, [])
   console.log(
     'Full BO3, change of opener, rematch, BO7 menu, meters, live cost and celebration poses passed.',

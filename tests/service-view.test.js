@@ -5,6 +5,7 @@ import { serviceBeat, serveCamera, tossPhase } from '../src/service-motion.js'
 import { styles, tossHeight, movementYaw, turnView, viewYaw } from '../src/motion.js'
 import { Game } from '../src/game.js'
 import { Match } from '../server/match.js'
+import { encodeSnapshot } from '../server/snapshots.js'
 
 test('side-on view tracks the toss and returns smoothly to the rally after impact', () => {
   const p = { x: -0.945, z: 2.04, swing: { y: 1.135 } }
@@ -80,6 +81,38 @@ test('solo receive closeup saves time outside the brush window', () => {
   assert.ok(g.rate > rise)
 })
 
+test('PvP uses a real-time toss and the normal rally pace from contact on both screens', () => {
+  const match = new Match()
+  function checkTempo(rate) {
+    assert.equal(match.current.rate, rate)
+    for (const seat of [0, 1]) {
+      const { state } = JSON.parse(encodeSnapshot({}, match, seat))
+      assert.equal(state.simRate, rate)
+    }
+  }
+  checkTempo(0.55)
+  match.input(0, { op: 'charge' })
+  match.input(0, { op: 'toss' })
+  checkTempo(1)
+  match.input(0, { op: 'press', v: 1 })
+  match.input(0, { op: 'release', v: 1 })
+  for (let i = 0; i < 100 && !match.current.canServe; i++) match.update(0.01)
+  assert.ok(match.current.canServe)
+  checkTempo(1)
+  for (let i = 0; i < 100 && match.current.phase === 'toss'; i++) match.update(0.01)
+  assert.equal(match.current.rally, 1)
+  checkTempo(0.55)
+  match.input(1, { op: 'press', v: -1 })
+  match.update(0.1)
+  assert.ok(Math.abs(match.current.power - 0.1 / 0.59) < 0.01)
+  for (let i = 0; i < 250 && match.current.rally === 1; i++) match.update(0.01)
+  assert.equal(match.current.rally, 2)
+  checkTempo(0.55)
+  for (let i = 0; i < 250 && match.current.phase === 'play'; i++) match.update(0.01)
+  assert.equal(match.current.phase, 'point')
+  checkTempo(0.55)
+})
+
 test('the AI carries its current backswing through release regardless of toss height', () => {
   for (const delay of [0, 0.25, 1]) {
     const g = new Game()
@@ -98,7 +131,8 @@ test('both seats see the same serve charge before and after release', () => {
   match.input(0, { op: 'charge' })
   for (let i = 0; i < 4; i++) match.update(0.1)
   const load = match.state(1).ai.tossPower
-  assert.ok(load > 0 && load < 1)
+  for (const game of match.games) assert.ok(Math.abs(game.time - 0.4 * 0.55) < 1 / 240)
+  assert.ok(Math.abs(load - 0.4 / 0.95) < 0.008)
   assert.equal(load, match.current.tossPower)
   match.input(0, { op: 'toss' })
   assert.equal(match.state(0).launch.charge, load)

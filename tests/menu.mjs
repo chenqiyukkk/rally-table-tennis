@@ -6,6 +6,7 @@ try {
   for (const [width, height] of [
     [1440, 860],
     [390, 700],
+    [568, 320],
   ]) {
     const p = await browser.newPage({ viewport: { width, height } }),
       errors = []
@@ -18,7 +19,16 @@ try {
     assert.ok(
       modes.x >= 0 && modes.x + modes.width <= width && modes.y >= 0 && modes.y + modes.height <= height,
     )
-    assert.equal(await p.locator('#homeMenu .mode-tile').count(), 4)
+    assert.equal(await p.locator('#homeMenu .mode-tile').count(), 6)
+    assert.equal(await p.locator('.mode-tile').last().getAttribute('id'), 'homeEquipment')
+    const rail = await p.locator('.home-rail').boundingBox()
+    const title = await p.locator('.mode-list').boundingBox()
+    const roster = await p.locator('#homeCharacters').boundingBox()
+    const equipment = await p.locator('#homeEquipment').boundingBox()
+    const foot = await p.locator('.home-foot').boundingBox()
+    assert.ok(title.y > rail.y + rail.height)
+    assert.ok(roster.y === equipment.y && roster.x + roster.width <= equipment.x)
+    assert.ok(equipment.y + equipment.height < foot.y)
     assert.ok(
       await p.locator('#homeTutorial').evaluate((e) => {
         const [r, g, b] = getComputedStyle(e)
@@ -27,6 +37,17 @@ try {
         return r > 190 && g > 220 && b < 195
       }),
     )
+    await p.keyboard.press('ArrowUp')
+    assert.equal(await p.evaluate(() => document.activeElement.id), 'homeEquipment')
+    await p.keyboard.press('ArrowLeft')
+    assert.equal(await p.evaluate(() => document.activeElement.id), 'homeCharacters')
+    await p.keyboard.press('ArrowRight')
+    await p.keyboard.press('Enter')
+    await p.locator('#equipmentMenu[open]').waitFor()
+    await p.keyboard.press('Escape')
+    await p.locator('#equipmentMenu').waitFor({ state: 'hidden' })
+    assert.equal(await p.evaluate(() => document.activeElement.id), 'homeEquipment')
+    await p.keyboard.press('ArrowDown')
     if (width > 700) {
       await p.keyboard.press('ArrowDown')
       assert.ok(await p.locator('#homeSolo').evaluate((b) => b.classList.contains('featured')))
@@ -70,7 +91,7 @@ try {
     assert.deepEqual(errors, [])
     await p.close()
   }
-  console.log('Menu desktop + narrow responsive; tutorial input, mode buttons, solo transition: PASS')
+  console.log('Desktop, portrait and landscape menus, equipment navigation, tutorial and solo transition passed.')
 } finally {
   await browser.close()
 }

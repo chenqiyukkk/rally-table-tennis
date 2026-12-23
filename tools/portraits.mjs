@@ -10,6 +10,7 @@ const bundle = await build({
     contents: `
     import * as T from 'three'
     import { makeAthlete } from './src/athlete.js'
+    import { normalizeEquipment } from './src/equipment.js'
     const scene = new T.Scene()
     const update = makeAthlete(scene,false)
     const key = new T.DirectionalLight(0xfff1e8,2.65)
@@ -21,18 +22,25 @@ const bundle = await build({
     const renderer=new T.WebGLRenderer({antialias:true,alpha:true})
     renderer.setSize(1080,1080)
     window.card=(ma,poster,id)=>{
-      const age=poster ? (ma?.076:.038) : ma?.116:-.054
-      const hand=ma?1:-1
-      const hit={x:ma?.43:-.16,y:1.04,z:1.55,label:ma?'正手弧圈':'反手快拨',hand,power:.8,time:1}
+      const pen=id==='liuge'
+      // Show both the square blade and the extended follow-through of the one-sided attack.
+      const age=pen ? (poster ? .118 : .074) : poster ? (ma?.076:.038) : ma?.116:-.054
+      const hand=ma&&!pen?1:-1
+      const dir=id==='dazuo'?-1:1
+      const hit={x:dir*(hand>0?.43:-.16),y:1.04,z:1.55,label:pen?'直板反手攻':ma?'正手弧圈':'反手快拨',hand,power:.8,time:1}
       const p={x:0,z:2,vx:0,vz:0,phase:0,grip:hand,wind:ma?0:.72,swing:ma?hit:null}
-      update(p,{...hit,x:.32,y:1.14,z:.64,vz:-5,vy:0},1+age,false,false,0,0,0,null,ma?null:{...hit,age},null,ma?1:-1,id)
-      cam.position.set(ma?1.06:1.18,1.55,-1)
-      cam.lookAt(0,ma?1.205:1.068,1.8)
-      const span=poster?.93:.526
+      const kit=pen?normalizeEquipment({blade:'jpen'}):undefined
+      update(p,{...hit,x:dir*.32,y:1.14,z:.64,vz:-5,vy:0},1+age,false,false,0,0,0,null,ma?null:{...hit,age},null,ma?1:-1,id,null,kit)
+      cam.position.set(dir*(ma?1.06:1.18),1.55,-1)
+      cam.lookAt(0,id==='gibbon'?1.31:ma?1.205:1.068,1.8)
+      const span=poster?(id==='gibbon'?1.015:.93):.526
       cam.left=cam.bottom=-span;cam.right=cam.top=span
       cam.updateProjectionMatrix()
-      if(poster){
-        cam.position.set(ma?-1.65:1.94,ma?.78:1.07,-1.32)
+      if(pen){
+        cam.position.set(...(poster ? [-1.8,.78,-1.32] : [1.95,1.3,-1]))
+        cam.lookAt(...(poster ? [.185,.795,1.89] : [.29,1.18,1.8]))
+      }else if(poster){
+        cam.position.set(dir*(ma?-1.65:1.94),ma?.78:1.07,-1.32)
         cam.lookAt(0,.795,1.89)
       }
       renderer.render(scene,cam)
@@ -49,7 +57,7 @@ try {
   const page = await browser.newPage()
   await page.addScriptTag({ content: bundle.outputFiles[0].text })
   await page.waitForSelector('html[data-athlete]', { state: 'attached' })
-  for (const name of [...Object.keys(athletes), 'ma-shot', 'fan-shot', 'captain-shot', 'heart-shot', 'xiaozhan-shot']) {
+  for (const name of [...Object.keys(athletes), 'ma-shot', 'fan-shot', 'captain-shot', 'heart-shot', 'xiaozhan-shot', 'gibbon-shot', 'dazuo-shot', 'liuge-shot']) {
     if (process.argv.length > 2 && !process.argv.slice(2).includes(name)) continue
     const id = name.split('-')[0]
     const url = await page.evaluate((args) => window.card(...args), [athletes[id].track === 1, name.endsWith('-shot'), id])

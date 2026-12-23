@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { makeAthlete } from './athlete.js'
+import { handedness } from './characters.js'
 import { styles } from './motion.js'
 import { demoServe } from './service-motion.js'
 import { trainingBall } from './feedback.js'
@@ -21,24 +22,25 @@ export function makeCoach(canvas) {
   let previous = -1,
     begin = 0,
     last = -1
-  return (time, lesson, track, id) => {
-    if (time - last < 0.04 && previous === lesson) return
-    if (previous !== lesson) {
-      previous = lesson
+  return (time, lesson, track, id, row = lessons[lesson]) => {
+    if (time - last < 0.04 && previous === row) return
+    if (previous !== row) {
+      previous = row
       begin = time
     }
     last = time
-    const row = lessons[lesson]
     const banana = row.tags?.[0] === '反手拧拉'
+    const block = row.tags?.[0] === '反手推挡'
     const service = row.serve != null
     const walk = lesson === 0
+    const dir = handedness(id)
     const hand = row.hand ?? 1
     const kind = row.serve ?? 0
     const age =
       (((time - begin) * (service ? 0.51 : 0.29)) % (service ? 1.83 : 0.93)) - (service ? 1.3 : 0.37)
     const x = walk ? Math.sin((time - begin) * 2.12) * 0.53 : 0
     const hit = {
-      x: service ? styles[kind].offset : hand > 0 ? 0.399 : -0.15,
+      x: dir * (service ? styles[kind].offset : hand > 0 ? 0.399 : -0.15),
       y: service ? 1.135 : row.short ? 0.94 : 1.04,
       z: service ? 1.54 : row.short ? 1.32 : 1.54,
       hand,
@@ -87,10 +89,19 @@ export function makeCoach(canvas) {
       null,
       track,
       id,
+      null,
+      row.equipment,
     )
-    if (banana) cam.position.set(2.7, 2.1, 3.75)
-    else cam.position.set(walk ? 0 : service ? 1.8 : -1.55, 1.4, -1.6)
-    cam.lookAt(0, 0.86, 1.86)
+    // The traditional push-block travels only a few centimetres. A closer
+    // view from the incoming ball's side exposes the single rubber face.
+    const zoom = block ? 1.65 : 1
+    if (cam.zoom !== zoom) {
+      cam.zoom = zoom
+      cam.updateProjectionMatrix()
+    }
+    if (banana) cam.position.set(dir * 2.7, 2.1, 3.75)
+    else cam.position.set(walk ? 0 : dir * (service ? 1.8 : -1.55), 1.4, -1.6)
+    cam.lookAt(0, block ? 1.15 : 0.86, block ? 1.67 : 1.86)
     renderer.render(scene, cam)
     return walk
       ? p.vx < 0
@@ -105,7 +116,7 @@ export function makeCoach(canvas) {
               ? '等球下落'
               : banana ? '架肘收腕' : '引拍'
             : age < -0.024
-              ? banana ? '拧转' : '蹬转'
+              ? banana ? '拧转' : block ? '向前推' : '蹬转'
               : age <= 0.035
                 ? '触球'
                 : age < 0.204
@@ -143,12 +154,27 @@ export function homeControls(home, toggleSound) {
       e.preventDefault()
       const i = (choices.length + current + (e.key === 'ArrowUp' ? -1 : 1)) % choices.length
       choices[i].focus()
+    } else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && e.target.matches('.setup-tile')) {
+      e.preventDefault()
+      get(e.key === 'ArrowLeft' ? 'homeCharacters' : 'homeEquipment').focus()
     } else if (e.key === 'Enter' && (e.target === home || e.target.matches('.mode-tile'))) {
       e.preventDefault()
       choices[current].click()
     }
   })
   get('homeAudio').onclick = toggleSound
+  const support = get('supportDialog')
+  get('homeSupport')?.addEventListener('click', () => {
+    const code = get('supportImage')
+    if (!code.src || (code.complete && !code.naturalWidth)) code.src = get('supportOriginal').href
+    support.showModal()
+  })
+  support?.addEventListener('click', (event) => {
+    if (event.target !== support) return
+    const bounds = support.getBoundingClientRect()
+    if (event.clientX < bounds.left || event.clientX > bounds.right ||
+        event.clientY < bounds.top || event.clientY > bounds.bottom) support.close()
+  })
   const fs = get('homeDisplay')
   fs.hidden = !document.fullscreenEnabled
   fs.onclick = async () => {
@@ -166,8 +192,7 @@ export function homeControls(home, toggleSound) {
 }
 
 export function createLessons(select) {
-  let demo,
-    lesson = -1
+  let demo, displayed
   const map = [],
     road = []
   for (const [i, row] of lessons.entries()) {
@@ -189,7 +214,7 @@ export function createLessons(select) {
   }
   return (game, track, set) => {
     const i = game.lesson,
-      row = lessons[i]
+      row = game.currentLesson
     const completed = game.done && !saved.has(i)
     if (completed) {
       saved.add(i)
@@ -198,9 +223,15 @@ export function createLessons(select) {
       } catch {}
       summary()
     }
-    if (i !== lesson || completed) {
-      lesson = i
+    if (row !== displayed || completed) {
+      displayed = row
       for (const [j, button] of map.entries()) {
+        const name = game.lessons[j].name
+        button.querySelector('b').textContent = name
+        for (const item of [button, road[j]]) {
+          item.title = name
+          item.setAttribute('aria-label', name)
+        }
         button.classList.toggle('selected', j === i)
         road[j].classList.toggle('selected', j === i)
         road[j].classList.toggle('passed', saved.has(j))
@@ -208,12 +239,12 @@ export function createLessons(select) {
       }
       set('lessonCount', '新手教程　' + String(i + 1).padStart(2, '0') + ' / ' + lessons.length)
       set('lessonTitle', row.name)
-      set('lessonCue', row.cue)
+      set('lessonCue', game.direction < 0 ? row.cue.replace('向右短扫', '向左短扫') : row.cue)
       const keys =
         i === 0
           ? ['A', 'D', '左右移动']
           : row.serve != null
-            ? ['空格', '左键', row.serve ? '→ 侧扫' : '抛球后出手']
+            ? ['空格', '左键', row.serve ? (game.direction < 0 ? '← 侧扫' : '→ 侧扫') : '抛球后出手']
             : [
                 row.hand > 0 ? '鼠标左键' : '鼠标右键',
                 row.brush ? (row.brush > 0 ? '↑ 向上刷' : '↓ 向下切') : '平稳前送',
@@ -233,7 +264,7 @@ export function createLessons(select) {
     if (panel.classList.contains('busy') !== busy) panel.classList.toggle('busy', busy)
     if (!busy) {
       demo ??= makeCoach(get('coachDemo'))
-      const tag = demo(performance.now() / 1000, i, track, game.athleteId)
+      const tag = demo(performance.now() / 1000, i, track, game.athleteId, row)
       if (tag) set('coachBeat', '▶ ' + tag)
     }
     const pending = game.receiver === 1 && game.phase === 'play'

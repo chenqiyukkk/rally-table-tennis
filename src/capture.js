@@ -1,9 +1,11 @@
 import { applyCycle } from './cycles.js'
 import { bananaFlickPath, rallyPath, shortAndDefensivePath } from './strokes.js'
 import { diveTiming, swingAge } from './motion.js'
-import { technique } from './game.js'
+import { overTable, rallyChargeSeconds, technique } from './game.js'
 import { airDepth, airShot, jumpAge, jumpTiming, shortContact } from './tactics.js'
-import { opponentOf } from './characters.js'
+import { athlete, opponentOf, handedness, extraReach } from './characters.js'
+import { penBackhand } from './equipment.js'
+import { penPath, penSpecial } from './penhold.js'
 import * as T from 'three'
 import clips from '../assets/strokes.json' with { type: 'json' }
 import practice from '../assets/training.json' with { type: 'json' }
@@ -12,7 +14,19 @@ import { clamp, mix } from './physics.js'
 const smooth = T.MathUtils.smoothstep
 const vec = (row, i) => new T.Vector3().fromArray(row, i).multiplyScalar(0.001)
 
-// Estimate contact from the same bounced trajectory and depth the game accepts.
+// The HUD needs a future sample. The windup also follows the contact point
+// for a few frames after it passes. Both use the same reach as Game.tryReturn.
+export function predictedContact(game, player, extra, after = -Infinity) {
+  const last = game.samples?.at(-1)
+  if (!last) return null
+  const s = game.receiver
+  const short = last.z * s < 1.45
+  const jumping = jumpAge(player, game.time) < jumpTiming.land
+  const depth = short ? shortContact + extra : jumping ? airDepth : s === -1 ? 0.49 : game.held ? 0.375 : 0.585
+  return game.samples.find(k => k.t > after &&
+    ((player.z - k.z) * s <= depth || k.y <= 0.65 || (short && k.vy < -0.75))) ?? last
+}
+
 // This never chooses or schedules a hit. A player can leave the ball alone.
 export function prepareStroke(game) {
   if (game.phase !== 'play' || !game.samples?.length) return null
@@ -27,28 +41,28 @@ export function prepareStroke(game) {
     ? (player.wind > .04 ? {hand:player.grip,power:player.wind} : null)
     : cpu ? game.plan : game.held || game.queue
   if (cpu && !remote && (!input || game.elapsed < input.delay)) return null
-  const short = game.samples.at(-1).z * s < 1.45
-  const jumping = jumpAge(player, game.time) < jumpTiming.land
-  const depth = short ? shortContact : jumping ? airDepth : cpu ? 0.49 : game.held ? 0.375 : 0.585
-  const contact =
-    game.samples.find((k) => (player.z - k.z) * s <= depth || k.y <= 0.65 || (short && k.vy < -0.75)) ??
-    game.samples.at(-1)
+  const equipment = cpu ? game.rivalEquipment : game.equipment
+  const profile = cpu ? opponentOf(game) : athlete(game.athleteId, equipment)
+  const id = profile.id
+  const extra = extraReach(id)
+  const contact = predictedContact(game, player, extra)
   const age = game.elapsed - contact.t
   if (age < -0.32 || age > 0.055) return null
-  const lateral = (contact.x - player.x) * s
-  if (Math.abs(lateral) > 0.94 || Math.abs(contact.z - player.z) > 1.04) return null
+  const lateral = (contact.x - player.x) * s * handedness(id)
+  if (Math.abs(lateral) > 0.94 + extra || Math.abs(contact.z - player.z) > 1.04) return null
   // Read the line of the ball while waiting. Without a button press the
   // hand stays back, never advancing the stroke to its contact frame.
   const hand = input?.hand ?? (lateral > 0.1 ? 1 : -1)
   if (!input && player.swing && swingAge(player.swing, game.time) < 0.31) return null
   const motion = cpu ? game.plan?.motion : game.motion
   const power = cpu && !remote ? .55 : clamp((input?.power ?? game.power ?? 0) + (motion?.speed ?? 0)*.38,0,1)
-  // A held short backhand needs time to raise the elbow before the charge
-  // threshold. Project only the preview. A released input has fixed power.
-  const over = contact.z * s < 1.24
+  // Give the short flick and the penhold drive time to wind up before
+  // crossing their thresholds. A released input has fixed power.
+  const over = overTable(contact, s)
+  const penAttack = penBackhand(equipment, hand) && profile.jpenBackhandAttack
   const previewPower =
-    !cpu && game.held && hand < 0 && over && age < 0
-      ? clamp(power - age / (0.59 * (game.pace ?? 1)), 0, 1)
+    !cpu && game.held && hand < 0 && (over || penAttack) && age < 0
+      ? clamp(power - age / (rallyChargeSeconds * (game.pace ?? 1)), 0, 1)
       : power
   let label = technique(
     player.z * s,
@@ -58,13 +72,14 @@ export function prepareStroke(game) {
     contact.y > 1.39,
     contact.top,
     motion?.up,
-    cpu ? opponentOf(game).skill : game.skill,
+    cpu ? profile.skill : game.skill,
+    equipment, profile,
   )
   if (hand===1 && /弧圈|拉下旋/.test(label) && motion?.speed>.22)
     label = motion.up>.62 && motion.up>Math.abs(motion.across) ? '高调弧圈' : '前冲弧圈'
   if (!cpu && label === '反手拧拉' && game.chain?.z === -1 && game.chain.until >= game.time - age)
     label = '上步拧拉'
-  const air = airShot(jumpAge(player, game.time - age), hand, contact.y)
+  const air = !penBackhand(equipment, hand) && airShot(jumpAge(player, game.time - age), hand, contact.y)
   if (air) label = air
   else if (cpu && input?.lob && player.z * s > 2.23) label = '放高球'
   return {
@@ -207,7 +222,7 @@ function applyPractice(pose, side, hit, age) {
   pose.lean = clamp(pose.lean, -.82, -.37)
   pose.shift.y = clamp(pose.shift.y, -.14, .012)
 }
-export function strokePose(p, side, time, incoming, track = side) {
+export function strokePose(p, side, time, incoming, track = side, pen = false) {
   const hit = incoming ?? p.swing
   if (!hit || hit.kind != null) return null
   const age = incoming ? incoming.age : swingAge(hit, time)
@@ -219,10 +234,13 @@ export function strokePose(p, side, time, incoming, track = side) {
   // recorded weight shift but leave those specialist racket paths authored.
   const special = /拧拉|摆短|削球|劈长|搓球|扣杀|挑打|放高球|挡球/.test(hit.label ?? '')
   const dx = (hit.x - (hit.originX ?? p.x)) * side
-  if (hit.hand < 0 && hit.label?.includes('拧拉')) {
+  if (pen && !special) {
+    penPath(pose, hit, age, dx, depth, track)
+  } else if (hit.hand < 0 && hit.label?.includes('拧拉')) {
     bananaFlickPath(pose, hit, age, dx, depth, track)
   } else if (special) {
     shortAndDefensivePath(pose,hit,age,dx,depth,track)
+    if (pen) penSpecial(pose, hit.hand)
   } else {
     pose.armWeight = pose.weight
     rallyPath(pose,hit,age,dx,depth)
@@ -251,7 +269,7 @@ export function strokePose(p, side, time, incoming, track = side) {
     const outside = pose.shift.x + 0.445 + (hit.power ?? 0.45) * 0.08
     pose.target.x += Math.max(0, outside - pose.target.x) * load
   }
-  if (!special && age > 0) {
+  if (!special && !pen && age > 0) {
     // Register the finish to the player, not the impact point. A wide
     // contact must not pull the finished racket out beyond the shoulder.
     const fore = hit.hand === 1

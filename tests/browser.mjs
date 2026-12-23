@@ -1,5 +1,6 @@
 import { chromium } from 'playwright-core'
 import assert from 'node:assert/strict'
+import { dismissUpdate } from './dismiss-update.mjs'
 
 const entry = new URL(process.env.RALLY_TEST_URL || '../index.html', import.meta.url)
 
@@ -32,6 +33,7 @@ try {
     if (m.type() === 'error') console.error(m.location().url, m.text())
   })
   await page.goto(entry.href)
+  await dismissUpdate(page)
   await page.waitForSelector('html[data-athlete="stick"][data-opponent="stick"]', {
     state: 'attached',
     timeout: 6000,
@@ -62,9 +64,13 @@ try {
     }
   }
   await page.locator('#homeSolo').click()
-  await page.locator('[data-athlete-id="fan"]').click()
+  await page.click('#soloCharacters')
+  await page.click('[data-profile="fan"]')
+  await page.click('#useCharacter')
   assert.equal(await page.locator('#myAthlete').textContent(), '小橙')
-  await page.locator('[data-athlete-id="ma"]').click()
+  await page.click('#soloCharacters')
+  await page.click('[data-profile="ma"]')
+  await page.click('#useCharacter')
   assert.equal(await page.locator('#myAthlete').textContent(), '小蓝')
   await page.locator('#soloPractice').click()
   await step(1)
@@ -183,6 +189,21 @@ try {
   await key('d')
   await step(2)
   assert.equal(await text('movement'), '交叉步')
+  assert.ok(await page.isVisible('#challengeServe'))
+  await key('t')
+  await step(1)
+  assert.ok(await page.isHidden('#timeoutPanel'))
+  assert.ok(await page.isVisible('#challengeServe'))
+  await key('Space')
+  await until(() => page.isVisible('#reviewPanel'))
+  await key('Space')
+  await until(() => page.isVisible('#reviewPanel[data-result=legal]'), 60)
+  assert.match(await text('reviewDetail'), /继续接发.*剩余 1 次/)
+  await until(() => page.isVisible('#serveCall'))
+  assert.equal(await text('callTitle'), '继续比赛')
+  await until(() => page.isHidden('#serveCall'))
+  assert.match(await text('serveCards'), /我方 1/)
+  assert.equal(Number(await text('me')) + Number(await text('them')), 2)
   await key('Escape')
   await page.locator('#restart').click()
   await step(1)
@@ -192,6 +213,28 @@ try {
   await step(1)
   assert.match(await text('stage'), /已预击/)
   await until(() => shot(1))
+  // A close but visible hook can be called by the umpire. Only an appeal
+  // enters review. Overturning the call keeps service, score and credits.
+  await key('Escape')
+  await page.locator('#restart').click()
+  await page.evaluate(() => { Math.random = () => 0.05 })
+  await step(1)
+  await key('e')
+  await key('e')
+  await key('Space')
+  await step(1)
+  await page.mouse.click(630, 367)
+  await until(() => page.isVisible('#serveCall'))
+  assert.ok(await page.isHidden('#reviewPanel'))
+  assert.equal(await text('challengeAction'), '提出异议')
+  await key('Space')
+  await until(() => page.isVisible('#reviewPanel[data-result=legal]'), 60)
+  assert.match(await text('reviewDetail'), /撤销判罚.*重发.*保留次数/)
+  await until(() => page.isVisible('#toast'))
+  assert.match(await text('pointReason'), /申诉成功/)
+  assert.equal(Number(await text('me')) + Number(await text('them')), 0)
+  await until(() => page.isVisible('#hookOption'), 90)
+  assert.match(await text('serveCards'), /我方 2/)
   await page.reload()
   await page.locator('#homeSolo').click()
   await page.locator('#soloPractice').click()

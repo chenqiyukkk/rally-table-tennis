@@ -1,6 +1,8 @@
 import { Game } from './game.js'
 import { blank, drive, predict } from './physics.js'
 import { brushThreshold } from './motion.js'
+import { normalizeEquipment } from './equipment.js'
+import { jpenSkill } from './characters.js'
 
 export const lessons = [
   { name: '准备与站位', cue: '左键是正手，右键是反手。按 A 左移，再按 D 回中。按住 Shift 配合 A 或 D 快速并步，双击方向键快移。' },
@@ -17,6 +19,11 @@ export const lessons = [
     hand: -1,
     spin: 0,
     tags: ['反手快拨'],
+    penhold: {
+      name: '反手推挡',
+      cue: '日直用正手这面胶皮推挡。来球到反手侧时，按住右键约 0.2 秒，球弹起后在身前平稳前送。',
+      tags: ['反手推挡'],
+    },
   },
   {
     name: '正手拉球',
@@ -28,6 +35,7 @@ export const lessons = [
   },
   {
     name: '反手拉球',
+    needsBackRubber: true,
     cue: '换右键引拍，在身前向上刷球。先看触球结果，再提高力度。',
     hand: -1,
     spin: -36,
@@ -45,6 +53,7 @@ export const lessons = [
   },
   {
     name: '拧拉',
+    needsBackRubber: true,
     cue: '台内短球，按住右键引拍。先架肘、收腕，让拍头朝向自己。触球时向上刷，熟练后再加横向摩擦。',
     hand: -1,
     spin: -19,
@@ -65,7 +74,7 @@ export const lessons = [
     name: '侧身发球',
     serve: 0,
     hand: 1,
-    cue: '按住空格半秒，右手向肩侧引拍。松开抛球，按住左键等球落下。按 V 看第一人称。',
+    cue: '按住空格半秒，持拍手向肩侧引拍。松开抛球，按住左键等球落下。按 V 看第一人称。',
   },
   {
     name: '勾手发球',
@@ -74,18 +83,41 @@ export const lessons = [
     cue: '按住空格让球拍低撤，松开抛球、提肘。按住左键，球下落时向右短扫，发出侧旋。',
   },
 ]
+
+// Retain each course's index for saved progress. The active row supplies
+// the same stroke label and racket to the coach, the court and the grader.
+function lessonPlan(config) {
+  const selected = normalizeEquipment(config)
+  const single = selected.blade === 'jpen'
+  const teaching = normalizeEquipment()
+  return lessons.map(row => {
+    if (single && row.penhold) return { ...row, ...row.penhold, equipment: selected }
+    // Long pips cannot generate the required hook-serve sidespin from rest.
+    if ((single && row.needsBackRubber) || (row.serve === 2 && selected.forehand.type === 'long')) {
+      const reason = row.serve === 2 ? '长胶难发强侧旋' : '日直没有反面胶皮'
+      return { ...row, equipment: teaching, cue: reason + '，本课借用双面反胶教学横板。' + row.cue }
+    }
+    return { ...row, equipment: selected }
+  })
+}
+
 export class Tutorial extends Game {
-  constructor(event) {
+  constructor(event, equipment) {
     super(event)
     this.training = true
+    this.lessons = lessonPlan(equipment)
     this.lesson = 0
     this.hits = 0
     this.steps = new Set()
     this.arm()
   }
+  get currentLesson() {
+    return this.lessons[this.lesson]
+  }
   arm() {
     this.stopInput()
-    const row = lessons[this.lesson]
+    const row = this.currentLesson
+    this.equipment = row.equipment
     this.server = row?.serve != null ? 1 : -1
     this.kind = row?.serve ?? 0
     this.hideServe = false
@@ -125,7 +157,7 @@ export class Tutorial extends Game {
   cycle() {} // The drill fixes the stance.
   beginToss() {
     if (this.done) return
-    if (lessons[this.lesson].serve != null) {
+    if (this.currentLesson.serve != null) {
       if (this.phase === 'point') this.arm()
       return super.beginToss()
     }
@@ -133,8 +165,8 @@ export class Tutorial extends Game {
   }
   feed() {
     this.arm()
-    const row = lessons[this.lesson]
-    const x = row.hand === 1 ? 0.36 : -0.19
+    const row = this.currentLesson
+    const x = this.direction * (row.hand === 1 ? 0.36 : -0.19)
     const target = row.short ? 0.69 : 1.06
     this.ball = drive(blank(x, 1.14, -0.85), x, target, row.short ? 0.51 : 0.47, row.spin, 0, 0.08)
     this.phase = 'play'
@@ -154,7 +186,7 @@ export class Tutorial extends Game {
     }
   }
   point(winner, cause) {
-    const row = lessons[this.lesson]
+    const row = this.currentLesson
     const hit = this.playerCut
     this.phase = 'point'
     this.clock = 0
@@ -164,8 +196,8 @@ export class Tutorial extends Game {
       if (!hit) this.result = '等球抛起后按住左键，直到触球。'
       else if (hit.hand !== row.hand) this.result = '这节课用正手，请按左键发球。'
       else if (winner !== 1) this.result = cause + '，下次把方向瞄向台面中央。'
-      else if (row.serve === 2 && !(hit.across > 0.16 && Math.abs(hit.side) > 18))
-        this.result = '发球上台了。触球前向右扫快一点，带出侧旋。'
+      else if (row.serve === 2 && !(hit.across * this.direction > 0.16 && Math.abs(hit.side) > 18))
+        this.result = '发球上台了。触球前向' + (this.direction < 0 ? '左' : '右') + '扫快一点，带出侧旋。'
       else {
         this.hits++
         this.result = '好球！有效发球 ' + this.hits + ' / 2'
@@ -173,6 +205,8 @@ export class Tutorial extends Game {
       return
     }
     if (!hit) this.result = '没接到：' + (this.note || '等第一跳后，让球来到身前再击球。')
+    else if (hit.label === '直板反手攻' && row.tags.includes('反手推挡'))
+      this.result = '打出了直板反手攻。下次早点松开右键，力度低于 ' + Math.round(jpenSkill.attackPower * 100) + '% 再推挡。'
     else if (!row.tags.includes(hit.label) || hit.hand !== row.hand)
       this.result = '打出了' + hit.label + '。再试一次目标动作。'
     else if (row.brush && row.brush * hit.up < brushThreshold)
@@ -186,7 +220,7 @@ export class Tutorial extends Game {
   tick(t) {
     if (this.phase === 'point') return
     super.tick(t)
-    if (lessons[this.lesson].serve != null) {
+    if (this.currentLesson.serve != null) {
       if (this.phase === 'play' && this.receiver === -1 && !this.remaining) this.point(1, '发球上台')
       if (this.phase === 'point' && this.letServe && !this.result) this.result = '擦网重发，再来一球。'
     }

@@ -22,7 +22,11 @@ try {
   await page.evaluate(() => {
     Math.random = () => 0.5
   })
+  // Wrap from tutorial to equipment, then move through the roster to camp.
   await key('ArrowUp')
+  await key('ArrowUp')
+  await key('ArrowUp')
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'homeCamp')
   await key('Enter')
   await el('campMenu[open]').waitFor()
   assert.equal(await el('campGrid button').count(), 9)

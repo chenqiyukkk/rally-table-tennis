@@ -179,7 +179,7 @@ export function serveEyes(kind) {
 
 // The initial view looks along the short edge of the table. Follow
 // elevation independently of azimuth, then turn back into the rally.
-export function serveCamera(camera, player, ball, kind, toss, age, setup) {
+export function serveCamera(camera, player, ball, kind, toss, age, setup, direction = 1) {
   if (!setup && (age < 0 || age >= 0.4)) return
   const s = styles[kind],
     side = kind === 0
@@ -188,10 +188,10 @@ export function serveCamera(camera, player, ball, kind, toss, age, setup) {
   const weight = 1 - returnView
   const rise = setup ? toss : 0
   const tilt = eyes.yaw
-  const x = player.x + eyes.x
+  const x = player.x + eyes.x * direction
   const z = player.z + eyes.z
   const eyeHeight = 1.377 + (kind === 1 ? -0.059 : 0) + 0.063 * rise
-  const d = Math.hypot(s.offset - (x - player.x), player.z - 0.46 - z)
+  const d = Math.hypot(s.offset - eyes.x, player.z - 0.46 - z)
   const pitch = Math.atan2((setup ? ball.y : player.swing.y) - eyeHeight, d)
   // The low hook draw would otherwise sit underneath the power meter.
   const lowHand = kind === 2 && setup ? 0.16 * (1 - smooth(tossPhase(ball, toss), 0, 0.85)) : 0
@@ -201,7 +201,7 @@ export function serveCamera(camera, player, ball, kind, toss, age, setup) {
   camera.position.lerp(v(x, eyeHeight, z), weight)
   camera.rotation.set(
     mix(camera.rotation.x, pitch * 0.85 - 0.045 - lowHand, weight),
-    mix(front, angle, weight),
+    mix(front, angle * direction, weight),
     0,
     'YXZ',
   )

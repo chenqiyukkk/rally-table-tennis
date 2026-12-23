@@ -4,21 +4,33 @@ import { Game, contact, technique } from '../src/game.js'
 import { serviceStroke, styles, neutral } from '../src/motion.js'
 import { dt, blank, placeServe, predict, advance, fly, drive, H, R } from '../src/physics.js'
 
-test('a hook challenge warns first, then penalizes repeat concealment without changing service on a warning', () => {
+test('any toss can be challenged once, only two failed reviews per player, no time advances', (t) => {
+  t.mock.method(Math, 'random', () => 0.8)
   const g = new Game()
   g.server = -1
-  for (const hidden of [false, true, true]) {
+  for (const kind of [0, 3, 1]) {
     g.ready()
-    g.phase = 'play'
-    g.launch = {kind:2, hidden}
-    g.rally = 1
-    assert.equal(g.challenge(-1), hidden)
-    if (!hidden) assert.deepEqual(g.cards,[0,0])
-    else if (g.cards[1] === 1) {
-      assert.equal(g.warning, true)
-      assert.deepEqual(g.score,[0,0])
-      assert.equal(g.server,-1)
-    } else assert.deepEqual(g.score,[1,0])
+    g.cpuStyle = kind
+    assert.equal(g.canChallengeServe, false)
+    g.start()
+    if (kind === 1) {
+      assert.equal(g.challenge(), false)
+      break
+    }
+    assert.equal(g.challenge(), true)
+    assert.equal(g.challenge(), false)
+    while (g.phase === 'toss') g.tick(dt)
+    const frozen = structuredClone([g.time, g.ball, g.score, g.human, g.ai])
+    assert.equal(g.review.stage, 'replay')
+    assert.equal(g.challenge(), false)
+    g.press(1)
+    g.jump()
+    for (let i = 0; i < 4000 && g.review; i++) g.tick(dt)
+    assert.equal(g.review, null)
+    assert.deepEqual([g.time, g.ball, g.score, g.human, g.ai], frozen)
+    assert.deepEqual(g.credits, [kind === 0 ? 1 : 0, 2])
+    assert.equal(g.canChallengeServe, false)
+    assert.equal(g.phase, 'play')
   }
 })
 

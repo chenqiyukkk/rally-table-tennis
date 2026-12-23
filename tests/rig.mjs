@@ -29,6 +29,12 @@ try {
   assert.ok(report.footError < 0.0001)
   assert.ok(report.maxArmLength < 0.59)
   assert.ok(report.readyError < 0.01)
+  const characters = await page.evaluate(() => window.verifyNewPlayers())
+  for (const pose of characters) {
+    assert.ok(pose.impact < 0.0001 && pose.grip < 0.0001 && pose.shoulder > 0, JSON.stringify(pose))
+    if (pose.id === 'gibbon') assert.ok(pose.arm > 0.65, JSON.stringify(pose))
+  }
+  console.log('New player contacts and switching hands:', characters.length)
   const flicks = await page.evaluate(() => window.verifyFlick())
   assert.equal(flicks.length, 8)
   for (const f of flicks) {
@@ -56,16 +62,19 @@ try {
   }
   console.log('Charge, release and rubber orientation checked:', draws.length)
   const {runs, dives} = await page.evaluate(() => window.verifyFootwork())
-  console.log('Moving serves and dive recovery:', runs.length, dives)
+  console.log('Moving serves and dive recovery:', runs.length, dives.length)
   for (const r of runs) {
     assert.ok([...r.planted, ...r.lifted].every(n => n >= 2), JSON.stringify(r))
     assert.ok(r.minSpan > 0.34 && r.jump < 0.16 && r.settled < 0.001, JSON.stringify(r))
   }
   for (const d of dives) {
+    // Gibbon starts higher and has longer arms. Waixie's guard is lower.
+    const long = d.id === 'gibbon'
+    const guard = d.id === 'waixie' ? 0.65 : long ? 0.79 : 0.69
     assert.ok(d.landingAngle > 0.22 && d.exitAngle > d.landingAngle + 0.2 && d.palmSlip < 0.001, JSON.stringify(d))
     assert.ok(Math.abs(d.turn - 2 * Math.PI) < 0.001 && d.slip < 0.001 && d.low < 0.4, JSON.stringify(d))
-    assert.ok(d.brace > 13 && d.height > 0.69 && d.minGap > 0.44, JSON.stringify(d))
-    assert.ok(d.contact < 0.0001 && d.maxJump < 0.095 && d.armReach < 0.61, JSON.stringify(d))
+    assert.ok(d.brace >= (long ? 13 : 14) && d.height > guard && d.minGap > 0.44, JSON.stringify(d))
+    assert.ok(d.contact < 0.0001 && d.maxJump < 0.095 && d.armReach < (long ? 0.7 : 0.61), JSON.stringify(d))
   }
   if (process.env.CAPTURE) await page.screenshot({ path: 'assets/stroke-preview.jpg', quality: 94 })
   const serves = await page.evaluate(() => window.verifyServes())

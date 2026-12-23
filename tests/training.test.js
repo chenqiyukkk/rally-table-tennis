@@ -76,6 +76,16 @@ test('the two equal hemispheres turn with topspin, underspin and sidespin withou
       }
 })
 
+test('the spin aid keeps fast rotation readable without changing the physical spin', () => {
+  const ball = trainingBall()
+  const b = { vx: 0, vz: 5, top: 120, side: -90 }
+  const initial = ball.quaternion.clone()
+  spinBall(ball, b, 0.01)
+  const angle = initial.angleTo(ball.quaternion)
+  assert.ok(angle > 0 && angle < 0.26)
+  assert.equal(Math.hypot(b.top, b.side), 150)
+})
+
 test('contact feedback originates at the hit, scales with power and fades without moving the camera', () => {
   const scene = new T.Scene(),
     camera = new T.PerspectiveCamera()

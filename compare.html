@@ -55,7 +55,15 @@
       }
       nav {
         margin: 24px 0 12px;
-        flex-wrap: wrap;
+        align-items: start;
+      }
+      #strokes { display: flex; flex-wrap: wrap; gap: 6px }
+      #strokes button { padding-inline: 11px }
+      #strokes [data-mode^=pen] { border-color: #c1fa4770 }
+      @media (max-width: 720px) {
+        nav { flex-wrap: wrap }
+        #strokes { display: grid; grid-template-columns: repeat(5, 1fr); width: 100% }
+        #strokes button { font-size: clamp(11px, 2.7vw, 14px); padding: 7px 0 }
       }
       button,
       select {
@@ -211,6 +219,8 @@
           <button data-mode="hook" aria-pressed="false">勾手发球</button>
           <button data-mode="backserve" aria-pressed="false">反手发球</button>
           <button data-mode="axe" aria-pressed="false">砍式发球</button>
+          <button data-mode="penFore" aria-pressed="false">日直正手</button>
+          <button data-mode="penBack" aria-pressed="false">日直反手</button>
         </div>
         <select id="angle" aria-label="观察角度">
           <option value="155">斜前方</option>
@@ -260,6 +270,6 @@
       </footer>
       <p id="focus"></p>
     </main>
-    <script src="rally.js?v=momentum1"></script>
+    <script src="rally.js?v=release-notes"></script>
   </body>
 </html>

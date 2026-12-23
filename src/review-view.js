@@ -1,0 +1,85 @@
+import { Vector3, MathUtils } from 'three'
+import { clamp, mix } from './physics.js'
+import { handedness } from './characters.js'
+import { replayTiming } from './review.js'
+
+const $ = id => document.getElementById(id)
+const projected = new Vector3()
+
+export function reviewHud(g, set) {
+  const r = g.review
+  const live = g.phase === 'toss' || (g.phase === 'play' && g.rally === 1)
+  const button = $('challengeServe')
+  button.hidden = !g.canChallengeServe
+  if (!button.hidden) {
+    set('challengeAction', r ? '提出异议' : '质疑发球遮挡')
+    set('reviewLeft', g.credits[0] + ' / 2')
+  }
+  $('serveCards').hidden = !g.hookRules || !!g.timeout || !(live || g.phase === 'ready') || !button.hidden
+  if (!$('serveCards').hidden) {
+    set('serveCards', g.reviewQueued ? '已申请鹰眼 · 等待触球' :
+      '剩余质疑　我方 ' + g.credits[0] + '　对方 ' + g.credits[1])
+  }
+  $('serveCall').hidden = !r || r.stage === 'replay'
+  const replay = r?.stage === 'replay'
+  $('reviewPanel').hidden = !replay
+  document.body.classList.toggle('reviewing', replay)
+  if (!r) return
+  if (!replay) {
+    const mine = g.server === 1
+    const left = g.credits[mine ? 0 : 1]
+    const resume = r.stage === 'resume'
+    set('callTitle', resume ? '继续比赛' : '裁判判罚 · 遮挡发球')
+    set('callInfo', resume ? (mine ? '对方准备接发' : '准备接发') : !left ? '发球方已用完质疑次数' : mine ? '按空格申请鹰眼复核' : '等待发球方确认')
+    $('callTime').style.transform = 'scaleX(' + Math.max(0, 1 - r.age / r.duration) + ')'
+    return
+  }
+  const mine = (g.server === 1) === r.appeal
+  const { contact, verdict, end } = replayTiming
+  const result = r.age >= verdict
+  const success = r.hidden !== r.appeal
+  const remaining = g.credits[mine ? 0 : 1] - (success ? 0 : 1)
+  set('reviewBy', (mine ? '我方' : '对方') + (r.appeal ? '申诉' : '质疑'))
+  set('reviewAngle', r.age < 1 ? '侧面慢放' : r.age < contact ? '接发视角' : '触球定格')
+  set('reviewTitle', result ? (r.hidden ? '确认遮挡' : '未见遮挡') : '发球可见性复核')
+  set('reviewDetail', result ?
+    (r.hidden ? (r.appeal ? '维持原判' : '接发方得分') : (r.appeal ? '撤销判罚 · 重发' : '继续接发')) +
+    '　·　' + (mine ? '我方' : '对方') + (success ? '保留次数' : '剩余 ' + remaining + ' 次')
+    : '观察发球方头部与球的位置')
+  $('reviewPanel').dataset.result = !result ? '' : r.hidden ? 'fault' : 'legal'
+  $('reviewProgress').style.transform = 'scaleX(' + Math.min(1, r.age / end) + ')'
+}
+
+// Reconstruct the actual parabola and replay the captured stroke on the same
+// player rig. Neither the game ball nor either live swing is rewound.
+export function drawReview(g, camera, ball, drawPlayer, profile, reduced) {
+  const { launch, server: s, review: r } = g
+  const player = s === 1 ? g.human : g.ai
+  const hit = player.swing
+  const u = Math.min(1, r.age / replayTiming.contact)
+  const time = launch.contactTime * u
+  const tossing = u < 1
+  const b = { ...hit, vx: 0, vz: 0, vy: launch.velocity - 9.81 * time }
+  if (tossing) b.y = 1.13 + time * (launch.velocity - 4.905 * time)
+  const p = { x: hit.originX, z: hit.originZ, vx: 0, vz: 0, phase: 0, grip: hit.hand,
+    swing: tossing ? null : hit, wind: tossing ? launch.wind : 0 }
+  const plan = { ...launch.stroke, phase: 'toss', hidden: hit.hidden, headGap: hit.headGap }
+  drawPlayer(p, b, hit.time - (launch.contactTime - time), false, tossing,
+    clamp((b.y - 1.13) / launch.height, 0, 1), launch.kind, launch.draw ?? launch.charge,
+    plan, null, null, profile.track, profile.id, null, s === 1 ? g.equipment : g.rivalEquipment)
+  ball.position.set(b.x, b.y, b.z)
+  const zoom = reduced ? 0 : MathUtils.smoothstep(r.age, 0.77, 1.49)
+  const dir = handedness(profile.id)
+  const side = reduced ? 0 : 1 - zoom
+  camera.position.set(hit.x + s * dir * 1.76 * side, 1.51, hit.z - s * (2.35 + zoom * 0.54))
+  camera.lookAt(mix((p.x + b.x) / 2, b.x, zoom), mix(1.23 + (b.y - 1.13) * 0.55, b.y + 0.03, zoom), b.z)
+  camera.fov = mix(41 + launch.height * 10, 16, zoom) * Math.max(1, Math.min(1.55, 0.95 / camera.aspect))
+  camera.updateProjectionMatrix()
+  camera.updateMatrixWorld()
+  projected.copy(ball.position).project(camera)
+  const ring = $('reviewBall')
+  ring.style.left = 50 * (1 + projected.x) + '%'
+  ring.style.top = 50 * (1 - projected.y) + '%'
+  ring.style.width = Math.max(28, innerHeight * 0.033 / (camera.position.distanceTo(ball.position) *
+    Math.tan(camera.fov * Math.PI / 360))) + 'px'
+}

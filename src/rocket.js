@@ -49,7 +49,7 @@ export async function attachAthlete(root) {
     const parent = node.parent.getWorldQuaternion(q()).invert()
     node.quaternion.copy(parent).multiply(root.quaternion).multiply(delta).multiply(bone.rotation)
   }
-  function solve([upper, lower, end], target, pole, offhand = false) {
+  function solve([upper, lower, end], target, pole, size, offhand = false) {
     const a = inCourt(upper)
     const first = lower.pos.clone().sub(upper.pos)
     const second = end.pos.clone().sub(lower.pos)
@@ -57,7 +57,7 @@ export async function attachAthlete(root) {
     const distance = Math.max(0.001, axis.length())
     axis.normalize()
     const length = first.length() + second.length()
-    const scale = Math.max(1, distance / (length - 0.001))
+    const scale = Math.max(size, distance / (length - 0.001))
     const l1 = first.length() * scale,
       l2 = second.length() * scale
     const along = T.MathUtils.clamp((distance * distance + l1 * l1 - l2 * l2) / (2 * distance), 0, l1)
@@ -85,7 +85,7 @@ export async function attachAthlete(root) {
   }
   model.visible = false
   root.add(model)
-  return (body, head, limbs, hipYaw, elbowPole, first, lumbarYaw = hipYaw) => {
+  return (body, head, limbs, hipYaw, elbowPole, first, lumbarYaw = hipYaw, armScale = 1, legScale = 1) => {
     model.visible = !first
     if (first) return
     root.updateWorldMatrix(true, false)
@@ -118,6 +118,7 @@ export async function attachAthlete(root) {
         shoe.position,
         limbs[i].kneePole?.clone() ??
           v(0.38 * s, 0, -1).applyAxisAngle(v(0, 1, 0), shoe.rotation.y + 0.27 * s),
+        legScale,
       )
       pose(leg[2], rotation(0, shoe.rotation.y + 0.18 * s, 0))
       const wrist = hand.position.clone()
@@ -132,13 +133,13 @@ export async function attachAthlete(root) {
         shoulder.position.copy(shoulder.parent.worldToLocal(retracted))
       }
       const reach = wrist.clone().sub(inCourt(arm[0]))
-      const travel = T.MathUtils.clamp(reach.length() - 0.525, 0, 0.074)
+      const travel = T.MathUtils.clamp(reach.length() - 0.525 * armScale, 0, 0.074)
       if (travel > 0) {
         reach.setLength(travel).applyQuaternion(root.quaternion)
         const projected = shoulder.getWorldPosition(v()).add(reach)
         shoulder.position.copy(shoulder.parent.worldToLocal(projected))
       }
-      const elbow = solve(arm, wrist, s === 1 ? elbowPole : limbs[i].pole, s < 0)
+      const elbow = solve(arm, wrist, s === 1 ? elbowPole : limbs[i].pole, armScale, s < 0)
       limbs[i].drawLeg(inCourt(leg[0]), knee)
       limbs[i].drawArm(inCourt(arm[0]), elbow, wrist)
     })

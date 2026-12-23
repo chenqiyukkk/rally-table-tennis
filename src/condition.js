@@ -1,5 +1,5 @@
 import { clamp } from './physics.js'
-import { athlete, chopSkill, heartSkill } from './characters.js'
+import { athlete, chopSkill, heartSkill, reachSkill, shoutSkill } from './characters.js'
 
 export const breakSeconds = 6
 export const longRally = 6
@@ -14,6 +14,8 @@ export function isKeyPoint([a, b]) {
 export function freshCondition(profile) {
   return {
     id: profile.id,
+    // Only equipment that changes the ratings needs to travel with the seat.
+    ...(profile.blade && { blade: profile.blade }),
     stamina: profile.stamina,
     morale: profile.morale,
     loops: 0,
@@ -21,6 +23,7 @@ export function freshCondition(profile) {
     smashes: 0,
     stalled: 0,
     rallyMorale: 0,
+    shoutMorale: 0,
     moraleDelta: 0,
     spent: 0,
     recovered: 0,
@@ -29,10 +32,12 @@ export function freshCondition(profile) {
   }
 }
 
+export const conditionProfile = (c) => athlete(c.id, c)
+
 const neutral = { speed: 1, response: 1, spread: 1, strength: 1, quality: 0, cost: 1 }
 export function form(c, power = 0) {
   if (!c) return neutral // repeatable tutorial and machine feeds
-  const a = athlete(c.id)
+  const a = conditionProfile(c)
   const energy = c.stamina / a.stamina
   // Smooth fatigue, no sudden penalty at a colour threshold.
   const fatigue = (1 - energy) ** 2
@@ -60,12 +65,12 @@ export function form(c, power = 0) {
 export function returnForm(c, hand, power, label) {
   const base = form(c, power)
   if (!c) return { ...base, spin: 1 }
-  const a = athlete(c.id)
+  const a = conditionProfile(c)
   const technique = (hand === 1 ? a.forehand : a.backhand) - 85
-  const attack = !/摆短|劈长|搓球|削球|挡球|放高球/.test(label)
+  const attack = !/摆短|劈长|搓球|削球|挡球|推挡|放高球/.test(label)
   const pace = attack ? (a.power - 85) * 0.0045 * power ** 2 : 0
   return {
-    quality: base.quality + 0.002 * technique,
+    quality: base.quality + 0.002 * technique + (a.skill === reachSkill ? reachSkill.quality : 0),
     spread: base.spread * (1 - 0.0075 * technique),
     spin: base.strength * (1 + 0.003 * technique),
     strength: base.strength * (1 + pace),
@@ -75,7 +80,7 @@ export function returnForm(c, hand, power, label) {
 // Only live play advances the resource clock. Aiming before a toss and
 // delaying the next serve cannot farm stamina or exhaust the other player.
 export function exert(c, dt, speed, cost) {
-  const a = athlete(c.id)
+  const a = conditionProfile(c)
   const missing = 1 - c.stamina / a.stamina
   const recovery = (0.32 + 3.6 * missing ** 1.6) * clamp(1 - speed / 2.2, 0, 1)
   const running = speed * (0.74 + 0.4 * speed) * cost * 0.65
@@ -103,7 +108,7 @@ export function spendStroke(c, label, power, quality, service = false) {
   let effort
   if (service) effort = 1.8 + power * 1.4
   else if (label === '摆短') effort = 1
-  else if (/搓球|挡球/.test(label)) effort = 1.6 + power
+  else if (/搓球|挡球|推挡/.test(label)) effort = 1.6 + power
   else if (/削球|劈长|放高球/.test(label)) effort = 2.4 + 1.8 * power
   else if (loop) {
     effort = 4.4 + power * (3 + 2.8 * quality)
@@ -111,7 +116,7 @@ export function spendStroke(c, label, power, quality, service = false) {
     if (label === '倒地爆冲') effort += 5
   } else if (label.includes('扣杀')) effort = 5 + 5 * power
   else effort = 2.6 + 3.4 * power
-  if (!service && label === '削球' && athlete(c.id).skill === chopSkill) effort *= chopSkill.costScale
+  if (!service && label === '削球' && conditionProfile(c).skill === chopSkill) effort *= chopSkill.costScale
   c.loops = strong ? Math.min(3, c.loops + 1) : 0
   const paid = Math.min(c.stamina, effort * 0.6 * form(c).cost)
   c.stamina -= paid
@@ -119,10 +124,30 @@ export function spendStroke(c, label, power, quality, service = false) {
   return paid
 }
 
-function shiftMorale(c, amount) {
+export function shiftMorale(c, amount) {
   const before = c.morale
   c.morale = clamp(before + amount, 0, 100)
   return Math.round(c.morale) - Math.round(before)
+}
+
+// Both the skill preview and the server read the gap before either player
+// changes morale. The bonus only applies to the player who is behind.
+export function shoutBoost([me, rival]) {
+  const deficit = Math.max(0, rival.morale - me.morale)
+  return shoutSkill.gain + Math.round(deficit * shoutSkill.catchUpRate)
+}
+
+export function applyShout(conditions) {
+  const [me, rival] = conditions
+  const gain = shiftMorale(me, shoutBoost(conditions))
+  const loss = shiftMorale(rival, -shoutSkill.loss)
+  me.shoutMorale += gain
+  rival.shoutMorale += loss
+  const before = me.stamina
+  me.stamina = Math.min(conditionProfile(me).stamina, before + shoutSkill.stamina)
+  const stamina = me.stamina - before
+  me.recovered += stamina
+  return { gain, loss, stamina }
 }
 
 // Called once per legal return, on the opponent's half of the table.
@@ -158,7 +183,7 @@ export function settlePoint(conditions, winner, shots, finished, score) {
   // Only the earned portion that fits below 100 is shown as catch-up.
   const catchUp = Math.max(0, Math.min(Math.round(gap * rate), 100 - Math.round(won.morale) - gain))
   conditions.forEach((c, i) => {
-    const a = athlete(c.id)
+    const a = conditionProfile(c)
     const win = i === winner
     c.streak = win ? c.streak + 1 : 0
     c.moraleDelta = shiftMorale(c, win ? gain + catchUp : -loss)
@@ -172,10 +197,11 @@ export function settlePoint(conditions, winner, shots, finished, score) {
       recovered: c.recovered,
       rest: c.stamina - energy,
       rallyMorale: c.rallyMorale,
+      shoutMorale: c.shoutMorale,
       catchUp: win ? catchUp : 0,
       reason: win ? reason : '',
     }
-    c.loops = c.smashes = c.stalled = c.rallyMorale = 0
+    c.loops = c.smashes = c.stalled = c.rallyMorale = c.shoutMorale = 0
     c.spent = c.recovered = 0
   })
 }
@@ -196,7 +222,7 @@ export function takeTimeout(conditions, seat) {
     const caller = i === seat
     const energy = c.stamina,
       mood = c.morale
-    c.stamina += (athlete(c.id).stamina - energy) * (caller ? 0.45 : 0.2)
+    c.stamina += (conditionProfile(c).stamina - energy) * (caller ? 0.45 : 0.2)
     if (caller) c.morale = Math.min(100, mood + 14)
     return {
       stamina: Math.round(c.stamina) - Math.round(energy),
@@ -209,7 +235,7 @@ export function takeTimeout(conditions, seat) {
 export function cpuNeedsTimeout(game) {
   const c = game.conditions[1]
   const [human, cpu] = game.score
-  const energy = c.stamina / athlete(c.id).stamina
+  const energy = c.stamina / conditionProfile(c).stamina
   return (
     canTakeTimeout(game, 1) &&
     (energy < 0.32 ||

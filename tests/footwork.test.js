@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { Game } from '../src/game.js'
+import { contact, Game } from '../src/game.js'
+import { brushThreshold, divePoseTime, diveTiming } from '../src/motion.js'
 import { blank, dt } from '../src/physics.js'
 
 function tap(g, key, time) {
@@ -130,15 +131,79 @@ test('Shift shuffles on either side without arming a crossover; release restores
   }
 })
 
+test('a forehand power loop only needs the live mirrored dash or shuffle, even on the first frame', (t) => {
+  t.mock.method(Math, 'random', () => 0.5)
+  for (const id of ['ma', 'dazuo']) {
+    for (const mode of ['double', 'hold', 'shift-first', 'shift-last']) {
+      const g = receiving()
+      g.athleteId = id
+      const key = g.direction === 1 ? 'KeyA' : 'KeyD'
+      if (mode === 'double' || mode === 'hold') tap(g, key, 0)
+      if (mode === 'shift-first') g.keyDown('ShiftLeft', 0)
+      g.keyDown(key, 150)
+      if (mode === 'shift-last') g.keyDown('ShiftRight', 160)
+      if (mode === 'double') g.keyUp(key)
+      if (mode === 'hold') advance(g, 64)
+      else assert.equal(g.chain, null)
+      const p = g.human
+      if (mode === 'shift-last') p.z = 1.55
+      const wide = mode === 'double'
+      g.ball = { ...blank(p.x + g.direction * (wide ? 0.82 : 0.39), wide ? 1.65 : 1.12, p.z - 0.36), vz: 4 }
+      const hit = contact(p, g.ball, 1, 1, false, 0, id)
+      assert.ok(hit.valid)
+      if (wide) assert.ok(hit.fit < 0.4)
+      if (mode === 'shift-last') assert.ok(hit.over)
+      Object.assign(g, { phase: 'play', remaining: 0, receiver: 1, samples: [g.ball], rally: 2 })
+      g.motion.up = mode === 'double' || mode === 'shift-last' ? brushThreshold : 0
+      g.press(1)
+      g.held.start -= 0.41
+      g.release(1)
+      assert.equal(g.last, '倒地爆冲', id + ' ' + mode)
+      assert.equal(g.diveCut, 0)
+    }
+  }
+})
+
+test('walking, a finished step, the opposite direction and other strokes do not start a dive', () => {
+  for (const id of ['ma', 'dazuo']) {
+    const g = receiving()
+    g.athleteId = id
+    const key = g.direction === 1 ? 'KeyA' : 'KeyD'
+    const opposite = key === 'KeyA' ? 'KeyD' : 'KeyA'
+    const drive = () => g.divingDrive(1, 1, '正手弧圈')
+    g.keyDown(key, 0)
+    assert.equal(drive(), false)
+    g.keyUp(key)
+    tap(g, key, 150)
+    assert.equal(drive(), true)
+    advance(g, 68)
+    assert.ok(g.chain && g.chain.until > g.time)
+    assert.equal(drive(), false)
+    g.keyDown('ShiftRight', 400)
+    g.keyDown(opposite, 410)
+    assert.equal(drive(), false)
+    g.keyDown(key, 430)
+    assert.equal(drive(), false)
+    g.keyUp(opposite)
+    assert.equal(drive(), true)
+    assert.equal(g.divingDrive(-1, 1, '反手弧圈'), false)
+    assert.equal(g.divingDrive(1, 0.5, '正手弧圈'), false)
+    for (const label of ['搓球', '削球', '扣杀', '大力扣杀']) assert.equal(g.divingDrive(1, 1, label), false)
+    g.phase = 'play'
+    assert.ok(g.jump())
+    assert.equal(drive(), false)
+  }
+})
+
 test('a diving forehand hits harder but cannot buffer the next shot while down', (t) => {
   t.mock.method(Math, 'random', () => 0.5)
   function drive(combo) {
     const g = receiving()
     tap(g, 'KeyA', 0)
     tap(g, 'KeyA', 165)
-    advance(g, 68)
+    advance(g, 32)
     const p = g.human
-    if (!combo) g.chain = null
+    if (!combo) g.resetSteps()
     g.phase = 'play'
     g.rally = 2
     g.remaining = 0
@@ -159,6 +224,18 @@ test('a diving forehand hits harder but cannot buffer the next shot while down',
   assert.ok(Math.abs(g.ball.vz) > Math.abs(ordinary.ball.vz))
   assert.ok(g.ball.top > ordinary.ball.top && g.ball.top >= 155)
   assert.equal(ordinary.recovering, false)
+  assert.equal(ordinary.diveCut, null)
+  const contactTime = g.time
+  const ball = { ...g.ball }
+  const cutTicks = Math.ceil(diveTiming.cut * g.rate / dt)
+  advance(g, cutTicks - 1)
+  assert.equal(g.time, contactTime)
+  assert.deepEqual(g.ball, ball)
+  const poseTime = divePoseTime(g.human, g.time, g.diveCut)
+  assert.ok(poseTime > contactTime + diveTiming.plant)
+  advance(g, 1)
+  assert.equal(g.diveCut, null)
+  assert.ok(Math.abs(divePoseTime(g.human, g.time, null) - poseTime) < 0.01)
   // A quick counter arrives within reach during the push off the floor.
   g.receiver = 1
   g.remaining = 0
@@ -187,7 +264,7 @@ test('a diving forehand hits harder but cannot buffer the next shot while down',
   g.release(1)
   assert.equal(g.rally, 4)
   const fresh = drive(true)
-  fresh.point(1, 'test')
   fresh.ready()
   assert.equal(fresh.recovering, false)
+  assert.equal(fresh.diveCut, null)
 })

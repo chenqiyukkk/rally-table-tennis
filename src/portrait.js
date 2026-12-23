@@ -9,7 +9,100 @@ export const looks = {
   captain: { head: captainPortrait, kit: 0xe5143e, trim: 0xffc948, leftBand: true },
   waixie: { head: waixiePortrait, kit: 0x8245f8, trim: 0x43ffd2, leftBand: true, rightBand: true },
   heart: { head: heartPortrait, kit: 0xfa2820, trim: 0xffdfb5, leftBand: true, rightBand: true },
+  gibbon: { head: gibbonPortrait, kit: 0x009f86, trim: 0xbaff60, rightBand: true },
+  dazuo: { head: dazuoPortrait, kit: 0xffb61e, trim: 0x192d58, leftBand: true, rightBand: true },
   xiaozhan: { head: xiaozhanPortrait, kit: 0x6023bb, trim: 0xe085ff, leftBand: true, rightBand: true },
+  liuge: { head: liugePortrait, kit: 0xc6ef54, trim: 0x075058, leftBand: true },
+}
+
+function liugePortrait() {
+  const head = new T.Group()
+  const ink = 0x092632, teal = 0x075058, lime = 0xc6ef54
+  form(head, 0xf8fff4, [0, 0, 0], [0.095, 0.11, 0.097])
+  form(head, ink, [0, 0.06, 0.019], [0.103, 0.079, 0.102])
+  form(head, ink, [0, 0.003, 0.063], [0.089, 0.073, 0.055])
+  // Sweep the crest past the nape so the two bright locks read from behind.
+  for (let i = -3; i <= 3; i++) {
+    const x = i * 0.027, h = 0.161 - 0.006 * i * i
+    sweep(head, i % 2 ? teal : 0x127479, [
+      [x, 0.063, -0.066 + 0.005 * i * i], [x, h - 0.041, -0.034],
+      [x * 1.06, h - 0.019, 0.045], [x * 1.3 + 0.026, h, 0.174 - 0.005 * i * i],
+    ], [0.019, 0.027, 0.024, 0.0005])
+    if (Math.abs(i) === 1) sweep(head, lime, [
+      [x, 0.07, -0.082], [x, h - 0.024, -0.044],
+      [x * 1.05, h + 0.001, 0.04], [x * 1.3 + 0.024, h, 0.165],
+    ], [0.004, 0.01, 0.011, 0.0005])
+  }
+  // A low, open-crown visor with a contrasting underbill.
+  const band = mesh(new T.CylinderGeometry(0.107, 0.109, 0.041, 48), teal, head, 0, 0.044, 0.009)
+  band.scale.z = 1.12
+  form(head, ink, [0, 0.023, -0.093], [0.105, 0.009, 0.072], [-0.04, 0, 0])
+  form(head, lime, [0, 0.028, -0.094], [0.106, 0.009, 0.073], [-0.04, 0, 0])
+  for (let i = -1; i <= 1; i++) {
+    form(head, lime, [i * 0.013, 0.049, -0.112], [0.004, 0.011, 0.003], [0, 0, 0.49])
+  }
+  for (const s of [-1, 1]) {
+    form(head, ink, [s * 0.033, -0.01, -0.09], [0.007, 0.015, 0.006], [0, 0, -s * 0.29])
+    form(head, teal, [s * 0.052, -0.03, -0.076], [0.014, 0.003, 0.004], [0, s * 0.59, s * 0.29])
+  }
+  combine(head)
+  return head
+}
+
+function gibbonPortrait() {
+  const head = new T.Group()
+  const ink = 0x133336, mint = 0x46e3b6
+  form(head, 0xf4fffa, [0, 0, 0], [0.094, 0.115, 0.096])
+  form(head, ink, [0, 0.062, 0.023], [0.104, 0.082, 0.106])
+  form(head, ink, [0, 0.008, 0.066], [0.09, 0.081, 0.057])
+  // High knot and a lime tie, visible from both ends of the court.
+  form(head, 0xbaff60, [0, 0.129, 0.065], [0.048, 0.021, 0.044])
+  form(head, ink, [0, 0.166, 0.078], [0.062, 0.052, 0.062])
+  for (const s of [-1, 1]) {
+    form(head, ink, [s * 0.033, -0.01, -0.089], [0.007, 0.014, 0.006], [0, 0, -s * 0.12])
+    form(head, mint, [s * 0.05, -0.028, -0.079], [0.013, 0.004, 0.004], [0, s * 0.53, s * 0.25])
+    for (let i = 0; i < 3; i++) {
+      const x = s * (0.018 + i * 0.03)
+      sweep(head, i === 1 ? 0x177669 : 0x20534b, [
+        [x, 0.042, -0.09 + i * 0.015], [x, 0.097, -0.067 + i * 0.02],
+        [x * 0.65, 0.134, 0.01], [x * 0.35, 0.14, 0.062],
+      ], [0.017, 0.027, 0.017, 0.002])
+    }
+  }
+  const band = mesh(new T.CylinderGeometry(0.104, 0.108, 0.034, 48), mint, head, 0, 0.035, 0)
+  band.scale.z = 1.08
+  form(head, ink, [0, 0.035, -0.115], [0.015, 0.01, 0.003])
+  combine(head)
+  return head
+}
+
+function dazuoPortrait() {
+  const head = new T.Group()
+  const ink = 0x101931, gold = 0xffb61e
+  form(head, 0xfff9ef, [0, 0, 0], [0.098, 0.108, 0.097])
+  form(head, ink, [0, 0.045, 0.028], [0.105, 0.084, 0.1])
+  for (const s of [-1, 1]) {
+    form(head, ink, [s * 0.034, -0.009, -0.09], [0.008, 0.015, 0.006], [0, 0, -s * 0.29])
+    form(head, ink, [s * 0.089, 0.019, 0.002], [0.016, 0.04, 0.051])
+  }
+  // Backwards cap with a stitched centre seam and a split fringe.
+  for (let i = -2; i <= 2; i++) {
+    const x = 0.032 * i
+    sweep(head, i % 2 ? ink : 0x25355b, [
+      [x, 0.064, -0.054], [x - 0.004, 0.043, -0.083 + i * i * 0.006],
+      [x + 0.025, i === 0 ? 0.004 : 0.017, -0.104 + i * i * 0.008],
+    ], [0.025, 0.023, 0.001])
+  }
+  form(head, gold, [0, 0.072, 0.012], [0.118, 0.082, 0.122])
+  form(head, ink, [0, 0.057, 0.117], [0.112, 0.012, 0.095], [-0.17, 0, 0])
+  form(head, gold, [0, 0.064, 0.117], [0.113, 0.011, 0.096], [-0.17, 0, 0])
+  form(head, ink, [0, 0.067, -0.108], [0.047, 0.032, 0.009])
+  form(head, gold, [0, 0.046, -0.116], [0.055, 0.009, 0.004])
+  form(head, ink, [0, 0.155, 0.012], [0.014, 0.007, 0.014])
+  sweep(head, 0xffe083, [[0, 0.095, -0.105], [0, 0.142, -0.055], [0, 0.154, 0.012],
+    [0, 0.142, 0.078], [0, 0.083, 0.133]], [0.003, 0.003, 0.003, 0.003, 0.003])
+  combine(head)
+  return head
 }
 
 function heartPortrait() {

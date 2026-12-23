@@ -1,3 +1,4 @@
+import { handedness, extraReach } from './characters.js'
 import { clamp, L } from './physics.js'
 import { brushThreshold, neutral } from './motion.js'
 
@@ -39,20 +40,21 @@ export function smashCue(g) {
   if (g.phase !== 'play' || g.receiver !== 1 || g.recovering || g.letServe || !g.samples?.length) return null
   const p = g.human
   if (g.ball.z >= p.z) return null
-  const depth = g.samples.at(-1).z < 1.45 ? shortContact : airDepth
+  const extra = extraReach(g.athleteId)
+  const depth = g.samples.at(-1).z < 1.45 ? shortContact + extra : airDepth
   let peak
   for (const k of g.samples) {
     if (k.t < g.elapsed || k.y < smashHeight || k.y > 2.12) continue
     if (!peak || k.y > peak.y) peak = k
     const dz = p.z - k.z
     if (dz > depth || dz <= 0.1) continue
-    const dx = k.x - p.x
+    const dx = (k.x - p.x) * handedness(g.athleteId)
     const left = k.t - g.elapsed
     const age = jumpAge(p, g.time)
     const airborne = age < jumpTiming.land && age + left <= jumpTiming.lastHit
     if (!airborne && left < jumpTiming.hit + Math.max(0, jumpTiming.ready - age)) return null
-    const backhand = dx < -0.015 && dx >= -0.56
-    const move = dx < -0.56 ? 'A 左移' : dx > 0.76 ? 'D 右移' : ''
+    const backhand = dx < -0.015 && dx >= -0.56 - extra
+    const move = dx < -0.56 - extra || dx > 0.76 + extra ? (k.x < p.x ? 'A 左移' : 'D 右移') : ''
     const now = !move && age >= jumpTiming.ready && left <= 0.395
     return { move, left, airborne, now, backhand }
   }

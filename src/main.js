@@ -1,8 +1,9 @@
 import {createLessons,homeControls} from './coach.js'
+import { setupUpdates } from './updates.js'
 import { serveCamera } from './service-motion.js'
 import { playContact } from './contacts.js'
 import * as T from 'three'
-import { Game, isMoveKey, technique } from './game.js'
+import { Game, isMoveKey, overTable, technique } from './game.js'
 import { airShot, jumpAge, jumpLift, longDepth, shortDepth, smashCue } from './tactics.js'
 import { multiplayer } from './online.js'
 import { Tutorial, lessons } from './tutorial.js'
@@ -10,13 +11,18 @@ import { Camp } from './camp.js'
 import { campMenu, campHud, campReport } from './camp-ui.js'
 import { makeCampView } from './camp-view.js'
 import { H, W, L, dt, clamp, mix } from './physics.js'
-import { divePose, viewYaw, movementYaw, turnView, ViewMotion, styles, serviceStroke, tossHeight, zone, spinName } from './motion.js'
+import { divePose, divePoseTime, viewYaw, movementYaw, turnView, ViewMotion, styles, serviceStroke, tossHeight, zone, spinName } from './motion.js'
+import { reviewHud, drawReview } from './review-view.js'
+import { diveCamera } from './dive-view.js'
 import { makeArena, mesh, shadow, material, PI } from './arena.js'
-import { prepareStroke } from './capture.js'
+import { predictedContact, prepareStroke } from './capture.js'
 import { makeAthlete } from './athlete.js'
-import { athlete, opponentOf } from './characters.js'
+import { athlete, opponentOf, handedness, extraReach, captainSkill, shoutSkill } from './characters.js'
 import { setupRoster, showPlayers, skillHud } from './roster.js'
+import { setupEquipment } from './equipment-ui.js'
+import { normalizeEquipment, equippedServe, penBackhand } from './equipment.js'
 import { conditionHud } from './condition-ui.js'
+import { canTakeTimeout } from './condition.js'
 import { pointReaction } from './celebration.js'
 import { playerEffects } from './player-effects.js'
 import { courtPointer } from './pointer.js'
@@ -26,15 +32,39 @@ const scene = new T.Scene(),
   camera = new T.PerspectiveCamera(40, 1, 0.03, 42)
 const renderer = new T.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' })
 $('court').append(renderer.domElement)
+let renderScale = 1, frameSum = 0, frameCount = 0, lastScaleChange = 0
 function resize() {
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.65, Math.sqrt(3600000 / (innerWidth * innerHeight))))
+  detailBounds = null
+  renderer.setPixelRatio(renderScale * Math.min(devicePixelRatio, 1.65, Math.sqrt(3600000 / (innerWidth * innerHeight))))
   renderer.setSize(innerWidth, innerHeight)
   camera.aspect = innerWidth / innerHeight
   camera.updateProjectionMatrix()
 }
+let detailBounds
+function adaptResolution(now, seconds) {
+  if (document.hidden || seconds < .002 || now-lastScaleChange < 3500) return
+  frameSum += seconds
+  if (++frameCount < 72) return
+  const average = frameSum / frameCount
+  frameSum = frameCount = 0
+  const scale = average > .023 ? Math.max(.72,renderScale-.14)
+    : average < .0178 ? Math.min(1,renderScale+.07) : renderScale
+  if (Math.abs(scale-renderScale)<.01) return
+  renderScale = scale
+  lastScaleChange = now
+  resize()
+}
 resize()
 window.addEventListener('resize', resize)
 makeArena(scene)
+// The arena is static. Reuse its transforms for both cameras.
+scene.updateMatrixWorld(true)
+scene.traverse((node) => {
+  if (node.isMesh) {
+    node.matrixAutoUpdate = false
+    node.matrixWorldAutoUpdate = false
+  }
+})
 const opponentGroup = new T.Group()
 scene.add(opponentGroup)
 const human = makeAthlete(scene, false),
@@ -101,7 +131,31 @@ function tone(freq, volume, length, type = 'sine', delay = 0) {
   osc.start(t)
   osc.stop(t + length)
 }
+const shoutVoice = new Audio('assets/yoshi.mp3')
+let shoutTimer
+// Each seat animates independently, even if both players shout in the same frame.
+const shoutAges = [null, null]
+function showShout({ mine, gain, loss, stamina = 0 }) {
+  shoutAges[mine ? 0 : 1] = 0
+  const banner = $('shout')
+  banner.classList.toggle('rival', !mine)
+  banner.querySelector('b').textContent = shoutSkill.name
+  const who = mine ? '我方' : '对手'
+  const energy = stamina >= 0.05 ? '体力 +' + Math.round(stamina * 10) / 10 : '体力已满'
+  banner.querySelector('strong').textContent = who + '大左'
+  banner.querySelector('span').textContent = (gain ? '士气 +' + gain : '士气已满') +
+    '　' + energy + '　' + (mine ? '对手' : '我方') + '士气 ' + (loss < 0 ? '−' + -loss : '0')
+  banner.hidden = false
+  for (const effect of banner.getAnimations()) effect.currentTime = 0
+  clearTimeout(shoutTimer)
+  shoutTimer = setTimeout(() => { banner.hidden = true }, 1900)
+  if (!muted) {
+    shoutVoice.currentTime = 0
+    shoutVoice.play().catch(() => tone(570, 0.12, 0.16))
+  }
+}
 function event(name, val) {
+  if (name === 'shout') showShout(val)
   if (name === 'feed') tone(355, 0.08, 0.085, 'triangle')
   if (name === 'bat') {
     const swing = (game.receiver === -1 ? game.human : game.ai).swing
@@ -121,6 +175,12 @@ function event(name, val) {
     tone(val > 0 ? 990 : 290, 0.11, 0.26, 'sine', 0.107)
   }
   if (name === 'reset') {
+    shoutAges.fill(null)
+    clearTimeout(shoutTimer)
+    $('shout').hidden = true
+    $('diveCut').hidden = true
+    document.body.classList.remove('diving', 'reviewing')
+    $('reviewPanel').hidden = $('serveCall').hidden = true
     reaction = null
     impact.clear()
     resetBall(ball)
@@ -130,16 +190,29 @@ function event(name, val) {
 const solo = new Game(event),
   look = new ViewMotion()
 let game = solo
+const equipmentKey = 'rally.equipment'
+let storedEquipment, selectedId
+try { storedEquipment = JSON.parse(localStorage.getItem(equipmentKey)) } catch {}
+solo.equipment = normalizeEquipment(storedEquipment)
+let savedBackhand = normalizeEquipment({backhand: storedEquipment?.backhand ?? storedEquipment?.savedBackhand}).backhand
+const equipmentEditor = setupEquipment({
+  getEquipment: () => ({...solo.equipment, savedBackhand}),
+  getProfile: () => athlete(selectedId),
+  onSave(draft) {
+    savedBackhand = normalizeEquipment({backhand: draft.backhand}).backhand
+    solo.equipment = normalizeEquipment(draft)
+    try { localStorage.setItem(equipmentKey, JSON.stringify({...solo.equipment, savedBackhand})) } catch {}
+  },
+})
 const result = $('matchResult')
-let selectedId
-const drawRoster = setupRoster((profile) => {
+const roster = setupRoster((profile) => {
   selectedId = profile.id
   // Opening a room from a match must not change or reset the game it interrupted.
   if ($('lobby').open) return
   if (solo.athleteId !== profile.id && !game.training) solo.reset()
   solo.athleteId = game.athleteId = profile.id
   showPlayers(game)
-})
+}, () => solo.equipment)
 
 const sensitivity = $('sensitivity')
 const sensitivityKey = 'rally.cameraSensitivity'
@@ -178,8 +251,13 @@ const set = (id, val) => {
 }
 const net = multiplayer({
   event,
+  hud,
+  home: () => openHome(),
   look,
+  roster,
   selectedAthlete: () => selectedId,
+  selectedEquipment: () => solo.equipment,
+  equipmentEditor,
   showPlayers,
   rankStatus(message, busy) {
     rankBusy = busy
@@ -204,6 +282,9 @@ const net = multiplayer({
     $('lessonPanel').hidden = true
     pointer.leave()
     game = next || solo
+    document.body.classList.toggle('pvp', game.isPvp)
+    $('pingMs').textContent = game.isPvp ? '测速中' : ''
+    $('online').title = game.isPvp ? '服务器往返延迟 · 点击打开联机设置' : '联机对战'
     if (next) game.athleteId = selectedId
     showPlayers(game)
     game.assist = $('assist').checked
@@ -211,14 +292,14 @@ const net = multiplayer({
     aimed = false
     acc = 0
     event('reset')
-    set('opponent', next && !next.ranked ? '对手' : '电脑')
+    set('opponent', next && !next.ranked ? next.rivalName || '对手' : '电脑')
     set('restart', next?.ranked ? '退出排位' : next ? '退出房间' : '重新开局')
     $('difficulty').parentElement.hidden = !!next
     $('easyServe').parentElement.hidden = !!next
   },
 })
 function control(op, v) {
-  if (result.open || game.timeout) return
+  if (result.open || game.timeout || game.diveCut != null || (game.review && op !== 'challenge')) return
   if (game.phase === 'over' && !game.training) {
     if (op === 'charge' || op === 'press') reaction = null
     return
@@ -233,17 +314,29 @@ function control(op, v) {
   if (op === 'release') game.release(v)
   if (op === 'skill') game.useSkill()
   if (op === 'conceal') game.setConcealment(v)
-  if (op === 'challenge') game.challenge(-1)
+  if (op === 'challenge') game.challenge()
   if (op === 'cycle') game.cycle(v)
 }
 $('online').onclick = () => (game.online ? menu() : net.open())
-function hud() {
+function previewServe(g, y = zone.ideal) {
+  return equippedServe(g.equipment, serviceStroke(
+    g.launch?.kind ?? g.kind,
+    g.power,
+    g.launch?.height ?? tossHeight(g.tossPower),
+    y,
+    g.motion,
+    g.pendingServe?.hand ?? g.held?.hand,
+    g.direction,
+  ))
+}
+function hud(elapsed = 0) {
   const g = game,
     p = g.human
   const series = g.series
   const multi = series.bestOf > 1
   $('seriesLine').hidden = !multi
-  set('formatLabel', multi ? '第 ' + (series.scores.length + Number(g.phase !== 'over')) + ' 局' : '11 分制')
+  set('formatLabel', g.isPvp ? $('roomName').textContent + ' · 11 分制' :
+    multi ? '第 ' + (series.scores.length + Number(g.phase !== 'over')) + ' 局' : '11 分制')
   if (multi) {
     set('seriesMode', 'BO' + series.bestOf + '　先赢 ' + series.target + ' 局')
     set('seriesWins', '局分  ' + series.wins.join(' ∶ '))
@@ -252,7 +345,7 @@ function hud() {
   set('me', g.score[0])
   set('them', g.score[1])
   skillHud(g, set)
-  conditionHud(g, set)
+  conditionHud(g, set, elapsed)
   $('myServe').hidden = g.server !== 1
   $('cpuServe').hidden = g.server !== -1
   set('movement', g.step)
@@ -260,14 +353,7 @@ function hud() {
   set('distance', (p.z - L).toFixed(2) + ' m')
   const charging = g.charging !== null,
     tossing = g.phase === 'toss' && g.server === 1
-  const stroke = serviceStroke(
-    g.kind,
-    g.power,
-    g.launch?.height ?? tossHeight(g.tossPower),
-    tossing ? g.ball.y : zone.ideal,
-    g.motion,
-    g.pendingServe?.hand ?? g.held?.hand,
-  )
+  const stroke = tossing || charging ? previewServe(g, tossing ? g.ball.y : zone.ideal) : null
   const pct = Math.round(
     100 *
       (charging
@@ -311,13 +397,15 @@ function hud() {
     $('cursor').style.left = 100 * (charging ? g.tossPower : clamp((g.ball.y - floor) / range, 0, 1)) + '%'
     set(
       'brush',
-      charging
-        ? '上刷上旋 · 下切下旋 · 横扫侧旋'
-        : g.pendingServe
-          ? (stroke.hand === 1 ? '正手' : '反手') + '预击 · 仍可上刷或下切'
-          : g.forgiving && !g.held && !hit
-            ? '可以提前点击，落到合适高度自动击球'
-            : spinName(stroke.top, stroke.side) + '　·　挥速 ' + Math.round(g.motion.speed * 100) + '%',
+      g.online && !g.ranked && g.skill === captainSkill && g.skillActive
+        ? '藏锋 · 触球时随机加旋'
+        : charging
+          ? '上刷上旋 · 下切下旋 · 横扫侧旋'
+          : g.pendingServe
+            ? (stroke.hand === 1 ? '正手' : '反手') + '预击 · 仍可上刷或下切'
+            : g.forgiving && !g.held && !hit
+              ? '可以提前点击，落到合适高度自动击球'
+              : spinName(stroke.top, stroke.side) + '　·　挥速 ' + Math.round(g.motion.speed * 100) + '%',
     )
     set(
       'powerText',
@@ -331,12 +419,11 @@ function hud() {
   $('spin').hidden = g.server !== 1 || g.phase === 'over'
   $('hookOption').hidden = !g.hookRules || g.kind !== 2 || g.server !== 1 || g.phase !== 'ready'
   $('hideServe').checked = !!g.hideServe
-  $('challengeServe').hidden = !(g.canChallenge && g.server === -1)
-  $('serveCards').hidden = !g.hookRules || !g.cards?.some(Boolean)
-  if (g.cards) set('serveCards', '黄牌  我方 ' + Math.min(1, g.cards[0]) + ' · 对方 ' + Math.min(1, g.cards[1]))
+  reviewHud(g, set)
   $('servePanel').hidden = activeLesson() || charging || g.phase !== 'ready' || !!g.timeout
   set('kind', styles[g.kind].name)
-  if (!g.machine) set('action', g.server === 1 ? '按住引拍' : g.online ? '等待对手发球' : '准备接发')
+  if (!g.machine) set('action', g.server === 1 ? '按住引拍' :
+    g.isPvp ? (g.serverCharging ? '对手正在引拍' : '等待对手发球') : '准备接发')
   const finishing = g.phase === 'over' && reaction && reaction.age < reaction.duration
   $('toast').hidden = activeLesson() || (g.phase !== 'point' && !finishing) || !!g.timeout
   if (g instanceof Camp) {
@@ -356,9 +443,9 @@ function hud() {
     look.center()
     aimed = false
   }
-  const hookRead = g.hookRules && g.server === -1 && g.launch?.kind === 2 && (g.phase === 'toss' || g.rally === 1)
+  const hideSpin = g.hideServeSpin
   const serveRead =
-    !hookRead &&
+    !hideSpin &&
     g.assist &&
     !!g.launch?.stroke &&
     ((g.phase === 'toss' && g.server === -1) || (g.phase === 'play' && g.receiver === 1 && g.rally === 1))
@@ -394,7 +481,8 @@ function hud() {
     set('spinSpeed', rps + ' 转/秒')
     set(
       'counter',
-      (length < shortDepth ? '短球 · 上步　' : length < longDepth ? '半长球　' : '长球 · 别贴台拧　') +
+      (length < shortDepth ? '短球 · 上步　' : length < longDepth ? '半长球　' :
+        g.equipment?.blade === 'jpen' ? '长球 · 退半步　' : '长球 · 别贴台拧　') +
         (down ? '向上提拉' : up ? '压拍挡回' : '稳定拍面') +
         (lateral ? (side > 0 ? ' · 向左修正' : ' · 向右修正') : ''),
     )
@@ -406,47 +494,60 @@ function hud() {
   if (cue) {
     banner.dataset.phase = cue.airborne ? 'air' : cue.now ? 'go' : 'prepare'
     set('smashTitle', cue.airborne ? '空中击球' : cue.now ? '现在起跳' : '扣杀机会')
-    const action = cue.backhand ? '右键弧圈' : '左键扣杀'
+    const action = cue.backhand ? (g.equipment?.blade === 'jpen' ? '侧身正手扣杀' : '右键弧圈') : '左键扣杀'
     set('smashAction', cue.airborne ? action :
       cue.move ? cue.move + ' · 调整站位' : cue.now ? '空格 → ' + action :
-      cue.backhand ? 'A 侧身或准备反手' : '准备按空格')
+      cue.backhand ? (g.direction < 0 ? 'D' : 'A') + ' 侧身或准备反手' : '准备按空格')
     $('smashFill').style.transform = 'scaleX(' + clamp(1 - cue.left / 1.25, 0, 1) + ')'
   }
-  $('rally').hidden = !['toss', 'play'].includes(g.phase)
+  $('rally').hidden = !!g.review || !['toss', 'play'].includes(g.phase)
   if (!$('rally').hidden) {
     let hint = g.feedback || (g.receiver === 1 ? '对方来球' : '等待回球')
     if (g.receiver === 1 && $('assist').checked) {
-      const future = g.samples.find((k) => k.t > g.elapsed && k.z > p.z - 0.52) ?? g.samples.at(-1)
+      const extra = extraReach(g.athleteId)
+      const future = predictedContact(g, p, extra, g.elapsed)
       if (future) {
-        const dx = future.x - p.x
+        const dx = (future.x - p.x) * g.direction
+        const short = overTable(future)
+        const profile = athlete(g.athleteId, g.equipment)
         if (g.held) {
-          const short = future.z < L - 0.13 && Math.abs(future.x) < W
-          set(
-            'powerText',
-            airShot(jumpAge(p, g.time), g.held.hand, future.y) ||
-              technique(p.z, short, g.held.hand, pct / 100, future.y > 1.39, future.top, g.motion.up, g.skill),
-          )
+          const hand = g.held.hand
+          const power = clamp(g.power + 0.38 * g.motion.speed, 0, 1)
+          const stroke = (!penBackhand(g.equipment, hand) && airShot(jumpAge(p, g.time), hand, future.y)) ||
+            technique(p.z, short, hand, power, future.y > 1.39, hideSpin ? 0 : future.top, g.motion.up,
+              g.skill, g.equipment, profile)
+          set('powerText', g.divingDrive(hand, power, stroke) ? '倒地爆冲' : stroke)
         }
+        const backhand = g.equipment?.blade !== 'jpen' ? '右键 反手'
+          : profile.jpenBackhandAttack && !short ? '右键 推挡 / 蓄力反手攻' : '右键 推挡'
         hint =
-          (future.z < p.z - 0.83 ? 'W 上步 · ' : dx > 0.74 ? 'D 右移 · ' : dx < -0.5 ? 'A 左移 · ' : '') +
-          (dx > 0.145 ? '左键 正手' : '右键 反手') +
-          (hookRead ? '' : future.top < -33 ? ' · 上刷托球' : future.top > 67 ? ' · 压拍' : '')
+          (future.z < p.z - 0.83 - extra ? 'W 上步 · ' : dx > 0.74 + extra || dx < -0.5 - extra
+            ? (future.x < p.x ? 'A 左移 · ' : 'D 右移 · ') : '') +
+          (dx > 0.145 ? '左键 正手' : backhand) +
+          (hideSpin ? '' : future.top < -33 ? ' · 上刷托球' : future.top > 67 ? ' · 压拍' : '')
       }
     }
     if (g.phase === 'toss') {
       set('shot', g.server === 1 ? '我方发球' : '对方发球')
       set('hint', styles[g.launch.kind].name + ' · 抛高 ' + g.launch.height.toFixed(2) + ' m')
+      if (g.isPvp && g.server === -1) {
+        set('powerText', g.receiveHand ? (g.receiveHand === 1 ? '正手待接' : '反手待接') : '可提前按住接发')
+      }
     } else {
-      set('shot', g.rally + ' 拍  ·  ' + g.last + (!hookRead && !serveRead && $('assist').checked ? ' · ' + g.spin : ''))
-      if (hookRead) hint = g.canChallenge ? '观察拍面和球路 · J 质疑遮挡' : '观察拍面和球路'
-      if (cue) hint = '空格起跳 · 左键大力扣杀 / 右键反手弧圈'
+      set('shot', g.rally + ' 拍  ·  ' + g.last + (!hideSpin && !serveRead && $('assist').checked ? ' · ' + g.spin : ''))
+      if (hideSpin) {
+        hint = g.launch.randomSpin ? '藏锋 · 观察弧线和弹跳' : '观察拍面和球路'
+      }
+      if (cue) hint = g.equipment?.blade === 'jpen' ? '侧身起跳 · 左键大力扣杀' : '空格起跳 · 左键大力扣杀 / 右键反手弧圈'
       if (g.receiver === 1 && g.last === '大力扣杀') hint = '快速退台 · 对准来球轻挡'
       set('hint', g.recovering ? '倒地爆冲 · 起身后才能再次击球' : g.note || hint)
     }
   }
 }
 // Reuse the current skeleton and lighting for a courtside close-up.
-const detailCamera = new T.PerspectiveCamera(32, 1.4, 0.025, 32)
+const detailCamera = new T.PerspectiveCamera(32, 1.4, 0.025, 4)
+const observation = new T.PerspectiveCamera()
+const cameraTarget = new T.Vector3()
 function showBlade(g) {
   const frame = $('closeup')
   frame.hidden = !(
@@ -456,11 +557,16 @@ function showBlade(g) {
     g.server === -1 &&
     (g.phase === 'toss' || (g.phase === 'play' && g.rally === 1 && g.elapsed < 0.24))
   )
-  if (frame.hidden) return
-  const { left, bottom, width, height } = frame.getBoundingClientRect()
+  if (frame.hidden) {
+    detailBounds = null
+    return
+  }
+  detailBounds ??= frame.getBoundingClientRect()
+  const { left, bottom, width, height } = detailBounds
   const { x, z } = g.ai
-  detailCamera.position.set(x - 0.65, 1.32, z + 1.54)
-  detailCamera.lookAt(x - styles[g.cpuStyle].offset * 0.74, 1.17, z + 0.31)
+  const dir = handedness(opponentOf(g).id)
+  detailCamera.position.set(x - 0.65 * dir, 1.32, z + 1.54)
+  detailCamera.lookAt(x - dir * styles[g.cpuStyle].offset * 0.74, 1.17, z + 0.31)
   renderer.setScissorTest(true)
   renderer.setViewport(left, innerHeight - bottom, width, height)
   renderer.setScissor(left, innerHeight - bottom, width, height)
@@ -472,16 +578,28 @@ function draw(elapsed = 0) {
   const g = game,
     p = g.human,
     b = g.ball
+  const cut = g.diveCut != null
+  const cutPanel = $('diveCut')
+  cutPanel.hidden = !cut
+  document.body.classList.toggle('diving', cut)
   if (reaction && (g.phase === 'point' || g.phase === 'over')) reaction.age += elapsed
   else reaction = null
   const cheer = reaction && reaction.age < reaction.duration ? reaction : null
   const highlight = cheer && cheer.kind !== 'point'
-  const first = firstPerson && !cheer
+  const reviewing = g.review?.stage === 'replay'
+  const first = firstPerson && !cheer && !cut && !reviewing
   const poseTime = g.time + (cheer && (g.timeout || (g.online && g.phase === 'over')) ? cheer.age * g.rate : 0)
+  const humanTime = divePoseTime(p, poseTime, g.receiver === -1 ? g.diveCut : null)
+  const rivalTime = divePoseTime(g.ai, poseTime, g.receiver === 1 ? g.diveCut : null)
   const display = cheer?.kind ?? ''
   if (renderer.domElement.dataset.celebration !== display) renderer.domElement.dataset.celebration = display
   document.body.classList.toggle('celebrating', !!cheer || (!!reaction && g.phase === 'point'))
-  drawEffects(g, cheer, elapsed, first, reduceMotion.matches)
+  for (let i = 0; i < shoutAges.length; i++) {
+    if (shoutAges[i] == null) continue
+    shoutAges[i] += elapsed
+    if (shoutAges[i] >= 1.25 || cut || g.review || cheer || reduceMotion.matches) shoutAges[i] = null
+  }
+  drawEffects(g, cheer, elapsed, first, cut || reviewing || reduceMotion.matches, shoutAges)
   const camp = g instanceof Camp
   const feeding = g.training && g.server === -1
   if (camp) drawCamp ??= makeCampView(scene)
@@ -490,37 +608,34 @@ function draw(elapsed = 0) {
   const setup = !feeding && ['ready', 'toss'].includes(g.phase),
     toss = g.phase === 'toss' ? clamp((b.y - 1.13) / g.launch.height, 0, 1) : 0
   const style = g.launch?.kind ?? g.kind
+  const preview = setup && g.server === 1 ? previewServe(g) : null
   const incoming = prepareStroke(g)
   const player = athlete(g.athleteId), rival = opponentOf(g)
+  const dir = g.direction
   human(
     p,
     b,
-    poseTime,
+    humanTime,
     first,
     setup && g.server === 1,
     toss,
     style,
     g.launch?.charge ?? g.tossPower,
-    setup && g.server === 1
-      ? { ...serviceStroke(
-          style,
-          g.power,
-          g.launch?.height ?? tossHeight(g.tossPower),
-          zone.ideal,
-          g.motion,
-          g.pendingServe?.hand ?? g.held?.hand,
-        ), phase: g.phase, hidden: g.launch?.hidden ?? g.hideServe, headGap: g.launch?.headGap ?? 0.25 }
+    preview
+      ? { ...preview, phase: g.phase, hidden: g.launch?.hidden ?? g.hideServe, headGap: g.launch?.headGap ?? 0.25 }
       : null,
     g.receiver === 1 ? incoming : null,
     setup || g.phase === 'play' ? look.hand : null,
     player.track,
     player.id,
     cheer,
+    g.equipment,
+    shoutAges[0],
   )
   if (!camp) ai(
     g.ai,
     b,
-    poseTime,
+    rivalTime,
     false,
     setup && g.server === -1,
     toss,
@@ -532,6 +647,8 @@ function draw(elapsed = 0) {
     rival.track,
     rival.id,
     cheer,
+    g.rivalEquipment,
+    shoutAges[1],
   )
   ball.visible = g.phase !== 'point' && g.phase !== 'over' && !(feeding && g.phase === 'ready')
   ball.position.set(b.x, b.y, b.z)
@@ -548,32 +665,22 @@ function draw(elapsed = 0) {
   marker.visible = !!(g.landing && g.remaining && g.receiver === 1 && $('assist').checked)
   if (marker.visible) marker.position.set(g.landing.x, H + 0.003, g.landing.z)
   target.visible = (aimed || camp) && ((setup && g.server === 1) || (g.phase === 'play' && g.receiver === 1))
-  const preview = setup
-    ? serviceStroke(
-        style,
-        g.power,
-        g.launch?.height ?? tossHeight(g.tossPower),
-        zone.ideal,
-        g.motion,
-        g.pendingServe?.hand ?? g.held?.hand,
-      )
-    : null
   target.position.set(
     preview?.aim ?? g.motion.aim * 0.659,
     H + 0.003,
     -(preview?.depth ?? 1 + g.motion.pitch * 0.13),
   )
   const narrow = Math.max(0, 1.31 - camera.aspect)
-  const drop = g.recovering ? divePose(g.diveAge).drop : 0
+  const drop = g.recovering ? divePose(humanTime - p.swing.time).drop : 0
   const lift = jumpLift(jumpAge(p, poseTime))
   const highTrack = g.phase === 'play' ? Math.max(0, b.y - 1.82) : 0
   if (first) {
     camera.fov = 67 + narrow * 24
-    camera.position.set(p.x - 0.14 * drop, 1.553 - 0.44 * drop + lift, p.z + 0.059)
+    camera.position.set(p.x - dir * 0.14 * drop, 1.553 - 0.44 * drop + lift, p.z + 0.059)
     camera.lookAt(mix(0, p.x, 0.33), 0.74 + 0.6 * lift + 0.82 * highTrack, p.z - 2.39)
     camera.rotation.reorder('YXZ')
     if (g.server===1 && (setup || p.swing?.kind!=null)) {
-      serveCamera(camera,p,b,setup?style:p.swing.kind,toss,setup?0:g.time-p.swing.time,setup)
+      serveCamera(camera,p,b,setup?style:p.swing.kind,toss,setup?0:g.time-p.swing.time,setup,dir)
     }
   } else {
     const serving = g.server === 1 && setup
@@ -595,38 +702,38 @@ function draw(elapsed = 0) {
     const shift = g.server === 1 ? (1 - k) * armSide : 0
     const track = serving ? Math.max(0, b.y - 1.95) * 0.48 : 0.52 * highTrack
     camera.position.set(
-      p.x * 0.38 + 0.224 + shift,
+      p.x * 0.38 + dir * (0.224 + shift),
       2.48 + 1.03 * k + (armSide < 0 ? 0.35 * (1 - k) : 0) + (camp && !feeding ? 0.64 : 0),
       p.z + 2.36 + 0.83 * k + (feeding && !camp ? .51 : 0),
     )
     const profile = g.server === 1 && serveKind === 0 ? 1 - k : 0
     if (profile) {
-      camera.position.lerp(new T.Vector3(p.x + 1.3, 2.19, p.z + 3.54), profile)
+      camera.position.lerp(cameraTarget.set(p.x + dir * 1.3, 2.19, p.z + 3.54), profile)
     }
     const hookProfile = g.server === 1 && serveKind === 2 ? 1 - k : 0
     if(hookProfile) {
       // Leave a clear sight line between the head, tossing palm and playing arm.
-      camera.position.lerp(new T.Vector3(p.x + 2.65, 2.34, p.z + 2.11), hookProfile)
+      camera.position.lerp(cameraTarget.set(p.x + dir * 2.65, 2.34, p.z + 2.11), hookProfile)
       camera.fov = mix(camera.fov,52,hookProfile)
     }
     // Frame the whole stance, keeping the shoes clear of the serve panel.
     const wide = g.server === 1 && (serveKind === 1 || serveKind === 3) ? 1 - k : 0
     const back = serveKind === 1
     if (wide) {
-      camera.position.lerp(new T.Vector3(p.x + (back ? -2.25 : 1.68), 2.34, p.z + 3.26), wide)
+      camera.position.lerp(cameraTarget.set(p.x + dir * (back ? -2.25 : 1.68), 2.34, p.z + 3.26), wide)
       camera.fov = mix(camera.fov, 46 + narrow * 25, wide)
     }
-    const targetX = mix(mix(p.x * 0.17 + 0.097, p.x + 1.27, profile), p.x + 0.38, hookProfile * 0.75)
+    const targetX = mix(mix(p.x * 0.17 + dir * 0.097, p.x + dir * 1.27, profile), p.x + dir * 0.38, hookProfile * 0.75)
     const targetY = mix(mix(1.087 - 0.68 * k, 0.72, profile), 1.04, hookProfile)
     camera.lookAt(
-      mix(targetX, p.x + (back ? -0.88 : 0.91), wide),
+      mix(targetX, p.x + dir * (back ? -0.88 : 0.91), wide),
       mix(targetY, 0.63, wide) + track - 0.36 * drop,
       p.z - mix(mix(mix(2.36, 1.7, profile), 1.36, hookProfile), 1.47, wide),
     )
   }
   const baseYaw = viewYaw(camera)
   turnView(camera, look.camera, sensitivity.valueAsNumber / 100)
-  g.moveYaw = movementYaw(camera, baseYaw)
+  if (!cut && !g.review) g.moveYaw = movementYaw(camera, baseYaw)
   const watching = !g.online && g.launch && g.server === -1 &&
     (g.phase === 'toss' || (g.phase === 'play' && g.rally === 1 && g.elapsed < .224))
   if (highlight) {
@@ -638,13 +745,25 @@ function draw(elapsed = 0) {
     camera.lookAt(winner.x, 1.04, winner.z)
     camera.fov = 41 + narrow * 21
   }
-  const view = watching ? 'receive' : first ? 'first' : 'third'
+  const view = reviewing ? 'review' : cut ? 'dive' : watching ? 'receive' : first ? 'first' : 'third'
   if (renderer.domElement.dataset.view !== view) renderer.domElement.dataset.view = view
-  if (watching) {
-    const contactX = g.ai.x - styles[g.cpuStyle].offset
+  if (reviewing) {
+    drawReview(g, camera, ball, g.server === 1 ? human : ai, g.server === 1 ? player : rival, reduceMotion.matches)
+    through.visible = marker.visible = target.visible = shade.visible = false
+    for (const dot of trail) dot.visible = false
+    impact.clear()
+  } else if (cut) {
+    const striker = g.receiver === -1 ? player : rival
+    const progress = diveCamera(camera, g, striker, reduceMotion.matches)
+    set('divePlayer', striker.name)
+    set('diveSpeed', Math.round(3.6 * Math.hypot(b.vx, b.vy, b.vz)))
+    $('diveProgress').style.transform = 'scaleX(' + progress + ')'
+    through.visible = marker.visible = target.visible = false
+    for (const dot of trail) dot.visible = false
+  } else if (watching) {
+    const contactX = g.ai.x - handedness(rival.id) * styles[g.cpuStyle].offset
     const blend = g.phase === 'toss' ? T.MathUtils.smoothstep(g.clock,0,.114) : 1 - T.MathUtils.smoothstep(g.elapsed, 0.052, 0.224)
-    camera.position.lerp(new T.Vector3(contactX, 1.22, g.ai.z + 2.43), blend)
-    const observation = new T.PerspectiveCamera()
+    camera.position.lerp(cameraTarget.set(contactX, 1.22, g.ai.z + 2.43), blend)
     observation.position.copy(camera.position)
     observation.lookAt(g.ai.x, 1.27 + Math.max(0, b.y - 1.45) * 0.25, g.ai.z + 0.33)
     camera.quaternion.slerp(observation.quaternion, blend)
@@ -652,35 +771,37 @@ function draw(elapsed = 0) {
     through.visible = false
     for (const dot of trail) dot.visible = false
   }
-  impact.draw(camera, elapsed)
-  $('spinMonitor').hidden = g.phase !== 'play' || !g.assist ||
-    (g.hookRules && g.server === -1 && g.launch?.kind === 2 && g.rally === 1)
+  impact.draw(camera, cut ? elapsed * 0.18 : elapsed)
+  $('spinMonitor').hidden = !!g.review || cut || g.phase !== 'play' || !g.assist || g.hideServeSpin
   if (!$('spinMonitor').hidden) {
     spinLens($('spinLens'), ball, camera)
     set('liveRotation', spinName(b.top, b.side))
     set('liveSpeed', Math.round(Math.hypot(b.top, b.side) / (2 * PI)) + ' 转/秒')
   }
   camera.updateProjectionMatrix()
-  hud()
+  hud(elapsed)
   lessonUI()
   renderer.render(scene, camera)
-  showBlade(g)
+  if (g.review) { $('closeup').hidden = true; detailBounds = null }
+  else showBlade(g)
 }
 function frame(now) {
   // A mode switch can reset last after the browser sampled this frame's
   // timestamp. Never let the first frame subtract time from the next stroke.
   const elapsed = clamp((now - last) * 0.001, 0, 0.083)
   last = now
-  drawRoster(now)
+  roster.draw(now)
   if (!paused) {
     game.motion = look.read(performance.now() / 1000)
     look.animate(elapsed, game.motion)
     if (game.online) net.frame(now, elapsed)
-    acc += game.online && (game.waiting || game.timeout) ? 0 : elapsed * game.rate
+    if (game.phase !== 'over') adaptResolution(now, elapsed)
+    acc += game.online && (game.waiting || game.timeout) ? 0 : elapsed * (game.simRate ?? game.rate)
     while (acc >= dt) {
       if (!game.online) game.tick(dt)
-      if (game.phase === 'play') spinBall(ball, game.ball, dt)
       acc -= dt
+      if (game.review || game.diveCut != null) continue
+      if (game.phase === 'play') spinBall(ball, game.ball, dt)
       for (let i = trail.length - 1; i > 0; i--) {
         trail[i].position.copy(trail[i - 1].position)
         trail[i].visible = trail[i - 1].visible && game.phase === 'play'
@@ -689,7 +810,8 @@ function frame(now) {
       trail[0].visible = game.phase === 'play'
       trail[0].position.set(b.x, b.y, b.z)
     }
-    draw(elapsed)
+    if (result.open && game.phase === 'over') showResult(game)
+    else draw(elapsed)
   }
   requestAnimationFrame(frame)
 }
@@ -715,11 +837,13 @@ function resume() {
   unlock()
 }
 function view() {
+  if (game.diveCut != null) return
   firstPerson = !firstPerson
   document.querySelector('#view span').textContent = firstPerson ? '第一人称' : '第三人称'
 }
 function sound() {
   muted = !muted
+  if (muted) shoutVoice.pause()
   $('homeAudio').querySelector('span').textContent=muted?'声音关闭':'声音开启'
   $('homeAudio').querySelector('.soundwave').setAttribute('d', muted ? 'M16 9l6 6m0-6-6 6' : 'M16 8q4 4 0 8M19 5q7 7 0 14')
   $('waves').setAttribute('d', muted ? 'M16 9l6 6m0-6-6 6' : 'M16 8q4 4 0 8M19 5q7 7 0 14')
@@ -739,7 +863,7 @@ $('close').onclick = $('resume').onclick = resume
 $('restart').onclick = () => {
   if (game instanceof Camp) return startCamp(game.settings)
   if (game.localRank) return openHome()
-  if (game.online) return game.ranked ? openHome() : net.leave()
+  if (game.online) return openHome()
   if (activeLesson()) { game.next(game.lesson); return resume() }
   game.reset()
   resume()
@@ -781,6 +905,17 @@ options.forEach(
 )
 window.addEventListener('keydown', (e) => {
   if (paused || result.open) return
+  const receiving = game.hookRules && game.server === -1 &&
+    (game.phase === 'toss' || (game.phase === 'play' && game.rally === 1))
+  if (e.code === 'Space' && (receiving || game.review)) {
+    e.preventDefault()
+    if (!e.repeat && game.canChallengeServe) control('challenge')
+    return
+  }
+  if ((game.review || game.diveCut != null) && !['Escape', 'KeyM', 'AltLeft', 'AltRight'].includes(e.code)) {
+    if (e.code === 'Space') e.preventDefault()
+    return
+  }
   if (e.code === 'KeyT' && game instanceof Camp) {
     e.preventDefault()
     if (!e.repeat) openCamp()
@@ -806,7 +941,7 @@ window.addEventListener('keydown', (e) => {
   }
   if (e.code === 'KeyT') {
     e.preventDefault()
-    control('timeout')
+    if (canTakeTimeout(game, 0)) control('timeout')
     return
   }
   if (game.timeout && !['Escape', 'KeyH', 'KeyM', 'KeyV'].includes(e.code)) return
@@ -827,9 +962,6 @@ window.addEventListener('keydown', (e) => {
     case 'KeyR':
       look.center()
       aimed = false
-      break
-    case 'KeyJ':
-      control('challenge')
       break
     case 'KeyQ':
       cycle(-1)
@@ -859,7 +991,7 @@ window.addEventListener('keyup', (e) => {
   }
   game.keyUp(e.code)
   if (!paused && isMoveKey(e.code)) net.input('up', e.code)
-  if (!paused && e.code === 'Space') control('toss')
+  if (!paused && e.code === 'Space' && game.phase === 'ready' && game.server === 1) control('toss')
 })
 window.addEventListener('blur', () => {
   if (game.online && !paused) {
@@ -889,6 +1021,13 @@ window.addEventListener('mouseup', (e) => {
 const home = $('homeMenu'), soloMenu = $('soloMenu'), panel = $('lessonPanel')
 const web = location.protocol === 'https:' || ['localhost','127.0.0.1'].includes(location.hostname)
 const activeLesson = () => game instanceof Tutorial
+export function currentMode() {
+  if ($('lobby').open || game.online) return 'pvp'
+  if (home.open || soloMenu.open || $('campMenu').open) return 'menu'
+  if (activeLesson()) return 'tutorial'
+  if (game instanceof Camp) return 'camp'
+  return game.ranked ? 'rank' : 'solo'
+}
 let soloLevel = 1, boardLevel = 1, boardRequest = 0, rankBusy = false
 function showResult(g) {
   if (!result.open) {
@@ -896,7 +1035,7 @@ function showResult(g) {
     g.stopInput()
     result.style.setProperty('--mine', athlete(g.athleteId).color)
     result.style.setProperty('--rival', opponentOf(g).color)
-    const opponent = g.online && !g.ranked ? '对手' : '电脑'
+    const opponent = g.online && !g.ranked ? g.rivalName || '对手' : '电脑'
     const series = g.series, multi = series.bestOf > 1
     set('resultStage', multi ? 'BO' + series.bestOf + '　·　' + (g.hasNextGame ? '第 ' + series.scores.length + ' 局结束' : '全场结束') : '本局结束')
     set('resultTitle', g.hasNextGame ? (g.winner === 1 ? '你拿下这局' : '电脑拿下这局') : g.winner === 1 ? '你赢了！' : opponent + '获胜')
@@ -919,17 +1058,24 @@ function showResult(g) {
     result.showModal()
   }
   const friend = g.online && !g.ranked
+  $('postMatch').hidden = !friend
+  $('nextRival').hidden = !friend || !g.randomPair || !!g.offline
+  if(friend) {
+    $('likeRival').disabled = !!(g.liked || g.likePending || g.offline)
+    set('likeLabel',g.liked?'已点赞':g.likePending?'保存中…':'给对手点赞')
+    set('resultLikes',g.likeError || ('我方获赞 '+g.myLikes+'　·　对手获赞 '+g.rivalLikes))
+  }
   const message = g.ranked ? g.rankMessage || '正在记录净得分…' : g.cause + (g.rally ? ' · ' + g.rally + ' 拍' : '')
   set('reason', g.disconnected ? '对手已离开房间' : message)
   $('rankRetry').hidden = !g.localRank || !g.rankFailed
   $('rematch').disabled = !!(friend && (g.voted || g.disconnected || g.waiting))
   const next = g.hasNextGame ? '下一局 · ' + (g.series.opener === 1 ? '我方先发' : '电脑先发')
     : g.series.bestOf > 1 ? '再来一场' : '再来一局'
-  set('rematch', g.disconnected ? '房间已关闭' : g.voted ? '等待对手同意' : g.requested ? '接受再战' : next)
+  set('rematch', g.disconnected ? '房间已关闭' : g.voted ? '等待对手同意' : g.requested ? '接受再战' : friend ? '邀请再战' : next)
 }
 $('rematch').onclick = () => {
   if (!result.open || game.phase !== 'over') return
-  if (game.online && !game.ranked) return net.input('charge')
+  if (game.online && !game.ranked) return net.rematch()
   if (game.localRank) return startRanked(game.localRank.name, game.localRank.level)
   if (game.online) return net.leave()
   if (!game.nextGame()) game.reset()
@@ -998,6 +1144,7 @@ function startCamp(settings) {
   $('menu').close()
   $('campResult').close()
   game = new Camp(settings, event)
+  game.equipment = solo.equipment
   game.assist = $('assist').checked
   game.easyServe = $('easyServe').checked
   $('difficulty').parentElement.hidden = true
@@ -1042,7 +1189,7 @@ $('homeButton').onclick = $('backHomeFromPause').onclick = openHome
 home.oncancel = e => e.preventDefault()
 soloMenu.oncancel = e => {e.preventDefault();openHome()}
 $('homeTutorial').onclick = () => {
-  game = new Tutorial(event)
+  game = new Tutorial(event, solo.equipment)
   document.body.classList.add("training")
   $("difficulty").parentElement.hidden=true
   $("easyServe").parentElement.hidden=true
@@ -1057,7 +1204,7 @@ $('homeSolo').onclick = () => {
 }
 $('homePvp').onclick = () => {
   home.close()
-  net.open()
+  net.open('',true)
 }
 $('homePvp').disabled = !web
 if(!web)set('roomCaption','联机请使用在线版')
@@ -1122,6 +1269,7 @@ $('rankForm').onsubmit = e => {
 }
 function startRanked(name, level) {
   game = new Game(event)
+  game.equipment = solo.equipment
   game.level = level
   game.assist = $('assist').checked
   game.easyServe = $('easyServe').checked
@@ -1181,5 +1329,6 @@ $('rankBoard').ontoggle = () => {if($('rankBoard').open) showBoard(soloLevel || 
 document.querySelectorAll('[data-board]').forEach(b=>(b.onclick=()=>showBoard(Number(b.dataset.board))))
 
 if (!$('lobby').open) openHome()
+setupUpdates(home)
 draw()
 requestAnimationFrame(frame)

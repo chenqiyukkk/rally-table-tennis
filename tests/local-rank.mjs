@@ -3,6 +3,7 @@ import { createServer } from 'node:http'
 import { readFile } from 'node:fs/promises'
 import { extname,resolve } from 'node:path'
 import { chromium } from 'playwright-core'
+import { dismissUpdate } from './dismiss-update.mjs'
 const live=process.env.RALLY_TEST_URL
 const types={'.webp':'image/webp','.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8'}
 const web=live?null:createServer(async(req,res)=>{
@@ -35,6 +36,7 @@ try{
   })
  })
  await page.goto(url)
+ await dismissUpdate(page)
  await page.locator('#homeSolo').click()
  await page.waitForFunction(()=>document.querySelector('#rankBoardStatus').textContent.includes('还没人'))
  await page.locator('#rankName').fill('本机排位测试')

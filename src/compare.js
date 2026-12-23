@@ -4,6 +4,8 @@ import { trainingBall } from './feedback.js'
 import { clamp } from './physics.js'
 import { diveTiming, styles } from './motion.js'
 import { demoFlight, demoServe } from './service-motion.js'
+import { normalizeEquipment } from './equipment.js'
+import { athletes, jpenSkill } from './characters.js'
 
 const $ = (id) => document.getElementById(id)
 const canvas = $('court')
@@ -11,6 +13,11 @@ const renderer = new T.WebGLRenderer({ canvas, antialias: true })
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
 renderer.setScissorTest(true)
 const camera = new T.OrthographicCamera(-1, 1, 1, -1, 0.02, 25)
+const penhold = normalizeEquipment({ blade: 'jpen' })
+const penShots = {
+  penFore: ['正手攻球', '正手弧圈'],
+  penBack: ['反手推挡', '直板反手攻'],
+}
 const players = [1, -1].map((side) => {
   const scene = new T.Scene()
   scene.background = new T.Color(0x1a3045)
@@ -77,9 +84,12 @@ stages.forEach(
     }),
 )
 const focus = {
-  dive: '反手位双击 A 侧身，蓄力后用正手向上刷球。爆冲后左手撑地，低身转一圈再起身，快回球可能赶不上。',
+  dive: '右手将双击 A 或按住 A + Shift，左手将换成 D。快移中用左键正手爆冲，触球后用空手撑地，低身转一圈再起身。',
   fore: '两边触球点和力度一致。对比小蓝的转肩引拍和小橙随挥时的重心转移。',
   back: '观察小橙胸前收拍的幅度和肘部位置，再看小蓝击球后向前送拍的距离。',
+  penFore: '同样的来球，左侧迎前快攻，右侧沉髋引拍、蹬地转腰，拍头从低处向前上方加速，最后收到额前。',
+  penBack: '柳哥用同一面胶皮击球。左侧推挡在身前借力，右侧反手攻先转腰引拍，再展开前臂。装备日直后，接出台球时右键力度达到 ' +
+    Math.round(jpenSkill.attackPower * 100) + '% 即可反手攻。',
   banana: '从斜后方看引拍。右肘先向前架起，手腕内收，拍头朝向自己。触球时前臂绕肘展开，向前上方摩擦，再向右随挥。',
   serve: '看右手收至肩侧，红面朝外，落拍时翻腕，用黑面摩擦球。',
   hook: '左肩朝向对手，抛球时向后提肘，俯身用正手黑面勾扫。左侧无遮挡，右侧头部遮挡。',
@@ -109,7 +119,8 @@ function draw() {
     serve = serveMode(),
     kind = serve ? serveKinds[mode] : 0,
     banana = mode === 'banana',
-    hand = mode === 'back' || banana || kind === 1 ? -1 : 1
+    pen = penShots[mode],
+    hand = mode === 'back' || mode === 'penBack' || banana || kind === 1 ? -1 : 1
   const angleRad = (angle * Math.PI) / 180
   const w = canvas.clientWidth / 2,
     h = canvas.clientHeight
@@ -125,8 +136,8 @@ function draw() {
       headGap: 0.25,
       top: serve ? -95 : 72,
       side: serve ? -41 : 0,
-      label: serve ? styles[kind].name : banana ? '反手拧拉' : mode === 'dive' ? '倒地爆冲' : hand === 1 ? '正手弧圈' : '反手快拨',
-      power: 0.78,
+      label: pen ? pen[side === 1 ? 0 : 1] : serve ? styles[kind].name : banana ? '反手拧拉' : mode === 'dive' ? '倒地爆冲' : hand === 1 ? '正手弧圈' : '反手快拨',
+      power: pen && side === 1 ? 0.5 : 0.78,
       time: 1,
       impact: 0.85,
     }
@@ -170,7 +181,10 @@ function draw() {
       hit,
       !serve && age < 0 ? { ...hit, age } : null,
       null,
-      side,
+      pen ? athletes.liuge.track : side,
+      pen ? athletes.liuge.id : undefined,
+      null,
+      pen ? penhold : undefined,
     )
     const x = side === 1 ? 0 : w
     renderer.setViewport(x, 0, w, h)
@@ -227,8 +241,8 @@ for (const button of $('strokes').children)
       $('angle').value = String(angle)
     }
     const labels = document.querySelectorAll('.labels b')
-    labels[0].textContent = mode === 'hook' ? '小蓝 · 勾手无遮挡' : '小蓝 · 蓝方'
-    labels[1].textContent = mode === 'hook' ? '小橙 · 勾手遮挡' : '小橙 · 橙方'
+    labels[0].textContent = penShots[mode]?.[0] ?? (mode === 'hook' ? '小蓝 · 勾手无遮挡' : '小蓝 · 蓝方')
+    labels[1].textContent = penShots[mode]?.[1] ?? (mode === 'hook' ? '小橙 · 勾手遮挡' : '小橙 · 橙方')
     $('time').min = startMs()
     $('time').max = endMs()
     stages[3].textContent = mode === 'dive' ? '撑地' : '随挥'
@@ -257,4 +271,5 @@ canvas.onpointermove = (e) => {
 }
 let loaded = false
 $('focus').textContent = focus[mode]
+if (location.hash === '#jpen') $('strokes').querySelector('[data-mode="penFore"]').click()
 requestAnimationFrame(loop)

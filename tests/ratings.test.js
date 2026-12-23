@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { athletes } from '../src/characters.js'
+import { athlete, athletes, jpenSkill } from '../src/characters.js'
+import { normalizeEquipment } from '../src/equipment.js'
 import { form, freshCondition, returnForm } from '../src/condition.js'
 import { Game } from '../src/game.js'
 import { blank } from '../src/physics.js'
@@ -15,6 +16,46 @@ test('the six ratings share a 100-point scale and a small five-point skill premi
       a.skill ? 500 : 495,
     )
   }
+})
+
+test('Liu’s penhold mastery improves all six ratings and both wings only while equipped', () => {
+  const pen = normalizeEquipment({ blade: 'jpen' })
+  const shake = normalizeEquipment()
+  const base = athlete('liuge')
+  const boosted = athlete('liuge', pen)
+  assert.equal(base.skill, jpenSkill)
+  assert.ok(jpenSkill.passive)
+  assert.equal(boosted.speed, 100)
+  for (const key of ['speed', 'stamina', 'morale', 'forehand', 'backhand', 'power']) {
+    assert.equal(boosted[key], base[key] + 3, key)
+  }
+  for (const a of Object.values(athletes)) {
+    assert.deepEqual(athlete(a.id, shake), a)
+    if (a.id !== 'liuge') assert.deepEqual(athlete(a.id, pen), a)
+  }
+
+  const g = new Game()
+  g.athleteId = 'liuge'
+  const standard = g.conditions[0]
+  g.equipment = pen
+  const active = g.conditions[0]
+  assert.equal(g.useSkill(), false)
+  assert.equal(active.stamina, boosted.stamina)
+  assert.equal(active.morale, boosted.morale)
+  assert.ok(form(active).speed > form(standard).speed)
+  for (const hand of [1, -1]) {
+    const label = hand > 0 ? '正手攻球' : '直板反手攻'
+    const before = returnForm(standard, hand, 1, label)
+    const after = returnForm(active, hand, 1, label)
+    assert.ok(after.strength > before.strength && after.spin > before.spin && after.spread < before.spread)
+  }
+  active.stamina -= 10
+  g.equipment = normalizeEquipment({ blade: 'jpen', forehand: { type: 'short' } })
+  assert.equal(g.conditions[0].stamina, boosted.stamina - 10)
+  g.reset()
+  assert.deepEqual(g.conditions[0], freshCondition(boosted))
+  g.equipment = shake
+  assert.deepEqual(g.conditions[0], freshCondition(base))
 })
 
 test('the chosen hand changes precision and spin independently of attack power', () => {
@@ -41,7 +82,7 @@ function prepare(g, hand, side = 1) {
   g.receiver = side
   g.remaining = 0
   p.x = 0
-  const x = hand === 1 ? 0.404 : -0.156
+  const x = (hand === 1 ? 0.404 : -0.156) * (side === 1 ? g.direction : 1)
   g.ball = { ...blank(x * side, 1.26, p.z - side * 0.34), vz: 4 * side }
   g.samples = [{ ...g.ball, z: 2 * side }]
   if (side === 1) g.queue = { hand, power: 1 }
@@ -90,12 +131,12 @@ test('off-centre drives reward each specialist while keeping every wing playable
         const g = new Game()
         g.athleteId = a.id
         prepare(g, hand)
-        g.ball.x += hand * (Math.random() > 0.5 ? 1 : -1) * (0.15 + 0.2 * Math.random())
+        g.ball.x += g.direction * hand * (Math.random() > 0.5 ? 1 : -1) * (0.15 + 0.2 * Math.random())
         g.ball.y = 0.95 + Math.random() * 0.45
         g.ball.z = g.human.z - (0.26 + Math.random() * 0.16)
         g.ball.vz = Math.random() * 6 + 5
-        g.ball.side = (Math.random() - 0.5) * 80
-        g.motion.aim = (Math.random() > 0.5 ? 1 : -1) * (0.8 + Math.random() * 0.2)
+        g.ball.side = g.direction * (Math.random() - 0.5) * 80
+        g.motion.aim = g.direction * (Math.random() > 0.5 ? 1 : -1) * (0.8 + Math.random() * 0.2)
         g.queue.power = 0.55 + 0.45 * Math.random()
         g.tryReturn()
         assert.ok(g.human.swing)

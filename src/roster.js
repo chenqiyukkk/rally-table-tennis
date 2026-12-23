@@ -1,30 +1,66 @@
 import * as T from 'three'
 import { makeAthlete } from './athlete.js'
-import { athlete, athletes, chopSkill, heartSkill, opponentOf, resilienceSkill } from './characters.js'
-import { form } from './condition.js'
+import { athlete, athletes, captainSkill, reachSkill, shoutSkill, chopSkill, heartSkill, jpenSkill, opponentOf, resilienceSkill } from './characters.js'
+import { conditionProfile, form, shoutBoost } from './condition.js'
 
 const $ = (id) => document.getElementById(id)
 const key = 'rally.athlete'
 const players = Object.values(athletes)
 const pct = (n) => Math.round(100 * n) + '%'
 const chopBonus = '下旋 +' + pct(chopSkill.backspinScale - 1) + '　体耗 −' + pct(1 - chopSkill.costScale)
-const skillText = {
-  captain: {
-    summary: 'C  藏锋 · 抛球前发动，勾手遮挡判罚概率降低 80%',
-    detail: '己方抛球前按 C，本分勾手发球因遮挡被判罚的概率降低 80%。人机和好友对战均有效，重发不计冷却。',
-  },
-  waixie: {
-    summary: '被动 · 高额韧性　换手保留蓄力',
-    detail: `正反手后摇缩短 ${Math.round(100 * (1 - resilienceSkill.recoveryScale))}%。接球按错键时，触球前按另一键即可换手并保留蓄力。刚松开原键也能补救。`,
-  },
-  heart: {
-    summary: '被动 · 大心脏　士气越低，换向越快，落点越稳',
-    detail: '士气越低，换向和刹车越快，提前松键的容错时间越长，落点越准。55 点时手感正常，超过 55 点后效果反转。',
-  },
-  xiaozhan: {
-    summary: '被动 · 削球手　削球更易触发，' + chopBonus,
-    detail: `出台球下切力度达到 ${pct(chopSkill.cutPower)} 即可削球。远台平挥从 ${pct(chopSkill.farMin)} 到不足 ${pct(chopSkill.farMax)} 也能削。削球下旋增强 ${pct(chopSkill.backspinScale - 1)}，体力消耗减少 ${pct(1 - chopSkill.costScale)}。`,
-  },
+const shoutEffect = '我方士气 +' + shoutSkill.gain + '，落后时额外恢复差值的 ' +
+  pct(shoutSkill.catchUpRate) + '。体力 +' + shoutSkill.stamina + '，对手士气 −' + shoutSkill.loss + '。'
+const leftHandSkill = { name: '天生的左手将', passive: true }
+const descriptions = new Map([
+  [jpenSkill, '装备日式直板时，六项能力各提升 ' + jpenSkill.bonus + ' 点。接出台球时按住右键，力度达到 ' +
+    pct(jpenSkill.attackPower) + ' 即可打出直板反手攻。轻打可推挡，仍不能拧拉。'],
+  [leftHandSkill, '左手持拍，身体左侧打正手，右侧打反手。左键仍为正手，右键仍为反手。双击 A 扑正手，双击 D 侧身。'],
+  [shoutSkill, '发接发或相持时按 C 振臂呐喊。' + shoutEffect + '冷却从下一分开始，重发不计。'],
+  [reachSkill, '正反手横向触球半径、短球前伸距离和高球触球上限各增加 ' + Math.round(reachSkill.extra * 100) + ' 厘米。回球更稳，极限伸手时仍有失误风险。'],
+  [captainSkill, '己方抛球前发动。联机时，任意发球随机加旋，对手接发时看不到旋转提示。人机时，勾手遮挡被裁判发现的概率降低 80%，不影响鹰眼复核。'],
+  [resilienceSkill, '正反手后摇缩短 ' + pct(1 - resilienceSkill.recoveryScale) + '。接球按错键时，触球前按另一键即可换手并保留蓄力。刚松开原键也能补救。'],
+  [heartSkill, '士气越低，换向和刹车越快，提前松键的容错时间越长，落点越准。55 点时手感正常，超过 55 点后效果反转。'],
+  [chopSkill, '出台球下切力度达到 ' + pct(chopSkill.cutPower) + ' 即可削球。远台平挥从 ' + pct(chopSkill.farMin) + ' 到不足 ' + pct(chopSkill.farMax) + ' 也能削。削球' + chopBonus + '。'],
+])
+
+// Keep all abilities in a single ordered list for search, filters and profile display.
+function skillsOf(profile) {
+  return [profile.leftHanded && leftHandSkill, profile.skill, ...(profile.additionalSkills ?? [])].filter(Boolean)
+}
+
+function element(tag, text) {
+  const node = document.createElement(tag)
+  if (text != null) node.textContent = text
+  return node
+}
+
+function showSkills(profile) {
+  const list = $('skillList')
+  const skills = skillsOf(profile)
+  list.replaceChildren()
+  if (!skills.length) {
+    list.append(element('p', '基础角色，无专属技能。'))
+    return
+  }
+  for (const skill of skills) {
+    const item = element('article')
+    item.className = 'skill-details ' + (skill.passive ? 'passive' : 'active')
+    const title = element('div')
+    title.append(element('span', skill.passive ? '被动' : '主动'), element('b', skill.name))
+    if (!skill.passive) title.append(element('kbd', skill.key ?? 'C'))
+    const status = skill === jpenSkill ? (profile.blade === 'jpen' ? '日直已装备 · 已生效' : '需装备日式直板')
+      : skill.cooldown ? '冷却 ' + skill.cooldown + ' 回合' : '无冷却'
+    title.append(element('small', status))
+    item.append(title, element('p', descriptions.get(skill) ?? skill.description))
+    list.append(item)
+  }
+}
+
+export function showChoice(button, profile, subtitle) {
+  button.style.setProperty('--player', profile.color)
+  button.querySelector('img').src = 'assets/' + profile.id + '.webp'
+  button.querySelector('b').textContent = profile.name + '　' + profile.type
+  button.querySelector('small').textContent = subtitle ?? profile.style
 }
 
 // Allocate the preview only on the first visit. Its own scene keeps the match
@@ -58,7 +94,7 @@ function makePreview(canvas) {
     lastX = e.clientX
   }
   const reduced = matchMedia('(prefers-reduced-motion: reduce)')
-  return (profile, now) => {
+  return (profile, now, equipment) => {
     if (now - last < 1000 / 24) return
     last = now
     const w = canvas.clientWidth, h = canvas.clientHeight
@@ -75,96 +111,184 @@ function makePreview(canvas) {
     camera.position.set(4 * Math.sin(angle), 1.38, 1.84 - 4 * Math.cos(angle))
     camera.lookAt(0, 0.745, 1.84)
     camera.updateProjectionMatrix()
-    draw(p, target, reduced.matches ? 1 : now / 1000, false, false, 0, 0, 0, null, null, null, profile.track, profile.id)
+    draw(p, target, reduced.matches ? 1 : now / 1000, false, false, 0, 0, 0, null, null, null, profile.track, profile.id, null, equipment)
     renderer.render(scene, camera)
   }
 }
 
-export function setupRoster(onSelect) {
-  const dialog = $('characters')
-  let selected = athletes.ma, preview, render
-  const choices = document.querySelector('.athlete-choice')
-  const list = $('characterList')
-  for (const profile of players) {
-    const button = document.createElement('button')
-    button.type = 'button'
-    button.dataset.athleteId = profile.id
-    const label = document.createElement('b')
-    label.textContent = profile.name
-    button.append(label)
-    button.onclick = () => select(profile)
-    choices.append(button)
-    const option = document.createElement('button')
+export function setupRoster(onSelect, getEquipment) {
+  const dialog = $('characters'), list = $('characterList'), search = $('rosterSearch')
+  const filters = [...$('rosterFilters').children]
+  let selected, current, preview, render, onPick, equipment
+  let visible, savedScroll = 0
+  const cards = players.map((profile, i) => {
+    const option = element('button')
+    option.type = 'button'
     option.dataset.profile = profile.id
-    const pic = document.createElement('img')
-    pic.src = 'assets/' + profile.id + '.webp'
+    option.style.setProperty('--player', profile.color)
+    const pic = element('img')
+    pic.loading = 'lazy'
     pic.alt = ''
-    option.append(pic, label.cloneNode(true))
-    option.onclick = () => inspect(profile)
+    pic.src = 'assets/' + profile.id + '.webp'
+    const caption = element('span')
+    caption.append(element('b', profile.name), element('small', profile.type))
+    const marker = element('strong', '✓ 出场')
+    const number = element('i', String(i + 1).padStart(2, '0'))
+    number.setAttribute('aria-hidden', 'true')
+    option.append(number, pic, marker, caption)
+    option.onclick = () => {
+      savedScroll = list.scrollTop
+      inspect(profile)
+    }
     list.append(option)
-  }
+    const skills = skillsOf(profile)
+    const keywords = [profile.name, profile.type, profile.style, ...skills.map(s => s.name),
+      profile.jpenBackhandAttack ? '日式直板 直板反手攻' : ''].join(' ').toLowerCase()
+    return { profile, option, marker, skills, keywords }
+  })
+
   function select(profile) {
     selected = profile
-    $('homePortrait').src = 'assets/' + selected.id + '.webp'
-    $('homeCharacterName').textContent = selected.name
-    const poster = ['captain', 'heart', 'xiaozhan'].includes(selected.id) ? selected.id : 'ma'
+    $('homePortrait').src = 'assets/' + profile.id + '.webp'
+    $('homeCharacterName').textContent = profile.name
+    const poster = ['captain', 'heart', 'xiaozhan', 'dazuo', 'gibbon', 'liuge'].includes(profile.id) ? profile.id : 'ma'
     document.querySelector('.blue-shot').src = 'assets/' + poster + '-shot.webp'
-    $('roomCharacters').textContent = '出场角色　' + selected.name + '　›'
-    $('soloTrait').textContent = skillText[selected.id]?.summary ?? selected.type + '　/　' + selected.style
-    for (const button of choices.children)
-      button.setAttribute('aria-pressed', String(button.dataset.athleteId === selected.id))
-    onSelect(selected)
-    try { localStorage.setItem(key, selected.id) } catch {}
+    $('roomCharacters').textContent = '出场角色　' + profile.name + '　›'
+    showChoice($('soloCharacters'), profile)
+    onSelect(profile)
+    try { localStorage.setItem(key, profile.id) } catch {}
+  }
+
+  let activeFilter = 'all'
+  function filter(kind = activeFilter) {
+    activeFilter = kind
+    for (const button of filters) button.setAttribute('aria-pressed', String(button.dataset.filter === kind))
+    const term = search.value.trim().toLowerCase()
+    visible = cards.filter(({ skills, keywords, option }) => {
+      const match = kind === 'all' || (kind === 'basic' ? !skills.length :
+        skills.some(skill => kind === (skill.passive ? 'passive' : 'active')))
+      option.hidden = !match || !keywords.includes(term)
+      return !option.hidden
+    })
+    list.scrollTop = 0
+    $('noPlayers').hidden = visible.length !== 0
+    $('rosterCount').textContent = visible.length + ' / ' + players.length + ' 位角色'
+  }
+  function clearFilters() {
+    search.value = ''
+    filter('all')
+  }
+  filters.forEach(button => { button.onclick = () => filter(button.dataset.filter) })
+  search.oninput = () => filter()
+  $('clearRoster').onclick = () => { clearFilters(); search.focus() }
+
+  function view(detail) {
+    $('gallery').hidden = $('rosterTitle').hidden = detail
+    $('playerDetails').hidden = $('backCharacters').hidden = $('browsePlayers').hidden = !detail
+    dialog.setAttribute('aria-labelledby', detail ? 'characterName' : 'characterHeading')
+    dialog.scrollTop = 0
   }
   function inspect(profile) {
     preview = profile
-    const { skill, id, name } = profile
+    const i = visible.findIndex(card => card.profile === profile)
     dialog.style.setProperty('--player', profile.color)
     $('characterIndex').textContent = String(players.indexOf(profile) + 1).padStart(2, '0')
-    $('characterName').textContent = name
+    $('playerPosition').textContent = (i + 1) + ' / ' + visible.length
+    $('prevPlayer').disabled = $('nextPlayer').disabled = visible.length < 2
+    $('characterName').textContent = profile.name
     $('characterStyle').textContent = profile.style
     $('characterType').textContent = profile.type
     $('characterTrait').textContent = profile.trait
-    showRatings(profile)
-    $('skillKey').hidden = !skill || !!skill.passive
-    $('skillName').textContent = skill?.name || '默认角色'
-    $('skillTime').textContent = skill?.passive ? '被动 · 无冷却' : skill ? '冷却 ' + skill.cooldown + ' 回合' : '无主动技能'
-    $('skillDescription').textContent = skillText[id]?.detail ??
-      (id === 'ma'
-        ? '引拍幅度大，转肩后向前送拍。适合练习正手进攻和连续弧圈。'
-        : '站位更宽，重心更低，反手收拍紧凑。适合练习近台快拨和反手衔接。')
-    $('useCharacter').textContent = selected === profile ? '已选用 · 返回' : '选用' + name
-    for (const option of list.children) {
-      option.setAttribute('aria-pressed', String(option.dataset.profile === id))
-      option.classList.toggle('equipped', option.dataset.profile === selected.id)
-    }
-  }
-  function open() {
-    inspect(selected)
-    dialog.showModal()
+    const equipped = athlete(profile.id, equipment)
+    showRatings(equipped)
+    showSkills(equipped)
+    $('useCharacter').textContent = current === profile ? '已选用 · 返回' :
+      (onPick ? '本局选用' : '选用') + profile.name
+    const entering = $('playerDetails').hidden
+    view(true)
+    if (entering) $('backCharacters').focus({ preventScroll: true })
     render ??= makePreview($('characterModel'))
-    render(preview, performance.now())
-    list.children[players.indexOf(selected)].focus({ preventScroll: true })
+    render(profile, performance.now(), equipment)
   }
-  dialog.onkeydown = (e) => {
-    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
+  function back() {
+    const card = visible.find(card => card.profile === preview)
+    preview = null
+    view(false)
+    list.scrollTop = savedScroll
+    card.option.focus({ preventScroll: true })
+    card.option.scrollIntoView({ block: 'nearest' })
+  }
+  function browse(step) {
+    const index = visible.findIndex(card => card.profile === preview)
+    inspect(visible[(index + step + visible.length) % visible.length].profile)
+  }
+  function open(pick, accept, kit) {
+    current = pick ?? selected
+    onPick = accept
+    equipment = kit ?? getEquipment()
+    preview = null
+    view(false)
+    clearFilters()
+    for (const { profile, option, marker } of cards) {
+      marker.hidden = profile !== current
+      option.classList.toggle('equipped', profile === current)
+    }
+    dialog.showModal()
+    const card = cards.find(card => card.profile === current).option
+    card.focus({ preventScroll: true })
+    card.scrollIntoView({ block: 'nearest' })
+  }
+  dialog.oncancel = e => {
+    if (preview) { e.preventDefault(); back() }
+  }
+  dialog.onkeydown = e => {
+    if (e.isComposing) return
+    if (e.target === search) {
+      if (e.key === 'Escape' && search.value) {
+        e.preventDefault()
+        search.value = ''
+        filter()
+      }
+      if (e.key === 'Enter' && visible.length) {
+        e.preventDefault()
+        visible[0].option.click()
+      }
+      if (e.key === 'ArrowDown' && visible.length) {
+        e.preventDefault()
+        visible[0].option.focus()
+      }
+      return
+    }
+    if (preview && ['ArrowLeft', 'ArrowRight'].includes(e.key)) {
+      e.preventDefault()
+      browse(e.key === 'ArrowLeft' ? -1 : 1)
+      return
+    }
+    const i = visible.findIndex(card => card.option === e.target)
+    if (i < 0 || !e.key.startsWith('Arrow')) return
     e.preventDefault()
-    const i = (players.indexOf(preview) + (e.key === 'ArrowLeft' ? -1 : 1) + players.length) % players.length
-    inspect(players[i])
-    list.children[i].focus({ preventScroll: true })
+    const columns = getComputedStyle(list).gridTemplateColumns.split(' ').length
+    const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -columns, ArrowDown: columns }[e.key]
+    visible[(i + step + visible.length) % visible.length].option.focus()
   }
-  $('homeCharacters').onclick = $('soloCharacters').onclick = $('roomCharacters').onclick = open
+  $('backCharacters').onclick = back
+  $('prevPlayer').onclick = () => browse(-1)
+  $('nextPlayer').onclick = () => browse(1)
+  $('homeCharacters').onclick = $('soloCharacters').onclick = $('roomCharacters').onclick = () => open()
   $('closeCharacters').onclick = () => dialog.close()
   $('useCharacter').onclick = () => {
-    select(preview)
+    if (onPick) onPick(preview.id)
+    else if (selected !== preview) select(preview)
     dialog.close()
   }
   $('swapMotion').onchange = () => select($('swapMotion').checked ? athletes.fan : athletes.ma)
   let saved
   try { saved = localStorage.getItem(key) } catch {}
   select(athlete(saved))
-  return (now) => {
-    if (dialog.open) render(preview, now)
+  return {
+    open,
+    closePick() { if (onPick && dialog.open) dialog.close() },
+    draw(now) { if (dialog.open && preview) render(preview, now, equipment) },
   }
 }
 
@@ -179,6 +303,7 @@ function showRatings(profile) {
   const labels = chart.querySelectorAll('tspan')
   chart.setAttribute('aria-label', axes.map(([key, title]) => title + ' ' + profile[key]).join('，') + '，单项满分 100')
   $('ratingTotal').textContent = axes.reduce((sum, [key]) => sum + profile[key], 0)
+  $('ratingContext').textContent = profile.blade === 'jpen' ? '含日直加成' : '单项上限 100'
   const points = axes.map(([key], i) => {
     const value = profile[key]
     labels[i].textContent = value
@@ -214,6 +339,26 @@ export function skillHud(game, set) {
   button.classList.toggle('active', game.skillActive)
   button.classList.toggle('passive', !!skill.passive)
   set('skillLabel', skill.name)
+  if (skill === jpenSkill) {
+    const attack = '反手攻 ≥ ' + pct(skill.attackPower)
+    set('skillStatus', game.equipment.blade !== 'jpen' ? '需装备日式直板' :
+      game.training ? '出台球 · ' + attack : '六维 +' + skill.bonus + ' · ' + attack)
+    return
+  }
+  if (skill === reachSkill) {
+    set('skillStatus', '范围 +' + Math.round(reachSkill.extra * 100) + ' cm · 回球增强')
+    return
+  }
+  if (skill === shoutSkill) {
+    const [me, rival] = game.conditions
+    const gain = Math.min(shoutBoost(game.conditions), 100 - Math.round(me.morale))
+    const loss = Math.min(skill.loss, Math.round(rival.morale))
+    const energy = Math.min(skill.stamina, conditionProfile(me).stamina - Math.round(me.stamina))
+    const preview = '士气 +' + gain + ' / −' + loss + (energy ? '　体力 +' + energy : '')
+    set('skillStatus', game.skillCooldown ? '冷却 ' + game.skillCooldown + ' 回合'
+      : game.skillActive ? '本分已发动' : game.canUseSkill ? preview : '等待开球')
+    return
+  }
   if (skill === heartSkill) {
     const state = form(game.conditions[0])
     const delta = (value) => (Math.round(value * 100) > 0 ? '+' : '') + pct(value)
@@ -230,8 +375,10 @@ export function skillHud(game, set) {
     set('skillStatus', hand ? (hand === 1 ? '右键换反手' : '左键换正手') : '被动常驻')
     return
   }
+  const pvp = game.online && !game.ranked
   const status = game.skillCooldown ? '冷却 ' + game.skillCooldown + ' 回合'
+    : game.skillActive && pvp ? (game.rally ? '随机旋转已发动' : '随机旋转已就绪')
     : game.skillActive ? (game.kind === 2 ? '本分已生效' : game.phase === 'ready' ? '切换勾手' : '未用勾手')
-    : game.canUseSkill ? '抛球前发动' : '等待发球'
+    : game.canUseSkill ? (pvp ? '抛球前按 C 随机加旋' : '抛球前发动') : '等待发球'
   set('skillStatus', status)
 }

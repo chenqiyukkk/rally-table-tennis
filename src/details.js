@@ -1,6 +1,9 @@
 import * as T from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { mesh, box, PI } from './arena.js'
+import { mesh, PI } from './arena.js'
+import { R } from './physics.js'
+import { normalizeEquipment } from './equipment.js'
+import { buildRacket } from './racket.js'
 
 // Small pieces within one rigid part share a draw call.
 const sphere = new T.SphereGeometry(1, 15, 10)
@@ -51,37 +54,55 @@ export function combine(p) {
 
 export const bladeCenter = 0.13
 export const wristOffset = new T.Vector3(-0.028, -0.041, 0.016)
-export function shakehand(bat, skin) {
-  const shape = new T.Shape()
-  shape.moveTo(-0.014, 0.042)
-  shape.bezierCurveTo(-0.033, 0.061, -0.076, 0.058, -0.076, 0.131)
-  shape.bezierCurveTo(-0.076, 0.229, 0.076, 0.229, 0.076, 0.131)
-  shape.bezierCurveTo(0.076, 0.058, 0.033, 0.061, 0.014, 0.042)
-  shape.closePath()
-  const layer = (color, z, depth, inset) => {
-    const geo = new T.ExtrudeGeometry(shape, {
-      depth,
-      curveSegments: 30,
-      bevelThickness: 0.00045,
-      bevelSize: 0.0005,
-      bevelSegments: 2,
-    })
-    const o = mesh(geo, color, bat, 0, bladeCenter * inset, z - depth / 2)
-    o.scale.set(1 - inset, 1 - inset, 1)
+const penWrist = new T.Vector3(0.051, -0.004, 0.043)
+const stock = normalizeEquipment()
+
+// One fixed wrist anchor per grip. Retain at most one assembly per blade,
+// detach the inactive hand entirely, and recolour the sheets in place.
+// A null skin gives the equipment menu the same bat without a hand.
+export function createGrip(bat, skin) {
+  const models = new Map()
+  let current
+  const grip = {
+    bladeCenter,
+    get wristOffset() { return current.jpen ? penWrist : wristOffset },
+    get contactRadius() { return R + (current.jpen ? 0.0088 : 0.007) },
+    pinch(amount) {
+      if (current.hand) current.hand.morphTargetInfluences[0] = amount
+    },
+    equip(config) {
+      const equipment = config ?? stock
+      const jpen = equipment.blade === 'jpen'
+      if (current?.jpen !== jpen) {
+        if (current) bat.remove(current.root)
+        if (!models.has(jpen)) {
+          const root = new T.Group()
+          const dress = buildRacket(root, jpen, combine)
+          const hand = skin && heldGrip(root, skin, jpen ? penholdHand : playingHand)
+          models.set(jpen, { jpen, root, hand, dress })
+        }
+        current = models.get(jpen)
+        bat.add(current.root)
+        grip.pinch(0)
+      }
+      const { forehand, backhand } = equipment
+      if (current.frontType !== forehand.type || current.frontColor !== forehand.color ||
+          current.backType !== backhand?.type || current.backColor !== backhand?.color) {
+        current.dress(equipment)
+        current.frontType = forehand.type
+        current.frontColor = forehand.color
+        current.backType = backhand?.type
+        current.backColor = backhand?.color
+      }
+      return grip
+    },
   }
-  layer(0xe4bc87, 0, 0.006, 0)
-  for (const s of [-1, 1]) {
-    layer(0x623d31, s * 0.002, 0.0003, 0)
-    layer(s === 1 ? 0xca1827 : 0x18171b, s * 0.005, 0.0038, 0.014)
-    box(bat, 0x402d24, 0, 0.003, s * 0.007, 0.029, 0.103, 0.008)
-    box(bat, 0xe1b17c, 0, 0.003, s * 0.011, 0.008, 0.102, 0.001)
-    box(bat, 0x293d60, -0.006, 0.003, s * 0.011, 0.003, 0.102, 0.001)
-  }
-  box(bat, 0xc29871, 0, 0.005, 0, 0.03, 0.112, 0.008)
-  form(bat, 0x29324a, [0, -0.049, 0], [0.018, 0.004, 0.012])
-  combine(bat)
-  const hand = playingHand(skin, 0)
-  const pinch = playingHand(skin, 1)
+  return grip.equip(stock)
+}
+
+function heldGrip(bat, skin, build) {
+  const hand = build(skin, 0)
+  const pinch = build(skin, 1)
   // Identical topology lets the fingers relax without teleporting or
   // fading the entire hand. The palm and the wrist anchor stay fixed.
   for (const channel of ['position', 'normal']) {
@@ -90,9 +111,44 @@ export function shakehand(bat, skin) {
   hand.updateMorphTargets()
   hand.name = 'Grip'
   bat.add(hand)
-  return (amount) => {
-    hand.morphTargetInfluences[0] = amount
+  return hand
+}
+
+function penholdHand(skin, pinch) {
+  const hand = new T.Group()
+  // +Z faces the player. The wrist approaches diagonally from the thumb
+  // side. Keep the web on the sides of the blade, clear of the cork hook.
+  form(hand, skin, [0.032, 0.009, 0.039], [0.043, 0.031, 0.023], [0, 0.15, -0.56])
+  form(hand, skin, [0.014, 0.022, 0.032], [0.045, 0.034, 0.022], [0, 0.12, -0.29])
+  form(hand, skin, [-0.004, 0.035, 0.029], [0.035, 0.025, 0.019], [0.18, 0.06, 0.3])
+  const thumb = [0.012 + 0.004 * pinch, 0.064, -0.0183]
+  sweep(hand, skin, [
+    [0.051, 0.002, 0.042], [0.04, 0.011, 0.022], [0.034, 0.018, -0.004],
+    [0.028, 0.035, -0.018], [0.024, 0.049, -0.021], thumb,
+  ], [0.021, 0.020, 0.016, 0.014, 0.012, 0.010], 14)
+  form(hand, skin, thumb, [0.010, 0.011, 0.010])
+  const index = [-0.007 - pinch * 0.002, 0.061, -0.0145]
+  sweep(hand, skin, [
+    [-0.013, 0.026, 0.031], [-0.028, 0.022, 0.013], [-0.032, 0.023, -0.011],
+    [-0.028, 0.039, -0.022], [-0.021, 0.056, -0.021], index,
+  ], [0.016, 0.014, 0.012, 0.011, 0.009, 0.008], 14)
+  form(hand, skin, index, [0.009, 0.008, 0.008])
+  // Middle finger against the pad; ring and little fingers lie almost
+  // parallel, lifting progressively on service. No wrap under the handle.
+  for (let i = 0; i < 3; i++) {
+    const x = -0.026 + 0.019 * i
+    const y = [0.121, 0.118, 0.101][i]
+    const lift = pinch * [0.002, 0.009, 0.017][i]
+    const tip = [x + 0.033 - i * 0.003, y, 0.013 + 0.002 * i + lift]
+    sweep(hand, skin, [
+      [x + 0.009, 0.037, 0.032], [x, 0.052, 0.027],
+      [x + 0.008, 0.074, 0.019 + lift * 0.3],
+      [x + 0.019, y - 0.017, 0.0165 + lift * 0.77], tip,
+    ], [0.014, 0.012, 0.010, 0.0087, 0.0077])
+    form(hand, skin, tip, [0.0078, 0.008, 0.0077])
   }
+  combine(hand)
+  return hand.children[0]
 }
 
 function playingHand(skin, pinch) {

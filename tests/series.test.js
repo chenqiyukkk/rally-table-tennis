@@ -18,7 +18,7 @@ test('BO1/3/5/7 alternate the first server and reset per-game resources, includi
       assert.equal(g.conditions[0].stamina, 80)
       assert.equal(g.conditions[0].timeoutUsed, false)
       assert.equal(g.skillCooldown, 0)
-      assert.deepEqual(g.cards, [0, 0])
+      assert.deepEqual(g.credits, [2, index ? 1 : 2])
       g.score = [10, 10]
       g.conditions[0].timeoutUsed = true
       g.conditions[1].timeoutUsed = true
@@ -33,7 +33,7 @@ test('BO1/3/5/7 alternate the first server and reset per-game resources, includi
       g.point(first, 'advantage')
       g.ready()
       g.conditions[0].stamina = 13
-      g.cards[1] = 1
+      g.credits[1] = 1
       g.skillCooldown = 2
       g.point(first, 'won')
       assert.equal(g.phase, 'over')
@@ -44,6 +44,7 @@ test('BO1/3/5/7 alternate the first server and reset per-game resources, includi
     }
     assert.deepEqual(g.series.wins, [(best + 1) / 2, (best - 1) / 2])
     g.reset()
+    assert.deepEqual(g.credits, [2, 2])
     assert.equal(g.series.bestOf, best)
     assert.deepEqual(g.series.scores, [])
   }

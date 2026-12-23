@@ -3,6 +3,8 @@
 import { chromium } from 'playwright-core'
 import assert from 'node:assert/strict'
 import { Match } from '../server/match.js'
+import { lockPicks } from './pvp-picks.mjs'
+import { dismissUpdate } from './dismiss-update.mjs'
 
 const browser = await chromium.launch({ channel: 'chrome', args: ['--enable-unsafe-swiftshader'] })
 try {
@@ -31,14 +33,25 @@ try {
     socket = ws
     ws.onMessage(raw => {
       const msg = JSON.parse(raw)
-      if (msg.op === 'create') return publish(true)
+      const me={name:'测试一',likes:0},rival={name:'测试二',likes:0}
+      if (msg.op === 'login')return ws.send(JSON.stringify({profile:me}))
+      if (msg.op === 'create')return ws.send(JSON.stringify({paired:{me,rival,id:'fixture',code:'ABCDEF',serve:true}}))
+      if (msg.op === 'lockCharacter')
+        return ws.send(JSON.stringify({ locked: [msg.v, 'fan'], equipmentLocked: [false, true] }))
+      if (msg.op === 'lockEquipment') return publish(true)
+      if (msg.op === 'ping') return ws.send('{"pong":true}')
+      if (msg.op === 'rematch')msg.op='charge'
       match.input(0, msg)
       if (msg.op !== 'motion') publish()
     })
   })
   await page.goto('http://localhost/index.html')
+  await dismissUpdate(page)
   await page.click('#homePvp')
+  await page.fill('#playerName','测试一')
+  await page.click('#login')
   await page.click('#createRoom')
+  await lockPicks(page)
   await page.waitForSelector('#lobby', { state: 'hidden' })
   await page.keyboard.press('v')
   await page.waitForSelector('#court canvas[data-view=first]', { state: 'attached' })

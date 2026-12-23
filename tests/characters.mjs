@@ -2,28 +2,35 @@
 import { chromium } from 'playwright-core'
 import { spawn } from 'node:child_process'
 import assert from 'node:assert/strict'
+import { lockPicks } from './pvp-picks.mjs'
+import { dismissUpdate } from './dismiss-update.mjs'
 
 import { createServer } from 'node:http'
 import { readFile } from 'node:fs/promises'
 import { extname } from 'node:path'
+import { mkdtempSync, rmSync, rmdirSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+const state=mkdtempSync(join(tmpdir(),'rally-characters-'))
 
 const origin = 'http://127.0.0.1:5173'
 const types = {
   '.html': 'text/html; charset=utf-8',
+  '.mp3': 'audio/mpeg',
   '.webp': 'image/webp',
   '.js': 'text/javascript',
   '.css': 'text/css',
 }
 const web = createServer(async (req, res) => {
   const path = new URL(req.url, origin).pathname.slice(1)
-  if (!/^(index\.html|rally\.js|style\.css|assets\/[a-z-]+\.webp)$/.test(path))
+  if (!/^(index\.html|rally\.js|style\.css|assets\/[a-z-]+\.webp|assets\/yoshi\.mp3)$/.test(path))
     return res.writeHead(404).end()
   res.setHeader('Content-Type', types[extname(path)])
   res.end(await readFile(path))
 })
 await new Promise((resolve) => web.listen(5173, '127.0.0.1', resolve))
 const server = spawn(process.execPath, ['server/index.js'], {
-  env: { ...process.env, RALLY_ORIGIN: origin },
+  env: { ...process.env, RALLY_ORIGIN: origin, STATE_DIRECTORY: state },
   windowsHide: true,
   stdio: 'inherit',
 })
@@ -43,6 +50,7 @@ try {
       page.setDefaultTimeout(8500)
       page.on('pageerror', (e) => errors.push(e.message))
       await page.goto(origin + '/index.html')
+      await dismissUpdate(page)
       return page
     }),
   )
@@ -56,6 +64,9 @@ try {
     ['waixie', [64, 93, 99, 84, 60, 100]],
     ['heart', [91, 96, 74, 89, 68, 82]],
     ['xiaozhan', [87, 84, 95, 68, 70, 96]],
+    ['gibbon', [52, 98, 92, 90, 75, 93]],
+    ['dazuo', [88, 95, 80, 87, 67, 83]],
+    ['liuge', [97, 94, 76, 86, 66, 81]],
   ]) {
     await host.click('[data-profile="' + id + '"]')
     const chart = host.locator('#attributeChart')
@@ -69,18 +80,35 @@ try {
     })
     assert.deepEqual(plotted, ratings)
     shapes.add(await host.getAttribute('#attributeShape', 'points'))
+    if (id === 'dazuo') {
+      assert.deepEqual(await host.locator('#skillList article b').allTextContents(), ['天生的左手将', '哟西！'])
+      assert.equal(await host.innerText('#skillList .active kbd'), 'C')
+      assert.equal(await host.innerText('#skillList .active small'), '冷却 3 回合')
+    }
+    if (id === 'liuge') {
+      assert.equal(await host.innerText('#skillList .passive b'), '日直精通')
+      assert.match(await host.innerText('#skillList'), /需装备日式直板[\s\S]*55%[\s\S]*反手攻/)
+      assert.ok(await host.isHidden('#skillList kbd'))
+    }
+    await host.click('#backCharacters')
   }
-  assert.equal(shapes.size, 6)
+  assert.equal(shapes.size, 9)
   await host.click('[data-profile="captain"]')
+  assert.match(await host.innerText('#skillList'), /联机.*随机加旋.*人机.*80%/)
   await host.click('#rotateRight')
   await host.click('#useCharacter')
   await host.reload()
   assert.equal(await host.innerText('#homeCharacterName'), '队长')
   await host.click('#homeSolo')
-  assert.equal(await host.getAttribute('[data-athlete-id="captain"]', 'aria-pressed'), 'true')
+  assert.match(await host.innerText('#soloName'), /队长/)
   await host.click('#soloBack')
   await host.click('#homePvp')
   await guest.click('#homePvp')
+  for (const [i,p] of pages.entries()){
+    await p.fill('#playerName','球员'+i)
+    await p.click('#register')
+    await p.waitForSelector('#roomOptions')
+  }
   await guest.click('#roomCharacters')
   await guest.click('[data-profile="fan"]')
   await guest.click('#useCharacter')
@@ -89,9 +117,14 @@ try {
   await host.waitForSelector('#shareCode')
   await guest.fill('#roomCode', await host.innerText('#shareCode'))
   await guest.click('#joinRoom button')
-  await Promise.all(
-    pages.map((p) => p.waitForFunction(() => document.getElementById('opponent').textContent === '对手')),
-  )
+  await host.waitForSelector('#pickCharacter')
+  assert.match(await host.innerText('#pickName'), /队长/)
+  await host.click('#pickCharacter')
+  await host.click('[data-profile=captain]')
+  assert.match(await host.innerText('#skillList'), /藏锋[\s\S]*随机加旋/)
+  await host.click('#useCharacter')
+  for (const p of pages) await lockPicks(p)
+  await host.waitForFunction(()=>document.getElementById('opponent').textContent==='球员1')
   await guest.waitForFunction(() => document.getElementById('theirAthlete').textContent === '队长')
   assert.equal(await host.innerText('#theirAthlete'), '小橙')
   const stats = async (p, prefix) =>
@@ -112,19 +145,19 @@ try {
     await guest.waitForSelector('#challengeServe')
   }
   await serve()
-  await guest.keyboard.press('j')
+  assert.equal(await guest.innerText('#challengeServe kbd'), '空格')
+  await guest.keyboard.press('Space')
   for (const p of pages) {
-    await p.waitForSelector('#toast')
-    assert.match(await p.innerText('#pointReason'), /黄牌警告/)
-    assert.equal(await p.innerText('#me'), '0')
+    await p.waitForSelector('#reviewPanel')
+    assert.equal(await p.textContent('#me'), '0')
+    assert.equal(await p.getAttribute('#court canvas', 'data-view'), 'review')
   }
-  await host.waitForSelector('#hookOption')
-  assert.match(await guest.innerText('#serveCards'), /对方 1/)
-  await serve()
-  await guest.keyboard.press('j')
+  await guest.waitForSelector('#reviewPanel[data-result=fault]')
+  assert.match(await guest.innerText('#reviewTitle'), /确认遮挡/)
   await host.waitForFunction(() => document.getElementById('them').textContent === '1')
   await guest.waitForFunction(() => document.getElementById('me').textContent === '1')
   await host.waitForSelector('#hookOption')
+  assert.ok(await guest.isEnabled('#timeoutButton'))
   await guest.keyboard.press('t')
   for (const page of pages) await page.waitForSelector('#timeoutPanel')
   assert.equal(await guest.innerText('#timeoutTitle'), '我方战术暂停')
@@ -139,8 +172,16 @@ try {
   assert.ok(await host.isEnabled('#timeoutButton'))
   assert.ok(await guest.isDisabled('#timeoutButton'))
   await host.keyboard.press('c')
-  await host.waitForFunction(() => document.getElementById('skillStatus').textContent === '本分已生效')
-  await serve()
+  await host.waitForFunction(() => document.getElementById('skillStatus').textContent === '随机旋转已就绪')
+  await host.keyboard.press('e')
+  await host.waitForFunction(() => document.getElementById('kind').textContent === '砍式发球')
+  await host.keyboard.press('Space')
+  await host.mouse.click(500, 340)
+  await guest.waitForFunction(() => document.getElementById('hint').textContent.includes('藏锋'))
+  for (const id of ['readServe', 'spinMonitor']) assert.ok(await guest.isHidden('#' + id))
+  assert.ok(await guest.isVisible('#challengeServe'))
+  assert.doesNotMatch(await guest.innerText('#shot'), /旋/)
+  assert.ok(await host.isVisible('#spinMonitor'))
   // Let this one through so the two-point cooldown is deterministic.
   await host.waitForFunction(() => document.getElementById('skillStatus').textContent === '冷却 2 回合')
   await guest.waitForSelector('#spin')
@@ -156,10 +197,11 @@ try {
   await Promise.all(pages.map((page) => page.reload()))
   for (const [page, id, name] of [[host, 'heart', '大心脏'], [guest, 'xiaozhan', '削球手']]) {
     await page.click('#homePvp')
+    await page.click('#login')
     await page.click('#roomCharacters')
     await page.click('[data-profile="' + id + '"]')
-    assert.equal(await page.innerText('#skillName'), name)
-    assert.ok(await page.isHidden('#skillKey'))
+    assert.equal(await page.innerText('#skillList .passive b'), name)
+    assert.ok(await page.isHidden('#skillList kbd'))
     await page.click('#useCharacter')
     await page.locator('#homePortrait, .blue-shot').evaluateAll(images => Promise.all(images.map(img => img.decode())))
   }
@@ -167,6 +209,7 @@ try {
   await host.waitForSelector('#shareCode')
   await guest.fill('#roomCode', await host.innerText('#shareCode'))
   await guest.click('#joinRoom button')
+  for (const p of pages) await lockPicks(p)
   await host.waitForFunction(() => document.getElementById('theirAthlete').textContent === '削站')
   await guest.waitForFunction(() => document.getElementById('theirAthlete').textContent === '大心脏')
   assert.deepEqual(await stats(host, 'their'), [96, 70])
@@ -174,12 +217,54 @@ try {
   assert.match(await host.innerText('#skillStatus'), /响应 -4%.*偏差 \+6%/)
   assert.match(await guest.innerText('#skillStatus'), /出台下切.*35%/)
   for (const page of pages) assert.ok(await page.isDisabled('#skillButton'))
+  // The receiver can shout before the server touches the ball.
+  await Promise.all(pages.map((page) => page.reload()))
+  for (const page of pages) {
+    await page.click('#homePvp')
+    await page.click('#login')
+    await page.waitForSelector('#roomOptions')
+  }
+  await host.click('#createRoom')
+  await host.waitForSelector('#shareCode')
+  await guest.fill('#roomCode', await host.innerText('#shareCode'))
+  await guest.click('#joinRoom button')
+  for (const [page,id] of [[host,'gibbon'],[guest,'dazuo']]) {
+    const saved = await page.evaluate(() => localStorage.getItem('rally.athlete'))
+    await page.click('#pickCharacter')
+    await page.click('[data-profile="' + id + '"]')
+    await page.click('#useCharacter')
+    assert.equal(await page.evaluate(() => localStorage.getItem('rally.athlete')), saved)
+  }
+  for (const page of pages) await lockPicks(page)
+  await guest.waitForFunction(() => document.getElementById('theirAthlete').textContent === '长臂猿')
+  assert.equal(await host.innerText('#skillLabel'), '长臂护台')
+  assert.equal(await guest.innerText('#skillLabel'), '哟西！')
+  assert.match(await guest.innerText('#skillStatus'), /士气 \+14/)
+  await guest.keyboard.press('c')
+  await Promise.all(pages.map(page => page.waitForSelector('#shout:not([hidden])')))
+  assert.match(await host.innerText('#shout'), /对手大左/)
+  assert.match(await guest.innerText('#shout'), /我方大左/)
+  if (process.env.CAPTURE) {
+    await guest.waitForTimeout(300)
+    await Promise.all(pages.map((page, seat) => page.screenshot({ path: '.deploy/shout-' + seat + '.jpg' })))
+  }
+  // Wait for both meters to finish sliding on both seats.
+  await Promise.all([host, guest].map((page, seat) => page.waitForFunction(
+    ([mine, theirs]) => Number(document.querySelectorAll('#theirResources b')[1]?.textContent) === theirs &&
+      Number(document.querySelectorAll('#myResources b')[1]?.textContent) === mine,
+    seat ? [81, 67] : [67, 81],
+  )))
+  assert.deepEqual(await stats(host, 'their'), [83, 81])
+  assert.deepEqual(await stats(guest, 'their'), [93, 67])
+  assert.ok(await guest.isDisabled('#skillButton'))
   assert.deepEqual(errors, [])
   console.log(
-    'Roster, persistence, two live local seats, challenge, warning, penalty, skill and service rotation passed.',
+    'Roster, persistence, two live local seats, challenge, review, penalty, skill and service rotation passed.',
   )
 } finally {
   web.close()
   server.kill()
   await browser.close()
+  rmSync(join(state,'players.json'),{force:true})
+  rmdirSync(state)
 }

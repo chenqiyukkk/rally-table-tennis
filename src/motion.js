@@ -123,7 +123,17 @@ export function movementYaw(camera, base = viewYaw(camera)) {
   return Math.atan2(Math.sin(yaw), Math.cos(yaw))
 }
 
-export const diveTiming = { plant: 0.3, turn: 0.47, rise: 1.15, push: 1.22, ready: 1.42 }
+export const diveTiming = { cut: 1.05, plant: 0.3, turn: 0.47, rise: 1.15, push: 1.22, ready: 1.42 }
+
+// The cut shows contact through the palm plant. Continue from that pose
+// without replaying the fall or shortening the striker's recovery penalty.
+export function divePoseTime(player, now, cut) {
+  const swing = player.swing
+  if (swing?.label !== '倒地爆冲') return now
+  const { turn, push } = diveTiming
+  if (cut != null) return swing.time + turn * clamp(cut / diveTiming.cut, 0, 1) ** 1.35
+  return now + turn * clamp(1 - (now - swing.time) / push, 0, 1)
+}
 
 // Integrate two overlapping angular velocities. The follow-through starts
 // the turn on the way down. Pushing off the palm accelerates the same arc.
@@ -178,7 +188,7 @@ export const tossHeight = (charge) => 0.22 + 1.42 * charge ** 1.45
 export const zone = { min: 1.035, max: 1.355, ideal: 1.135 }
 
 export const brushThreshold = 0.14
-export function serviceStroke(kind, charge, height, y, motion = neutral, hand = styles[kind].hand) {
+export function serviceStroke(kind, charge, height, y, motion = neutral, hand = styles[kind].hand, direction = 1) {
   const timing = clamp(1 - Math.abs(y - zone.ideal) * 2.35, 0.45, 1)
   const power = clamp(0.24 + 0.53 * charge + 0.48 * motion.speed, 0, 1)
   const friction = (65 + power * 93) * (1 + 0.34 * Math.sqrt(height / 1.64)) * (0.68 + 0.32 * timing)
@@ -190,7 +200,7 @@ export function serviceStroke(kind, charge, height, y, motion = neutral, hand = 
     return raw - Math.sign(raw) * excess * 0.73
   }
   const top = brush(0, motion.up, 131)
-  const side = brush(-hand * 0.19, motion.across, 97)
+  const side = brush(-direction * hand * 0.19, motion.across, 97)
   const depth = clamp(0.52 + 0.66 * power + 0.16 * motion.pitch + top * 0.00165, 0.42, 1.27)
   return { hand, top, side, power, depth, aim: motion.aim * 0.605, timing }
 }
@@ -203,10 +213,18 @@ export function spinName(top, side) {
 
 // Residual incoming rotation at the rubber after bounce. The lift used to
 // absorb underspin depends on the player's action, contact quality and brush.
-export function receiveEffect(b, power, motion, fit, s) {
-  const absorb = clamp(0.17 + 0.72 * power + 0.43 * motion.up + 0.23 * fit, 0, 1)
+export function receiveEffect(b, power, motion, fit, s, randomSpin = false) {
   const down = Math.max(0, -b.top - 33)
   const up = Math.max(0, b.top - 40)
+  if (randomSpin) {
+    // A full charge alone cannot cancel the captain's spin. Brush against
+    // the vertical kick and aim against the lateral drift on the first return.
+    const grip = 1 - 0.2 * fit - 0.12 * power
+    const kick = clamp(up * 0.022 - down * 0.08, -1.6, 1.45)
+    const counter = clamp(-Math.sign(kick) * motion.up / 0.75, -0.5, 1)
+    return { dx: b.side * s * 0.023 * grip, dy: kick * grip * (1 - counter) }
+  }
+  const absorb = clamp(0.17 + 0.72 * power + 0.43 * motion.up + 0.23 * fit, 0, 1)
   const lift = Math.min(1.82, down * 0.14) * (1 - absorb)
   const rebound = up * 0.013 * (1 - clamp(0.36 + power * 0.55 - motion.up * 0.28, 0, 1))
   return { dy: rebound - lift, dx: b.side * s * 0.009 * (1 - absorb * 0.78) }
