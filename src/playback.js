@@ -23,6 +23,14 @@ function decodeSnapshot(previous, packet) {
 // Keep the decoded state immutable: deltas refer to it, never to the drawn pose.
 export class Playback {
   actionClocks = { human: null, ai: null }
+  posErr = { human: null, ai: null }
+  ballErr = null
+  prevSnap = null
+  renderedSnap = null
+  lastBall = null
+  lastShown = null
+  anchorTime = null
+  anchorAt = null
   emoteFrame(key, action, now) {
     // A delayed packet can have an earlier pose than the frame we just
     // displayed. Ease the phase error without ever reversing the camera.
@@ -102,35 +110,58 @@ export class Playback {
     g.human.grip = input.hand
     g.human.wind = g.power
   }
-  accept(packet,received) {
-    const prev=this.snapshot
+  accept(packet, received) {
+    const prev = this.snapshot
     // Local emote cancellation and preview poses must never become the
     // baseline of the next nested delta.
     let next = this.baseline = decodeSnapshot(this.baseline, packet)
     if (this.cancelledEmote && next.human?.emote?.seq === this.cancelledEmote)
       next = { ...next, human: { ...next.human, emote: null } }
-    if(next.diveCut==null || next.rally!==prev?.rally) this.cutShown=0
-    const continuous=prev && prev.phase===next.phase && prev.rally===next.rally &&
-      prev.server===next.server && !next.review && !prev.review && !next.timeout && !prev.timeout && prev.diveCut==null && next.diveCut==null && next.time>=prev.time &&
-      (received-this.received)<180
-    if(!continuous) this.shown=null
+    if (next.diveCut == null || next.rally !== prev?.rally) this.cutShown = 0
+    const continuous = prev && prev.phase === next.phase && prev.rally === next.rally &&
+      prev.server === next.server && !next.review && !prev.review && !next.timeout && !prev.timeout &&
+      prev.diveCut == null && next.diveCut == null && next.time >= prev.time &&
+      (received - this.received) < 300
+    const rate = next.simRate ?? prev?.simRate ?? 0.55
+    if (!continuous) {
+      this.shown = null
+      this.anchorTime = next.time
+      this.anchorAt = received
+      this.prevSnap = null
+      this.renderedSnap = null
+      this.posErr.human = this.posErr.ai = null
+      this.ballErr = null
+      this.lastBall = null
+      this.lastShown = null
+    } else {
+      // Track minimum-transit server clock asymmetrically: fast packets pull
+      // the anchor up briskly while delayed TCP jitter packets barely drag it back.
+      const pred = this.anchorAt != null
+        ? this.anchorTime + Math.max(0, received - this.anchorAt) / 1000 * rate
+        : next.time
+      const diff = next.time - pred
+      if (diff > 0.14 * rate || diff < -0.25 * rate) this.anchorTime = next.time
+      else this.anchorTime = pred + diff * (diff > 0 ? 0.45 : 0.06)
+      this.anchorAt = received
+      if (!this.prevSnap) this.prevSnap = prev
+    }
     if (this.preview && (!continuous || next.receiver !== 1 || !next.gojo || next.waiting)) this.preview = null
-    if(next.phase!=='point' || prev?.phase!=='point' || next.time<prev.time) this.purpleClock=null
-    this.received=received
-    this.snapshot=next
+    if (next.phase !== 'point' || prev?.phase !== 'point' || next.time < prev.time) this.purpleClock = null
+    this.received = received
+    this.snapshot = next
     return next
   }
-  render(g,now,elapsed) {
-    const s=this.snapshot
-    if(!s || s.waiting) return
-    const rate=s.simRate??g.rate
+  render(g, now, elapsed) {
+    const s = this.snapshot
+    if (!s || s.waiting) return
+    const rate = s.simRate ?? g.rate
     // During free flight the receiver cannot strike before the bounce.
     // Cover a short network gap here, but keep the original short horizon
     // near contact, during special effects and for all player movement.
     const freeFlight = s.phase === 'play' && s.remaining > 0 && !s.review && s.diveCut == null &&
       !s.gojo?.field && !s.rivalGojo?.field
     const horizon = freeFlight ? 0.16 : 0.09
-    const age=clamp((now-this.received)/1000,0,horizon)
+    const age = clamp((now - this.received) / 1000, 0, horizon)
     // The gesture clock always runs in real seconds, including between
     // points. Finish the last animation even after the final score packet.
     const over = s.phase === 'over'
@@ -139,22 +170,22 @@ export class Playback {
       if (p?.shoutAge == null && !p?.emote) continue
       const actor = { ...p }
       if (p.emote) actor.emote = this.emoteFrame(key, p.emote, now)
-      else advanceActions(actor, over ? Math.max(0, (now-this.received)/1000) : age)
+      else advanceActions(actor, over ? Math.max(0, (now - this.received) / 1000) : age)
       g[key] = actor
     }
-    if(s.timeout || over) return
-    if(s.review){
-      g.review={...s.review,age:s.review.age+age}
-      g.time=s.time
+    if (s.timeout || over) return
+    if (s.review) {
+      g.review = { ...s.review, age: s.review.age + age }
+      g.time = s.time
       return
     }
-    if(s.diveCut!=null){
+    if (s.diveCut != null) {
       // Animate the camera between snapshots, never the frozen ball. Only
       // the server releasing the cut can restart play on either seat.
       // Late packets must not pull the camera or the planted palm backwards.
-      this.cutShown=Math.max(this.cutShown,Math.min(diveTiming.cut,s.diveCut+age))
-      g.diveCut=this.cutShown
-      g.time=s.time
+      this.cutShown = Math.max(this.cutShown, Math.min(diveTiming.cut, s.diveCut + age))
+      g.diveCut = this.cutShown
+      g.time = s.time
       return
     }
     // Smooth the caster's pose and the shared ball effect between updates
@@ -177,48 +208,122 @@ export class Playback {
       }
       g[key] = { ...state, field: { ...field, age: Math.min(field.duration, progress) } }
     }
-    const target=s.time+age*rate
+    const anchorTarget = this.anchorAt != null
+      ? this.anchorTime + Math.max(0, now - this.anchorAt) / 1000 * rate
+      : s.time + age * rate
+    const target = clamp(anchorTarget, s.time, s.time + horizon * rate)
     // The frame interval can straddle a serve or hit. Only extrapolate
-    // from receipt of that new shot, then ease small clock corrections.
-    if(this.shown===null) this.shown=target
+    // from receipt of that new shot, then warp clock speed smoothly without freezing.
+    if (this.shown === null) this.shown = s.time + age * rate
     else {
-      const expected=this.shown+elapsed*rate
-      const time=clamp(expected+(target-expected)*.24,s.time,s.time+horizon*rate)
-      this.shown=Math.max(this.shown,time)
+      const error = target - this.shown
+      if (Math.abs(error) > 0.22 * rate) {
+        this.shown = target
+      } else {
+        const speed = rate > 0 ? clamp(1 + error / (0.14 * rate), 0.85, 1.18) : 1
+        const advanced = this.shown + Math.max(0, elapsed) * rate * speed
+        this.shown = clamp(Math.max(this.shown, advanced), s.time, s.time + horizon * rate)
+      }
     }
-    const t=this.shown-s.time
-    g.time=this.shown
-    g.clock=s.clock+t
-    if(s.phase==='point') return
-    const movement = Math.min(t, .09 * rate)
-    for(const key of seats){
-      const p=s[key]
-      if(!p)continue
+    const t = this.shown - s.time
+    const stepped = this.renderedSnap && this.renderedSnap !== s && this.prevSnap
+    const posDecay = elapsed > 0 ? Math.exp(-elapsed / 0.055) : 1
+    const ballDecay = elapsed > 0 ? Math.exp(-elapsed / 0.035) : 1
+    g.time = this.shown
+    g.clock = s.clock + t
+    if (s.phase === 'point') {
+      this.renderedSnap = s
+      this.prevSnap = null
+      this.lastShown = this.shown
+      return
+    }
+    const movement = Math.min(t, 0.09 * rate)
+    for (const key of seats) {
+      const p = s[key]
+      if (!p) continue
+      const baseX = p.x + p.vx * movement
+      const baseZ = p.z + p.vz * movement
+      let err = this.posErr[key]
+      if (stepped) {
+        const oldP = this.renderedSnap[key]
+        if (oldP) {
+          const oldMove = Math.min(Math.max(0, this.shown - this.renderedSnap.time), 0.09 * rate)
+          const oldX = oldP.x + oldP.vx * oldMove + (err ? err.dx : 0)
+          const oldZ = oldP.z + oldP.vz * oldMove + (err ? err.dz : 0)
+          const dx = oldX - baseX
+          const dz = oldZ - baseZ
+          err = Math.hypot(dx, dz) < 0.9 ? { dx, dz } : null
+        } else err = null
+      }
+      if (err) {
+        err.dx *= posDecay
+        err.dz *= posDecay
+        if (Math.abs(err.dx) < 1e-4 && Math.abs(err.dz) < 1e-4) err = null
+      }
+      this.posErr[key] = err
       const actor = p.emote || p.shoutAge != null ? g[key] : { ...p }
-      actor.x = p.x + p.vx*movement
-      actor.z = p.z + p.vz*movement
+      actor.x = baseX + (err ? err.dx : 0)
+      actor.z = baseZ + (err ? err.dz : 0)
       g[key] = actor
     }
-    g.ball={...s.ball}
-    if(s.phase==='play'){
-      g.elapsed=s.elapsed
+    g.ball = { ...s.ball }
+    if (s.phase === 'play') {
+      g.elapsed = s.elapsed
       let bounces = s.remaining
-      for(let left=t;left>0;left-=dt) {
-        const flight=Math.min(dt,left)*sixEyesRate(g)
-        const collision = advance(g.ball,flight)
-        g.elapsed+=flight
+      for (let left = t; left > 0; left -= dt) {
+        const flight = Math.min(dt, left) * sixEyesRate(g)
+        const collision = advance(g.ball, flight)
+        g.elapsed += flight
         if (collision === 'net' || (collision === 'long' && bounces)) break
         if (collision === 'table' || collision === 'edge') bounces--
-        if (freeFlight && bounces === 0 && t - left >= .09 * rate) break
+        if (freeFlight && bounces === 0 && t - left >= 0.09 * rate) break
       }
+      if (stepped && this.lastBall && this.lastShown != null &&
+          this.renderedSnap.phase === 'play' && this.renderedSnap.rally === s.rally &&
+          this.renderedSnap.remaining === s.remaining) {
+        const proj = { ...this.lastBall }
+        const stepSim = Math.max(0, this.shown - this.lastShown)
+        for (let left = stepSim; left > 0; left -= dt) {
+          advance(proj, Math.min(dt, left) * sixEyesRate(g))
+        }
+        const dx = proj.x - g.ball.x
+        const dy = proj.y - g.ball.y
+        const dz = proj.z - g.ball.z
+        const dist = Math.hypot(dx, dy, dz)
+        this.ballErr = dist > 1e-4 && dist < 0.25 ? { dx, dy, dz } : null
+      } else if (stepped) {
+        this.ballErr = null
+      }
+      if (this.ballErr) {
+        this.ballErr.dx *= ballDecay
+        this.ballErr.dy *= ballDecay
+        this.ballErr.dz *= ballDecay
+        if (Math.hypot(this.ballErr.dx, this.ballErr.dy, this.ballErr.dz) < 5e-4) {
+          this.ballErr = null
+        } else {
+          g.ball.x += this.ballErr.dx
+          g.ball.y += this.ballErr.dy
+          g.ball.z += this.ballErr.dz
+        }
+      }
+      this.lastBall = { ...g.ball }
       if (this.preview) this.drawPreview(g, now, elapsed)
-    }else if(s.phase==='toss'){
-      g.ball.y+=t*(g.ball.vy-4.905*t)
-      g.ball.vy-=9.81*t
-    }else if(s.phase==='ready'){
-      const server=s.server===1?s.human:s.ai
-      g.ball.x+=server.vx*t
-      g.ball.z+=server.vz*t
+    } else {
+      this.ballErr = null
+      this.lastBall = null
+      if (s.phase === 'toss') {
+        g.ball.y += t * (g.ball.vy - 4.905 * t)
+        g.ball.vy -= 9.81 * t
+      } else if (s.phase === 'ready') {
+        const serverKey = s.server === 1 ? 'human' : 'ai'
+        const server = s[serverKey]
+        const serverErr = this.posErr[serverKey]
+        g.ball.x += server.vx * movement + (serverErr ? serverErr.dx : 0)
+        g.ball.z += server.vz * movement + (serverErr ? serverErr.dz : 0)
+      }
     }
+    this.renderedSnap = s
+    this.prevSnap = null
+    this.lastShown = this.shown
   }
 }

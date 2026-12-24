@@ -62,7 +62,7 @@ const scene = new T.Scene(),
   camera = new T.PerspectiveCamera(40, 1, 0.03, 42)
 const renderer = new T.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' })
 $('court').append(renderer.domElement)
-let renderScale = 1, frameSum = 0, frameCount = 0, lastScaleChange = 0
+let renderScale = 1, frameSum = 0, frameCount = 0, lastScaleChange = 0, pendingScale = null
 function resize() {
   const pixelBudget = touchMode ? 1800000 : 3600000
   renderer.setPixelRatio(renderScale * Math.min(devicePixelRatio, 1.65, Math.sqrt(pixelBudget / (innerWidth * innerHeight))))
@@ -71,14 +71,27 @@ function resize() {
   camera.updateProjectionMatrix()
 }
 function adaptResolution(now, seconds) {
+  const midRally = game?.phase === 'play' || game?.phase === 'toss'
+  if (pendingScale != null && !midRally) {
+    renderScale = pendingScale
+    pendingScale = null
+    lastScaleChange = now
+    resize()
+    return
+  }
   if (document.hidden || seconds < .002 || now-lastScaleChange < 3500) return
   frameSum += seconds
   if (++frameCount < 72) return
   const average = frameSum / frameCount
   frameSum = frameCount = 0
-  const scale = average > .023 ? Math.max(.72,renderScale-.14)
-    : average < .0178 ? Math.min(1,renderScale+.07) : renderScale
+  const scale = average > .0235 ? Math.max(.72,renderScale-.14)
+    : average < .0155 && now-lastScaleChange >= 8000 ? Math.min(1,renderScale+.07) : renderScale
   if (Math.abs(scale-renderScale)<.01) return
+  // Defer WebGL framebuffer reallocation until between points so rallies never stall.
+  if (midRally) {
+    pendingScale = scale
+    return
+  }
   renderScale = scale
   lastScaleChange = now
   resize()
@@ -484,6 +497,7 @@ function emoteCaption(id, player) {
 }
 const myCaption = emoteCaption('myEmote', '我方')
 const rivalCaption = emoteCaption('theirEmote', '对手')
+let lastFillPct = -1, lastWinOp = '', lastWinLeft = '', lastWinWidth = '', lastCursorLeft = '', lastSmashScale = ''
 function hud(elapsed = 0) {
   const g = game,
     p = g.human
@@ -526,7 +540,10 @@ function hud(elapsed = 0) {
             : 0),
   )
   set('percent', pct + '%')
-  $('fill').style.width = pct + '%'
+  if (pct !== lastFillPct) {
+    lastFillPct = pct
+    $('fill').style.width = pct + '%'
+  }
   set('powerText', g.held ? (g.held.hand === 1 ? '正手蓄力' : '反手蓄力') : '击球力度')
   $('timing').toggleAttribute('hidden', !charging && !tossing)
   if (charging || tossing) {
@@ -552,12 +569,16 @@ function hud(elapsed = 0) {
               ? '上升中 · 等待下落'
               : '下降中 · 准备击球',
     )
-    $('window').style.opacity = tossing && g.ball.vy > 0 ? 0.35 : 1
-    $('window').style.left = charging ? '0' : (100 * (zone.min - floor)) / range + '%'
-    $('window').style.width = charging
+    const winOp = tossing && g.ball.vy > 0 ? '0.35' : '1'
+    const winLeft = charging ? '0' : (100 * (zone.min - floor)) / range + '%'
+    const winWidth = charging
       ? g.tossPower * 100 + '%'
       : (100 * (Math.min(zone.max, apex) - zone.min)) / range + '%'
-    $('cursor').style.left = 100 * (charging ? g.tossPower : clamp((g.ball.y - floor) / range, 0, 1)) + '%'
+    const curLeft = 100 * (charging ? g.tossPower : clamp((g.ball.y - floor) / range, 0, 1)) + '%'
+    if (winOp !== lastWinOp) { lastWinOp = winOp; $('window').style.opacity = winOp }
+    if (winLeft !== lastWinLeft) { lastWinLeft = winLeft; $('window').style.left = winLeft }
+    if (winWidth !== lastWinWidth) { lastWinWidth = winWidth; $('window').style.width = winWidth }
+    if (curLeft !== lastCursorLeft) { lastCursorLeft = curLeft; $('cursor').style.left = curLeft }
     set(
       'brush',
       g.skill === captainSkill && g.skillActive
@@ -672,7 +693,8 @@ function hud(elapsed = 0) {
     set('smashAction', cue.airborne ? action :
       cue.move ? cue.move + ' · 调整站位' : cue.now ? '空格 → ' + action :
       cue.backhand ? (g.direction < 0 ? 'D' : 'A') + ' 侧身或准备反手' : '准备按空格')
-    $('smashFill').style.transform = 'scaleX(' + clamp(1 - cue.left / 1.25, 0, 1) + ')'
+    const smashScale = 'scaleX(' + clamp(1 - cue.left / 1.25, 0, 1) + ')'
+    if (smashScale !== lastSmashScale) { lastSmashScale = smashScale; $('smashFill').style.transform = smashScale }
   }
   $('rally').toggleAttribute('hidden', !!g.review || !['toss', 'play'].includes(g.phase))
   if (!$('rally').hidden) {
@@ -1054,19 +1076,41 @@ function frame(now) {
     if (game.online) net.frame(now, elapsed)
     if (game.phase !== 'over') adaptResolution(now, elapsed)
     acc += game.online && (game.waiting || game.timeout) ? 0 : elapsed * (game.simRate ?? game.rate)
-    while (acc >= dt) {
-      if (!game.online) game.tick(dt)
-      acc -= dt
-      if (game.review || game.diveCut != null) continue
-      if (game.phase === 'play') spinBall(ball, game.ball, dt * (game.ballRate ?? 1))
-      if (criticalFlight(game)) {
-        fireTrail.sample(game.ball, (game.receiver === -1 ? game.human : game.ai).swing)
-        trail.clear()
-        continue
+    if (game.online) {
+      const steps = Math.floor(acc / dt)
+      if (steps > 0) {
+        acc -= steps * dt
+        if (!game.review && game.diveCut == null) {
+          if (game.phase === 'play') {
+            spinBall(ball, game.ball, steps * dt * (game.ballRate ?? 1))
+            if (criticalFlight(game)) {
+              fireTrail.sample(game.ball, (game.receiver === -1 ? game.human : game.ai).swing)
+              trail.clear()
+            } else {
+              fireTrail.clear()
+              trail.sample(game.ball)
+            }
+          } else {
+            fireTrail.clear()
+            trail.clear()
+          }
+        }
       }
-      fireTrail.clear()
-      if (game.phase === 'play') trail.sample(game.ball)
-      else trail.clear()
+    } else {
+      while (acc >= dt) {
+        game.tick(dt)
+        acc -= dt
+        if (game.review || game.diveCut != null) continue
+        if (game.phase === 'play') spinBall(ball, game.ball, dt * (game.ballRate ?? 1))
+        if (criticalFlight(game)) {
+          fireTrail.sample(game.ball, (game.receiver === -1 ? game.human : game.ai).swing)
+          trail.clear()
+          continue
+        }
+        fireTrail.clear()
+        if (game.phase === 'play') trail.sample(game.ball)
+        else trail.clear()
+      }
     }
     if (!muted) sounds?.frame(game)
     if (result.open && game.phase === 'over') showResult(game)
@@ -1758,7 +1802,7 @@ draw()
 // Warm only the new programs, without drawing or disabling error checks.
 whenIdle(async () => {
   const existing = new Set(renderer.info.programs)
-  const ready = renderer.compileAsync(shotEffects, camera, scene)
+  const ready = renderer.compileAsync(scene, camera)
   const added = renderer.info.programs.filter(program => !existing.has(program))
   await ready
   if (renderer.getContext().isContextLost()) return

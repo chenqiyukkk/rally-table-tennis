@@ -81,12 +81,34 @@ export function spinBall(ball, b, seconds) {
 
 // Project the same hemisphere normal onto a magnified disk. This follows
 // changes of spin axis at bounce without a second scene render.
+const lensNormal = new T.Vector3()
+const lensInvCam = new T.Quaternion()
+const lensCache = new WeakMap()
 export function spinLens(canvas, ball, camera) {
-  const ctx = canvas.getContext('2d')
-  const normal = new T.Vector3(0, 0, 1)
-    .applyQuaternion(ball.quaternion)
-    .applyQuaternion(camera.quaternion.clone().invert())
+  let state = lensCache.get(canvas)
   const r = canvas.width / 2
+  if (!state || state.r !== r) {
+    const ctx = canvas.getContext('2d')
+    const light = ctx.createRadialGradient(-r * 0.31, -r * 0.42, 0, 0, 0, r)
+    light.addColorStop(0, '#ffffff90')
+    light.addColorStop(0.47, '#ffffff00')
+    light.addColorStop(1, '#2922214d')
+    state = { ctx, light, r, nx: NaN, ny: NaN, nz: NaN }
+    lensCache.set(canvas, state)
+  }
+  const normal = lensNormal
+    .set(0, 0, 1)
+    .applyQuaternion(ball.quaternion)
+    .applyQuaternion(lensInvCam.copy(camera.quaternion).invert())
+  if (
+    Math.abs(normal.x - state.nx) + Math.abs(normal.y - state.ny) + Math.abs(normal.z - state.nz) < 0.004
+  ) {
+    return
+  }
+  state.nx = normal.x
+  state.ny = normal.y
+  state.nz = normal.z
+  const { ctx, light } = state
   ctx.clearRect(0, 0, 2 * r, 2 * r)
   ctx.save()
   ctx.translate(r, r)
@@ -102,10 +124,6 @@ export function spinLens(canvas, ball, camera) {
   ctx.ellipse(0, 0, r * Math.abs(normal.z), r, 0, Math.PI / 2, -Math.PI / 2, normal.z < 0)
   ctx.fill()
   ctx.restore()
-  const light = ctx.createRadialGradient(-r * 0.31, -r * 0.42, 0, 0, 0, r)
-  light.addColorStop(0, '#ffffff90')
-  light.addColorStop(0.47, '#ffffff00')
-  light.addColorStop(1, '#2922214d')
   ctx.fillStyle = light
   ctx.fillRect(-r, -r, 2 * r, 2 * r)
   ctx.restore()

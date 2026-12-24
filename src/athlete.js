@@ -25,6 +25,9 @@ import { clamp, mix, H, W, L } from './physics.js'
 const v = (...args) => new T.Vector3(...args)
 const smooth = T.MathUtils.smoothstep
 const up = v(0, 1, 0)
+const xAxis = v(1, 0, 0)
+const neutralBatQ = new T.Quaternion().setFromEuler(new T.Euler(-0.23, 1.32, -0.92))
+const jointLine = v()
 const openHook = { x: -0.22, y: 0.025, z: -0.15 }
 const pivotFoot = v(-0.163, 0.108, 0.035)
 const spinFoot = v(-0.128, 0.108, 0)
@@ -55,7 +58,7 @@ function rod(root, mat, radius, start = 0, end = 1, taper = 1) {
   return draw
 }
 function joint(a, b, l1, l2, pole) {
-  const line = b.clone().sub(a),
+  const line = jointLine.subVectors(b, a),
     d = line.length()
   line.normalize()
   const along = clamp((l1 * l1 - l2 * l2 + d * d) / (2 * d), 0, l1)
@@ -926,7 +929,7 @@ export function makeAthlete(scene, cpu) {
             hand * mix(0.69, 0.24, weight) + follow * (flick ? 1.05 : 0.39),
             0.16 - 0.49 * wind + follow * 0.46,
           ))
-          if (neutral) bat.quaternion.slerp(new T.Quaternion().setFromEuler(new T.Euler(-0.23, 1.32, -0.92)), neutral)
+          if (neutral) bat.quaternion.slerp(neutralBatQ, neutral)
           if (serve) bat.quaternion.slerp(serve.orientation, serve.weight)
           if (serve && (serving ? kind : swing.kind) === 1 && hand > 0) {
             const style = serving ? plan : swing
@@ -958,7 +961,7 @@ export function makeAthlete(scene, cpu) {
           const x = pointer.x * freedom + (swing?.brush?.x ?? 0) * carry * 0.4
           const y = pointer.y * freedom + (swing?.brush?.y ?? 0) * carry * 0.4
           bat.rotateOnWorldAxis(up, -x * 0.32)
-          bat.rotateOnWorldAxis(v(1, 0, 0), -y * 0.22)
+          bat.rotateOnWorldAxis(xAxis, -y * 0.22)
         }
         const dt = t - lastTime
         const resetGrip = diving || player !== lastPlayer || previousView !== first || age < 0.046 ||

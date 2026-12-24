@@ -24,9 +24,12 @@ function createMeters(prefix) {
     const number = row.querySelector('b')
     const pop = row.querySelector('output')
     const slide = createMeterMotion()
-    let previous, lastNumber
+    let previous, lastNumber, popActive = false
     return (target, max, low, state, elapsed, clock, delta, gain, from, inverse = false) => {
-      if (state !== 'live' || delta || gain) pop.getAnimations().forEach((a) => a.cancel())
+      if (popActive && (state !== 'live' || delta || gain)) {
+        pop.getAnimations().forEach((a) => a.cancel())
+        popActive = false
+      }
       if ((delta || gain) && state !== 'reset') {
         pop.replaceChildren()
         for (const value of [delta, gain]) {
@@ -36,9 +39,11 @@ function createMeters(prefix) {
           badge.classList.toggle('positive', inverse ? value < 0 : value > 0)
           pop.append(badge)
         }
-        pop.animate([{ opacity: 1 }, { opacity: 1, offset: 0.72 }, { opacity: 0 }], {
+        const anim = pop.animate([{ opacity: 1 }, { opacity: 1, offset: 0.72 }, { opacity: 0 }], {
           duration: state === 'rest' || state === 'timeout' ? 1700 : 1050,
         })
+        popActive = true
+        anim.onfinish = anim.oncancel = () => { popActive = false }
       }
       if (state === 'reset') previous = lastNumber = undefined
       const value = slide(target, elapsed, state, clock, from, reduced.matches)

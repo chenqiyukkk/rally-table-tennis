@@ -14,7 +14,14 @@ import { clamp, mix } from './physics.js'
 import { timeToSample } from './gojo.js'
 
 const smooth = T.MathUtils.smoothstep
-const vec = (row, i) => new T.Vector3().fromArray(row, i).multiplyScalar(0.001)
+const vec = (row, i) => new T.Vector3(row[i] * 0.001, row[i + 1] * 0.001, row[i + 2] * 0.001)
+const strokeRow = new Float64Array(21)
+const strokeCenter = new Float64Array(21)
+const practiceRow = new Float64Array(25)
+const basisX = new T.Vector3()
+const basisY = new T.Vector3()
+const basisZ = new T.Vector3()
+const basisMat = new T.Matrix4()
 
 // The HUD needs a future sample. The windup also follows the contact point
 // for a few frames after it passes. Both use the same reach as Game.tryReturn.
@@ -145,16 +152,25 @@ export function sampleStroke(hand, age, power, depth) {
   const blend = smooth(depth, 0.33, 0.56)
   const frame = 16 + phase * (phase < 0 ? 16 : 20)
   const i = Math.min(35, Math.floor(frame))
-  const channel = (j, k) => mix(a[j][k], b[j][k], blend)
-  const row = a[i].map((_, k) => mix(channel(i, k), channel(i + 1, k), frame - i))
-  const center = a[16].map((_, k) => channel(16, k))
+  const frac = frame - i
+  const ai = a[i], a1 = a[i + 1], bi = b[i], b1 = b[i + 1]
+  const ac = a[16], bc = b[16]
+  for (let k = 0; k < ai.length; k++) {
+    const c0 = mix(ai[k], bi[k], blend)
+    const c1 = mix(a1[k], b1[k], blend)
+    strokeRow[k] = mix(c0, c1, frac)
+    strokeCenter[k] = mix(ac[k], bc[k], blend)
+  }
+  const row = strokeRow
+  const center = strokeCenter
   const weight = smooth(phase, -1, -0.46) * (1 - smooth(phase, 0.36, 1))
   // Orthonormalize the measured handle axis and face normal. The thumb,
   // extended index finger and handle keep one coordinate system.
-  const y = vec(row, 15).normalize()
-  const x = y.clone().cross(vec(row, 18)).normalize()
-  const z = x.clone().cross(y)
-  const orientation = new T.Quaternion().setFromRotationMatrix(new T.Matrix4().makeBasis(x, y, z))
+  basisY.set(row[15], row[16], row[17]).normalize()
+  basisZ.set(row[18], row[19], row[20])
+  basisX.crossVectors(basisY, basisZ).normalize()
+  basisZ.crossVectors(basisX, basisY)
+  const orientation = new T.Quaternion().setFromRotationMatrix(basisMat.makeBasis(basisX, basisY, basisZ))
   const drive = 0.61 + 0.59 * power
   const shift = vec(row, 0).multiplyScalar(drive)
   // A deeper ready stance and extra leg drive for a loaded loop.
@@ -190,7 +206,10 @@ export function practiceFrame(side, stroke, age) {
   const { data, key } = profile[stroke] ?? profile.back
   const frame = clamp(key + 30 * age, 0, data.length - 1)
   const i = Math.min(Math.floor(frame), data.length - 2)
-  const row = data[i].map((a, j) => mix(a, data[i + 1][j], frame - i))
+  const frac = frame - i
+  const d0 = data[i], d1 = data[i + 1]
+  for (let j = 0; j < d0.length; j++) practiceRow[j] = mix(d0[j], d1[j], frac)
+  const row = practiceRow
   const origin = data[key]
   return {
     shoulders: row[0] / 1000,

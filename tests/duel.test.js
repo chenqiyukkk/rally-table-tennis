@@ -209,3 +209,70 @@ test('a slow file host sends active poses by elapsed time, with a quieter idle c
   const idle = packets.filter(frame => frame > 60)
   assert.ok(idle.length >= 7 && idle.length <= 9)
 })
+
+test('playback stays monotonic without freezes or position snaps under 55-96 ms jitter', () => {
+  for (const fps of [60, 120]) {
+    const m = new Match(['ma', 'fan'], 0)
+    m.input(0, { op: 'charge' })
+    m.update(0.25)
+    m.input(0, { op: 'toss' })
+    m.input(0, { op: 'press', v: 1 })
+    for (let i = 0; i < 90 && m.current.phase !== 'play'; i++) m.update(0.01)
+
+    const ws = { compact: true }, player = new Playback(), view = { online: true }
+    const packets = []
+    for (let step = 0; step < 180; step++) {
+      if (step % 20 === 4) m.input(0, { op: 'down', v: 'KeyD' })
+      if (step % 20 === 10) { m.input(0, { op: 'up', v: 'KeyD' }); m.input(0, { op: 'down', v: 'KeyA' }) }
+      if (step % 20 === 16) m.input(0, { op: 'up', v: 'KeyA' })
+      if (m.current.phase === 'ready') {
+        const srv = m.active
+        m.input(srv, { op: 'charge' })
+        m.update(0.18)
+        m.input(srv, { op: 'toss' })
+        m.input(srv, { op: 'press', v: 1 })
+      }
+      const sendAt = step * 24
+      let transit = 25 + ((step * 17) % 11)
+      if (step % 14 === 5) transit += 52
+      if (step % 14 === 6) transit += 22
+      if (step % 23 === 11) transit += 60
+      let arriveAt = sendAt + transit
+      if (packets.length && arriveAt < packets.at(-1).arriveAt + 0.5) arriveAt = packets.at(-1).arriveAt + 0.5
+      packets.push({ arriveAt, raw: encodeSnapshot(ws, m, 0, step === 0) })
+      m.events.length = 0
+      m.update(0.024)
+    }
+
+    const frameMs = 1000 / fps
+    let idx = 0, playFrames = 0, freezes = 0, maxRatio = 0, maxSnap = 0
+    let prevTime = null, prevBall = null, prevHuman = null, prevPhase = null, prevRally = null
+    for (let now = packets[0].arriveAt; now <= packets.at(-1).arriveAt + 30; now += frameMs) {
+      while (idx < packets.length && packets[idx].arriveAt <= now) {
+        const pkt = packets[idx++]
+        Object.assign(view, player.accept(JSON.parse(pkt.raw), pkt.arriveAt))
+      }
+      player.render(view, now, frameMs / 1000)
+      if (prevPhase === 'play' && view.phase === 'play' && prevRally === view.rally && prevTime !== null) {
+        playFrames++
+        if (view.time <= prevTime + 1e-6) freezes++
+        const bDist = Math.hypot(view.ball.x - prevBall.x, view.ball.y - prevBall.y, view.ball.z - prevBall.z)
+        const speed = Math.hypot(view.ball.vx, view.ball.vy, view.ball.vz)
+        const expected = speed * (frameMs / 1000) * (view.simRate ?? 0.55)
+        if (speed > 0.5 && bDist < 1e-4) freezes++
+        if (expected > 0.005) maxRatio = Math.max(maxRatio, bDist / expected)
+        const excess = Math.hypot(view.human.x - prevHuman.x, view.human.z - prevHuman.z) - 3.5 * (frameMs / 1000)
+        if (excess > maxSnap) maxSnap = excess
+      }
+      prevTime = view.time
+      prevPhase = view.phase
+      prevRally = view.rally
+      prevBall = view.ball ? { ...view.ball } : null
+      prevHuman = view.human ? { ...view.human } : null
+    }
+    assert.ok(playFrames > 100)
+    assert.equal(freezes, 0, `expected zero freezes at ${fps} Hz`)
+    assert.ok(maxRatio < 1.8, `expected smooth ball jump ratio < 1.8 at ${fps} Hz, got ${maxRatio}`)
+    assert.ok(maxSnap < 0.005, `expected zero player snap at ${fps} Hz, got ${maxSnap}`)
+  }
+})
