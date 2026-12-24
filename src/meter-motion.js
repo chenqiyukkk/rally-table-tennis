@@ -40,3 +40,30 @@ export function createMeterMotion() {
     return (shown = mix(start, target, t * t * (3 - 2 * t)))
   }
 }
+
+// Track the current Animation instance so an earlier animation's asynchronous
+// oncancel callback cannot clear the active reference of a newer animation.
+export function createPopAnimator(pop) {
+  let active = null
+  return {
+    get active() {
+      return active
+    },
+    cancel() {
+      if (!active) return
+      const current = active
+      active = null
+      current.cancel()
+    },
+    play(duration) {
+      this.cancel()
+      const anim = pop.animate([{ opacity: 1 }, { opacity: 1, offset: 0.72 }, { opacity: 0 }], { duration })
+      active = anim
+      const clear = () => {
+        if (active === anim) active = null
+      }
+      anim.onfinish = anim.oncancel = clear
+      return anim
+    },
+  }
+}

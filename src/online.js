@@ -2,7 +2,7 @@ import { Game } from './game.js'
 import { predict } from './physics.js'
 import { duelUI } from './duel.js'
 import { setupStandings } from './standings.js'
-import { Playback } from './playback.js'
+import { Playback, applySnapshot } from './playback.js'
 import { NetworkStats } from './network-stats.js'
 import { browserId } from './presence.js'
 import { fileProfiles, openFileDuel } from './file-duel.js'
@@ -36,12 +36,22 @@ export function multiplayer({ event, signal, freeze, switchGame, look, accountCh
     ping.textContent=ms==null?'同步中':ms+' ms'
     ping.dataset.quality=ms==null||ms>=180?'poor':ms>=90?'fair':'good'
   }
+  function compactMotion(m) {
+    if (!m || typeof m !== 'object') return m
+    const out = {}
+    for (const k of Object.keys(m)) {
+      const val = m[k]
+      out[k] = typeof val === 'number' ? Math.round(val * 10000) / 10000 : val
+    }
+    return out
+  }
   function send(op,v,m){
     if(socket?.readyState!==1)return
     const equipment=op==='lockEquipment'?ui.equipment:undefined
     const vs=op==='lockEquipment'?true:undefined
     const wheel=op==='lockEquipment'?selectedWheel():undefined
-    socket.send(JSON.stringify({op,v,m,yaw:match?.moveYaw,id:ui.pair?.id,equipment,vs,wheel}))
+    const yaw=match?.moveYaw!=null?Math.round(match.moveYaw*10000)/10000:undefined
+    socket.send(JSON.stringify({op,v,m:compactMotion(m),yaw,id:ui.pair?.id,equipment,vs,wheel}))
     // Use the equipment confirmation gesture to warm the existing contact
     // cache during the intro, before either player has to serve or receive.
     if (op === 'lockEquipment') unlock()
@@ -105,18 +115,21 @@ export function multiplayer({ event, signal, freeze, switchGame, look, accountCh
       measurePing()
     }
     if(s.phase==='play' && (g.phase!=='play'||g.rally!==s.rally)){
-      g.samples=predict(s.ball,s.receiver,s.remaining).samples.map(p=>({...p,t:p.t+s.elapsed}))
+      const samples=predict(s.ball,s.receiver,s.remaining).samples
+      for(let i=0;i<samples.length;i++)samples[i].t+=s.elapsed
+      g.samples=samples
     }
     const changed=(s.athleteId && s.athleteId!==g.athleteId)||s.rivalId!==g.rivalId
     if(s.timeout&&!g.timeout)g.stopInput()
-    Object.assign(g,s)
+    applySnapshot(g, data, s)
     if (g.spectating) hall.score(g)
     if (g.isPvp) {
       voices.sync(0, g.human.emote, data.start && g.spectating)
       voices.sync(1, g.ai.emote, data.start && g.spectating)
     }
     if(changed)showPlayers(g)
-    $('waiting').hidden=!s.waiting
+    const waiting=!s.waiting
+    if($('waiting').hidden!==waiting)$('waiting').hidden=waiting
     for(const [i,[name,value,contact]] of s.events.entries()) {
       const seq=contact?.seq??s.eventIds?.[i]
       if (seq != null) {

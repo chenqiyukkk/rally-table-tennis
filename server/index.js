@@ -20,6 +20,7 @@ export const server = new WebSocketServer({
   }),
   path: '/pvp',
   maxPayload: 1024,
+  perMessageDeflate: false,
   verifyClient: ({ origin }) => origin === process.env.RALLY_ORIGIN && !!origin,
 })
 function send(ws, packet) {
@@ -31,7 +32,9 @@ function fail(ws, error) {
   send(ws, { error })
   ws.close()
 }
-server.on('connection', (ws) => {
+server.on('connection', (ws, req) => {
+  req?.socket?.setNoDelay?.(true)
+  ws._socket?.setNoDelay?.(true)
   ws.on('error', () => ws.terminate())
   if (server.clients.size > 100) return fail(ws, '服务器忙，请稍后再试')
   let allowance = 160,
@@ -99,21 +102,30 @@ server.on('connection', (ws) => {
     lobby.input(ws,msg)
   })
 })
+const tickMs = 8
 let last = performance.now(),
+  nextTick = last + tickMs,
   frame = 0
-setInterval(() => {
+function step() {
   const now = performance.now()
+  const seconds = (now - last) / 1000
+  last = now
   frame++
-  lobby.tick((now-last)/1000,frame)
+  lobby.tick(seconds, frame)
   for (const [ws, rank] of activeRanks) {
-    rank.game.update((now-last)/1000)
-    if(rank.game.events.length || frame%3===0){
-      send(ws,{state:rank.game.state()})
-      rank.game.events.length=0
+    rank.game.update(seconds)
+    rank.syncAge = (rank.syncAge ?? 0) + seconds
+    if (rank.game.events.length || rank.syncAge + 1e-8 >= 0.036) {
+      rank.syncAge = rank.game.events.length ? 0 : rank.syncAge < 0.072 ? Math.max(0, rank.syncAge - 0.036) : 0
+      send(ws, { state: rank.game.state() })
+      rank.game.events.length = 0
     }
   }
-  last = now
-}, 12)
+  nextTick += tickMs
+  if (nextTick < now - tickMs * 4) nextTick = now + tickMs
+  setTimeout(step, Math.max(1, Math.round(nextTick - performance.now())))
+}
+setTimeout(step, tickMs)
 setInterval(() => {
   for (const ws of server.clients) {
     if (!ws.alive) {

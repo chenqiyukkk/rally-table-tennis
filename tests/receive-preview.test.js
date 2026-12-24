@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { Match } from '../server/match.js'
 import { encodeSnapshot } from '../server/snapshots.js'
 import { Game, returnDepth } from '../src/game.js'
-import { Playback } from '../src/playback.js'
+import { Playback, applySnapshot } from '../src/playback.js'
 import { prepareStroke } from '../src/capture.js'
 import { blank, predict } from '../src/physics.js'
 import { neutral } from '../src/motion.js'
@@ -163,6 +163,43 @@ test('cancel, stale input, timeout and new rally restore the server pose', () =>
     assert.equal(view.queue, null, action)
     assert.equal(view.human.grip, playback.snapshot.human.grip)
   }
+})
+
+test('incremental delta clears Gojo local preview held and queue when server strikes between snapshots', () => {
+  const { m, g, view, playback, render, input } = client(0, 'gojo')
+  const ws = { compact: true }
+  const initial = JSON.parse(encodeSnapshot(ws, m, 0, true))
+  applySnapshot(view, initial, playback.accept(initial, 0))
+  assert.equal(view.held, null)
+  assert.equal(view.queue, null)
+
+  // Player locally presses and releases, creating a preview queue on view.
+  input('press', -1, 5)
+  render(20)
+  assert.ok(view.held)
+  input('release', -1, 25, { ...neutral, up: 0.8, speed: 0.8 })
+  render(32)
+  assert.ok(view.queue?.preview)
+  assert.ok(view.power > 0)
+
+  // Before the next broadcast, server receives press + release and strikes immediately,
+  // so queue is null in both consecutive server snapshots and omitted from the delta.
+  g.ball.z = g.human.z - 0.55
+  m.input(0, { op: 'press', v: -1 })
+  m.input(0, { op: 'release', v: -1, m: { ...neutral, up: 0.8, speed: 0.8 } })
+  assert.equal(m.active, 1)
+  const delta = JSON.parse(encodeSnapshot(ws, m, 0))
+  assert.ok(delta.patch)
+  assert.equal('queue' in delta.patch, false)
+  assert.equal('held' in delta.patch, false)
+
+  applySnapshot(view, delta, playback.accept(delta, 56))
+  render(64)
+  assert.equal(view.rally, 3)
+  assert.equal(playback.preview, null)
+  assert.equal(view.queue, null)
+  assert.equal(view.held, null)
+  assert.equal(view.power, 0)
 })
 
 test('spectators, the other seat, serves, and players without Six Eyes never predict a stroke', () => {

@@ -28,6 +28,14 @@ function nestedChange(key, previous, current) {
   return seats.includes(null) ? null : seats
 }
 
+function serialize(value) {
+  if (value === null || value === undefined) return 'null'
+  const type = typeof value
+  if (type === 'boolean') return value ? 'true' : 'false'
+  if (type === 'number') return Number.isFinite(value) ? String(value) : 'null'
+  return JSON.stringify(value) ?? 'null'
+}
+
 // WebSockets preserve order. Compare serialized fields so mutating a nested
 // player or condition in place cannot corrupt the previous snapshot.
 export function encodeSnapshot(ws, game, seat, start = false, frame) {
@@ -39,7 +47,7 @@ export function encodeSnapshot(ws, game, seat, start = false, frame) {
     // Mid-tick arrivals will receive pending events with the next live frame.
     if (start && ws.watching) { state.events = []; state.eventIds = [] }
     fields = new Map()
-    for (const key of Object.keys(state)) fields.set(key, JSON.stringify(state[key]) ?? 'null')
+    for (const key of Object.keys(state)) fields.set(key, serialize(state[key]))
     if (frame) frame.fields = fields
   }
   // Clients that missed a frame have a different previous baseline, so
@@ -52,7 +60,9 @@ export function encodeSnapshot(ws, game, seat, start = false, frame) {
   const parts = []
   let changes
   for (const [key, value] of fields) {
-    if (key !== 'events' && previous?.get(key) === value) continue
+    if (key === 'events') {
+      if (previous && value === '[]' && previous.get('events') === '[]') continue
+    } else if (previous?.get(key) === value) continue
     if (ws.compact && previous && (key === 'human' || key === 'ai' || key === 'conditions')) {
       const delta = nestedChange(key, previous, fields)
       if (delta) {

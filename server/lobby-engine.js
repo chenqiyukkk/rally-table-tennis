@@ -267,11 +267,12 @@ export function createLobbyEngine(store, send, sendState, {randomInt, randomUUID
       const idle = !gesturing && (game.timeout || (game.current.phase==='ready' && !game.games.some(p=>
         p.charging!==null || p.human.vx || p.human.vz || (p.human.crouch > 0 && p.human.crouch < 1))))
       // A file-hosted court can be driven by the foreground tab at 30 Hz
-      // or less. Counting ticks there would outrun the 90 ms client buffer.
-      const interval = idle ? 0.12 : 0.036
+      // or less. Counting ticks there would outrun the client buffer.
+      const interval = idle ? 0.12 : 0.024
       room.syncAge = (room.syncAge ?? 0) + seconds
-      if (!ended && !room.dirty && !game.events.length && seconds && room.syncAge + 1e-8 < interval) continue
-      room.syncAge = room.syncAge < 2 * interval ? Math.max(0, room.syncAge - interval) : 0
+      const immediate = ended || room.dirty || !!game.events.length
+      if (!immediate && seconds && room.syncAge + 1e-8 < interval) continue
+      room.syncAge = immediate ? 0 : room.syncAge < 2 * interval ? Math.max(0, room.syncAge - interval) : 0
       hall.broadcast(room)
       if (ended) hall.end(room, '比赛结束，最终比分 '+game.score.join('∶')+'。')
       game.events.length=0

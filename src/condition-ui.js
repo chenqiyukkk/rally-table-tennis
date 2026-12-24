@@ -1,6 +1,6 @@
 import { heartSkill } from './characters.js'
 import { breakSeconds, canTakeTimeout, conditionProfile, nextLoopSurcharge } from './condition.js'
-import { createMeterMotion } from './meter-motion.js'
+import { createMeterMotion, createPopAnimator } from './meter-motion.js'
 
 const $ = (id) => document.getElementById(id)
 const bonus = (n) => (n > 0 ? '+' + n : String(n))
@@ -24,9 +24,10 @@ function createMeters(prefix) {
     const number = row.querySelector('b')
     const pop = row.querySelector('output')
     const slide = createMeterMotion()
+    const popAnim = createPopAnimator(pop)
     let previous, lastNumber
     return (target, max, low, state, elapsed, clock, delta, gain, from, inverse = false) => {
-      if (state !== 'live' || delta || gain) pop.getAnimations().forEach((a) => a.cancel())
+      if (state !== 'live' || delta || gain) popAnim.cancel()
       if ((delta || gain) && state !== 'reset') {
         pop.replaceChildren()
         for (const value of [delta, gain]) {
@@ -36,9 +37,7 @@ function createMeters(prefix) {
           badge.classList.toggle('positive', inverse ? value < 0 : value > 0)
           pop.append(badge)
         }
-        pop.animate([{ opacity: 1 }, { opacity: 1, offset: 0.72 }, { opacity: 0 }], {
-          duration: state === 'rest' || state === 'timeout' ? 1700 : 1050,
-        })
+        popAnim.play(state === 'rest' || state === 'timeout' ? 1700 : 1050)
       }
       if (state === 'reset') previous = lastNumber = undefined
       const value = slide(target, elapsed, state, clock, from, reduced.matches)
