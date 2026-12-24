@@ -15,7 +15,7 @@ test('the six ratings share a 100-point scale, only the hell opponent has six hu
     assert.ok(ratings.every((n) => Number.isInteger(n) && n > 0 && n <= 100))
     assert.equal(
       ratings.reduce((sum, n) => sum + n),
-      a.id === 'manong' ? 600 : a.id === 'gojo' ? 450 : a.skill ? 500 : 495,
+      a.id === 'manong' ? 600 : a.limited ? 450 : a.skill ? 500 : 495,
     )
     if (a.id === 'gojo') assert.deepEqual(ratings, [75, 75, 75, 75, 75, 75])
   }

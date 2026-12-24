@@ -10,6 +10,12 @@ import { chromium } from 'playwright-core'
 import { WebSocketServer } from 'ws'
 import { createLobby } from '../server/lobby.js'
 import { encodeSnapshot } from '../server/snapshots.js'
+import { trialClient } from './trial-client.mjs'
+
+const sukuna = process.argv.includes('--sukuna')
+const checkShots = sukuna || process.argv.includes('--striker')
+if (checkShots && !sukuna) await import('./trial-profile.js')
+const trial = checkShots && !sukuna && await trialClient()
 
 const browser = await chromium.launch({
   channel: 'chrome',
@@ -24,7 +30,7 @@ const web = createServer(async (req, res) => {
   if (!/^(index\.html|rally\.js|[\w-]+\.css|assets\/[\w-]+\.(webp|jpg|mp3))$/.test(path))
     return res.writeHead(404).end()
   res.setHeader('Content-Type', types[extname(path)])
-  res.end(await readFile(path))
+  res.end(trial && path === 'rally.js' ? trial : await readFile(path))
 })
 const server = new WebSocketServer({ server: web, path: '/pvp' })
 web.listen(0, '127.0.0.1')
@@ -40,7 +46,10 @@ server.on('connection', ws => {
   ws.on('message', raw => {
     const msg = JSON.parse(raw)
     if (msg.op === 'ping') return ws.send('{"pong":true}')
-    if (msg.op === 'register') seats.push(ws)
+    if (msg.op === 'register') {
+      ws.compact = msg.compact === 1
+      seats.push(ws)
+    }
     if (msg.op === 'press' || msg.op === 'release') shots.push(msg)
     lobby.input(ws, msg)
     if (msg.op !== 'motion' && ws.room?.game) lobby.tick(0, 0)
@@ -80,6 +89,11 @@ try {
   await guest.page.fill('#roomCode', await host.page.innerText('#shareCode'))
   await guest.page.tap('#joinRoom button')
   await Promise.all([host, guest].map(async ({ page }) => {
+    if (checkShots) {
+      await page.tap('#pickCharacter')
+      await page.tap(sukuna ? '[data-profile=sukuna]' : '[data-profile=striker]')
+      await page.tap('#useCharacter')
+    }
     await page.tap('#picks[data-step=character] #lockPlayer')
     await page.tap('#equipmentMenu[open] #saveEquipment')
     await page.tap('#picks[data-step=equipment] #lockEquipment')
@@ -144,6 +158,18 @@ try {
   assert.ok(shots.at(-1).m.aim < 0)
   await guest.page.tap('#touchCenter')
   await waitFor(() => receiver.motion.aim === 0)
+  if (checkShots) {
+    assert.equal(receiver.striker.stacks, 0)
+    const presses = shots.length
+    await host.page.tap('#arm-slice')
+    await guest.page.tap('#arm-drive')
+    await guest.page.tap('#arm-fire')
+    await waitFor(() => serverPlayer.striker.armed === 'slice' && receiver.striker.armed === 'fire')
+    await host.page.waitForFunction(name => document.querySelector('#shotInfo').textContent.includes(name), sukuna ? '開' : '焰击')
+    await guest.page.waitForFunction(name => document.querySelector('#shotInfo').textContent.includes(name), sukuna ? '解' : '侧切')
+    assert.equal(shots.length, presses, 'skill touches must not issue extra swings')
+    assert.equal(receiver.queue.hand, -1)
+  }
   // Verify the bundled joystick reports its source to the authoritative
   // simulation. Merely hovering near the edge must not start a crossover.
   const left = await guest.point('#touchStick')
@@ -166,6 +192,66 @@ try {
   assert.equal(receiver.step, '并步')
   await guest.touch('touchEnd')
   await waitFor(() => !receiver.keys.size)
+  if (checkShots) {
+    // The room is stepped by hand. Set a reproducible incoming ball and use
+    // actual touch press/release packets for both contacts, never fabricated costs.
+    function incoming(g) {
+      assert.equal(game.current, g)
+      Object.assign(g, { remaining: 0, elapsed: .4, receiver: 1, samples: [], queue: null, held: null })
+      Object.assign(g.human, { x: 0, z: 2.04, vx: 0, vz: 0 })
+      Object.assign(g.ball, { x: .404, y: 1.21, z: 1.7, vz: 4, vx: 0, vy: 0 })
+      g.samples = [{ ...g.ball, z: 2 }]
+      lobby.tick(0, 0)
+    }
+    incoming(receiver)
+    await guest.page.tap('#touchForehand')
+    await waitFor(() => game.active === 0)
+    assert.equal(game.current.ball.attack, 'fire')
+    if (sukuna) {
+      await Promise.all([[host,'rival'],[guest,'mine']].map(async ([phone,side])=>{
+        const popup=phone.page.locator('#skillCasts .skill-cast[data-side='+side+']')
+        assert.equal(await popup.locator('b').textContent(),'開')
+        assert.equal(await popup.locator('strong').textContent(),(side==='mine'?'我方':'对手')+'两面宿傩')
+      }))
+    }
+    await guest.page.waitForSelector('#arm-fire.cooling')
+    await host.page.waitForSelector('[data-cue="c-trail"]:visible')
+    assert.equal(await guest.page.innerText('#arm-fire small'), '5')
+    assert.equal(await guest.page.innerText('#arm-drive small'), '')
+    const before = serverPlayer.conditions[0].stamina
+    incoming(serverPlayer)
+    await host.page.tap('#touchForehand')
+    await waitFor(() => game.active === 1)
+    await host.page.waitForSelector('#arm-slice.cooling')
+    await guest.page.waitForFunction(() => document.querySelector('#shotInfo').textContent.includes('←'))
+    assert.equal(game.current.ball.slash, -1)
+    assert.equal(game.current.ball.fireReply, true)
+    Object.assign(game.current.ball, { x: 0, y: .781, z: .72, vy: -2, vz: 4 })
+    lobby.tick(.02, 0)
+    assert.equal(game.current.ball.slash, undefined)
+    assert.equal(serverPlayer.conditions[0].fireMorale, -10)
+    assert.ok(before - serverPlayer.conditions[0].stamina > 9.75)
+    await guest.page.waitForFunction(() => !document.querySelector('#shotInfo').textContent.includes('←'))
+    // Each client's meter interpolates independently for up to 750 ms.
+    // Both must converge on the server values, even at different frame rates.
+    const { stamina, morale } = serverPlayer.conditions[0]
+    const target = [Math.round(stamina), Math.round(morale)].join(',')
+    for (const [phone, selector] of [[host, '#myResources b'], [guest, '#theirResources b']]) {
+      await phone.page.waitForFunction(({ selector, target }) =>
+        Array.from(document.querySelectorAll(selector), b => b.textContent).join(',') === target, { selector, target })
+    }
+    console.log('Touch PvP skill selection, fire, counter, synchronized cooldowns and mirrored deflection passed.')
+  }
+  assert.ok(seats.every(ws => ws.compact))
+  for (const { page } of [host, guest]) {
+    await page.tap('#pause')
+    await page.waitForSelector('#networkStats')
+    const metrics = await page.locator('#networkStats dd').allTextContents()
+    assert.equal(metrics.length, 4)
+    for (const metric of metrics) assert.match(metric, /^\d+ ms$/)
+    assert.ok(await page.locator('#networkStats').evaluate(el => el.scrollWidth <= el.clientWidth + 1))
+    await page.tap('#resume')
+  }
   assert.deepEqual(errors, [])
   console.log('Touch PvP passed: phone pairing, simultaneous movement and emote, serve, early receive and spin.')
 } finally {

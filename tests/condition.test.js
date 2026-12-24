@@ -24,7 +24,9 @@ test('playable roster ratings are the opening stats, and each build has distinct
   for (const k of ['stamina', 'morale', 'speed', 'cost', 'decay']) {
     // Gojo's all-75 opening shares Gibbon's morale. His stroke cost
     // matches Liu's but his time decay, stamina and movement differ.
-    const distinct = k === 'morale' || k === 'cost' ? rows.filter(r => r.id !== 'gojo') : rows
+    // The trial player's 60 starting morale is shared with Waixie.
+    const distinct = rows.filter(r => !(r.id === 'gojo' && (k === 'morale' || k === 'cost')) &&
+      !(r.id === 'sukuna' && k === 'morale'))
     assert.equal(new Set(distinct.map((r) => r[k])).size, distinct.length)
     for (const r of rows) assert.ok(r[k] > 0 && r[k] <= 100)
   }

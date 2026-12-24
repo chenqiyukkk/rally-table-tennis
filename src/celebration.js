@@ -20,7 +20,8 @@ export function pointReaction(g) {
   const gojo = kind !== 'match' && (g.winner === 1 ? g.athleteId : g.rivalId) === 'gojo'
   const duration = !gojo && kind === 'point' ? 0.88 : (clip?.duration ?? 1.8)
   const winner = g.winner === 1 ? g.human : g.ai
-  return { kind, title, duration, side: g.winner, cameraSide: winner.x < 0 ? -1 : 1, age: 0, gojo }
+  const sukuna = kind === 'match' && (g.winner === 1 ? g.athleteId : g.rivalId) === 'sukuna'
+  return { kind, title, duration, side: g.winner, cameraSide: winner.x < 0 ? -1 : 1, age: 0, gojo, ...(sukuna && { sukuna }) }
 }
 
 // Shoulder-space targets go through the same arm, torso and leg solvers as
@@ -103,6 +104,26 @@ export function gojoCheerCamera(camera, winner, reaction) {
 
 export function celebrationPose(reaction) {
   if (!reaction || reaction.age >= reaction.duration) return null
+  if (reaction.wind) {
+    const t = reaction.age
+    if (reaction.sukuna) {
+      const weight = ease(t,.04,.51)
+      return {
+        weight, big:true, up:weight, pump:0, load:0,
+        lean:-.18, twist:.035, lift:.072,
+        fist:[.17,-.07,-.28], grip:[-.17,-.07,-.28],
+      }
+    }
+    const draw = ease(t, .16, .7)
+    const reach = ease(t, .72, 1.27)
+    const bow = ease(t, 1.25, 1.52) - ease(t, 1.52, 1.9)
+    return {
+      weight:ease(t,0,.39), big:true, up:draw, pump:bow, load:0,
+      lean:-.24+.17*draw-.16*bow, twist:-.33+.56*reach, lift:.04+.035*reach,
+      fist:[.14*draw-.08, -.25+.16*draw+.44*reach, -.28-.11*draw+.13*reach],
+      grip:[.11-.33*draw+.52*reach, -.36+.25*draw-.20*reach, -.23-.14*draw+.25*reach],
+    }
+  }
   const u = reaction.age / reaction.duration
   const big = reaction.kind === 'match' || reaction.kind === 'game'
   const key = reaction.kind === 'key'

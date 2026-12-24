@@ -73,13 +73,14 @@ try {
     p.on('pageerror', e => { errors.push(e.message); console.error(e.message) })
     await p.addInitScript(() => {
       window.voices = []
-      window.Audio = class extends Audio {
-        constructor(url) {
-          super(url)
-          for (const type of ['playing', 'ended', 'pause', 'error']) this.addEventListener(type, () => {
-            window.voices.push([type, new URL(this.src).pathname.split('/').pop(), this.currentTime])
-          })
+      const start=AudioBufferSourceNode.prototype.start
+      AudioBufferSourceNode.prototype.start=function(...args) {
+        if (this.cue?.startsWith('voice-') || this.cue==='yoshi') {
+          const id=this.cue+'.mp3',begin=this.context.currentTime
+          window.voices.push(['playing',id,0])
+          this.addEventListener('ended',()=>window.voices.push(['ended',id,this.context.currentTime-begin]))
         }
+        return start.apply(this,args)
       }
     })
     await p.goto(origin + '/index.html')

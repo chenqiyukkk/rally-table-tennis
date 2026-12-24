@@ -696,7 +696,6 @@
       </div>
       <div id="brush"></div>
     </div>
-    <div id="closeup" hidden><span>对手拍面</span></div>
     <div id="smashCue" role="status" hidden>
       <b id="smashTitle"></b><span id="smashAction"></span>
       <i id="smashFill" aria-hidden="true"></i>
@@ -721,6 +720,7 @@
         </section>
         <section id="skillDock" aria-label="角色技能" hidden>
           <div id="gojoDock" hidden></div>
+          <div id="shotDock" hidden></div>
           <button type="button" id="skillButton" hidden>
             <span id="skillEmblem"></span>
             <span class="skill-text">
@@ -733,7 +733,7 @@
       </div>
       <div id="middle">
         <div id="servePanel">
-          <label id="hookOption" hidden><input id="hideServe" type="checkbox" /> B 头部遮挡（有判罚风险）</label>
+          <label id="hookOption" hidden><input id="hideServe" type="checkbox" /> B 头部遮挡<span id="hookRisk">（有判罚风险）</span></label>
           <div id="spin">
             <button id="prev" title="上一种发球">Q</button><b id="kind">侧身发球</b
             ><button id="next" title="下一种发球">E</button>
@@ -967,6 +967,16 @@
       </div>
       <button id="backHomeFromPause" type="button">返回主菜单</button>
       <button id="campPauseEdit" type="button" hidden>调整训练</button>
+        <section id="networkStats" hidden aria-label="联机诊断">
+          <h2>联机诊断 <small>打开前 15 秒内的峰值</small></h2>
+          <dl>
+            <div><dt>往返延迟</dt><dd data-metric="rtt">—</dd></div>
+            <div><dt>画面间隔</dt><dd data-metric="frame">—</dd></div>
+            <div><dt>发包间隔</dt><dd data-metric="send">—</dd></div>
+            <div><dt>收包间隔</dt><dd data-metric="receive">—</dd></div>
+          </dl>
+          <small>发包和收包只统计回合中的球路同步，通常约 36 ms。</small>
+        </section>
       <div class="setting">
         人机难度
         <div id="difficulty">
@@ -982,6 +992,7 @@
         ><span id="serveLabel">发球辅助 · 提前点按或按住</span><input type="checkbox" id="easyServe" checked
       /></label>
       <label class="setting">读旋转、来球落点与击球提示<input type="checkbox" id="assist" checked /></label>
+      <label class="setting">精简击球特效<input type="checkbox" id="liteShots" /></label>
       <div class="setting" id="motionSetting">
         <label for="swapMotion">使用小橙动作</label
         ><a href="compare.html" target="_blank" rel="noopener" style="color: var(--lime)">并排看慢动作 ↗</a
@@ -1015,11 +1026,11 @@
           <dd>发球前用 Q / E 切换站姿。发球离拍后按 Q 用「苍」吸近球员，按 E 用「赫」推开球员，双方都会受影响。两式就绪时，在 0.18 秒内连按或同时按下 Q 和 E 发动「茈」。本分重发，双方损失体力和士气，两式同时进入冷却。</dd>
           <dt>角色技能与勾手发球</dt>
           <dd>接发时自动切到第一人称，球离开对方球拍就恢复原视角。按 Q / E 选勾手，按 B 切换头部遮挡。每次俯身的位置都有变化。以接发方在发球触拍时的视线为准，只挡住一部分球也算遮挡。人机和联机中，遮挡发球会让接发球随机弹飞，长胶可化解。</dd>
-          <dd>队长在己方抛球前按 C 发动「藏锋」，冷却两分。联机时任意发球都能触发弹飞，与遮挡叠加也只弹一次。人机时，「藏锋」让勾手遮挡被裁判发现的概率降低 80%。</dd>
+          <dd>队长左手持拍。被动「真假难辨」让两种勾手动作几乎一样，裁判不会直接判遮挡。对手仍可质疑，鹰眼全程采用发球触拍瞬间接发方的视角。己方抛球前按 C 发动「藏锋」，冷却两分。联机时任意发球都能触发弹飞，与遮挡叠加也只弹一次。人机时，电脑质疑勾手发球的概率降低 80%。</dd>
           <dt>长胶接球</dt>
           <dd>长胶触球时抵消全部来球旋转，能同时化解勾手遮挡和「藏锋」的弹飞。横板要用贴长胶的那一面，日直正反手都能用。看准落点，移到位后轻挡就能回出不转球。</dd>
           <dt>鹰眼回放</dt>
-          <dd>对方抛球后、你回击前按空格质疑遮挡。裁判直接判你遮挡时，3 秒内按空格申诉。每人每场 2 次，失败才扣次数。确认遮挡则发球方失分，质疑失败继续接发，申诉成功重发。鹰眼结论不受技能影响。</dd>
+          <dd>对方抛球后、你回击前按空格质疑遮挡。裁判直接判你遮挡时，3 秒内按空格申诉。每人每场 2 次，失败才扣次数。确认遮挡则发球方失分，质疑失败继续接发，申诉成功重发。</dd>
           <dt>视角与摩擦</dt>
           <dd>
             慢移鼠标转动镜头，快速划动主要带动手和球拍。视角灵敏度调到 0%
@@ -1029,7 +1040,7 @@
           <dt>W A S D</dt>
           <dd>
             W 朝画面前方，A 向画面左侧。第一人称侧身时，W 沿台边走，A 靠近对手。连续轻点可小碎步调整。按住 Shift 蹲下救低球，蹲姿移速较慢，松开后起身需要时间。球落地或在台上二跳前仍可抢救。
-            同方向轻点一下，再迅速按住约 0.12 秒进入快移，松开减速。正面对手时，双击并按住 D 再正手拉球可扑正手。大左的方向对调。
+            同方向轻点一下，再迅速按住约 0.12 秒进入快移，松开减速。正面对手时，右手将双击并按住 D 再正手拉球可扑正手。队长和大左改用 A。
             另有侧身抢拉、上步拧拉和退台反拉。
           </dd>
           <dt>倒地爆冲</dt>

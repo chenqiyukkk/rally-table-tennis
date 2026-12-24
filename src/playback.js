@@ -6,6 +6,19 @@ import { bufferBrush, rallyChargeSeconds } from './game.js'
 
 const seats = ['human', 'ai']
 
+function decodeSnapshot(previous, packet) {
+  if (packet.state) return packet.state
+  const next = { ...previous, ...packet.patch }
+  const changes = packet.changes
+  if (!changes) return next
+  for (const key of seats) {
+    if (changes[key]) next[key] = { ...previous[key], ...changes[key] }
+  }
+  if (changes.conditions)
+    next.conditions = changes.conditions.map((delta, i) => ({ ...previous.conditions[i], ...delta }))
+  return next
+}
+
 // Server time, not arrival time, determines how far to move between packets.
 // Keep the decoded state immutable: deltas refer to it, never to the drawn pose.
 export class Playback {
@@ -91,8 +104,9 @@ export class Playback {
   }
   accept(packet,received) {
     const prev=this.snapshot
-    let next=packet.state || {...prev,...packet.patch}
-    if(!next) return
+    // Local emote cancellation and preview poses must never become the
+    // baseline of the next nested delta.
+    let next = this.baseline = decodeSnapshot(this.baseline, packet)
     if (this.cancelledEmote && next.human?.emote?.seq === this.cancelledEmote)
       next = { ...next, human: { ...next.human, emote: null } }
     if(next.diveCut==null || next.rally!==prev?.rally) this.cutShown=0
@@ -110,7 +124,13 @@ export class Playback {
     const s=this.snapshot
     if(!s || s.waiting) return
     const rate=s.simRate??g.rate
-    const age=clamp((now-this.received)/1000,0,.09)
+    // During free flight the receiver cannot strike before the bounce.
+    // Cover a short network gap here, but keep the original short horizon
+    // near contact, during special effects and for all player movement.
+    const freeFlight = s.phase === 'play' && s.remaining > 0 && !s.review && s.diveCut == null &&
+      !s.gojo?.field && !s.rivalGojo?.field
+    const horizon = freeFlight ? 0.16 : 0.09
+    const age=clamp((now-this.received)/1000,0,horizon)
     // The gesture clock always runs in real seconds, including between
     // points. Finish the last animation even after the final score packet.
     const over = s.phase === 'over'
@@ -163,28 +183,33 @@ export class Playback {
     if(this.shown===null) this.shown=target
     else {
       const expected=this.shown+elapsed*rate
-      const time=clamp(expected+(target-expected)*.24,s.time,s.time+.09*rate)
+      const time=clamp(expected+(target-expected)*.24,s.time,s.time+horizon*rate)
       this.shown=Math.max(this.shown,time)
     }
     const t=this.shown-s.time
     g.time=this.shown
     g.clock=s.clock+t
     if(s.phase==='point') return
+    const movement = Math.min(t, .09 * rate)
     for(const key of seats){
       const p=s[key]
       if(!p)continue
       const actor = p.emote || p.shoutAge != null ? g[key] : { ...p }
-      actor.x = p.x + p.vx*t
-      actor.z = p.z + p.vz*t
+      actor.x = p.x + p.vx*movement
+      actor.z = p.z + p.vz*movement
       g[key] = actor
     }
     g.ball={...s.ball}
     if(s.phase==='play'){
       g.elapsed=s.elapsed
+      let bounces = s.remaining
       for(let left=t;left>0;left-=dt) {
         const flight=Math.min(dt,left)*sixEyesRate(g)
-        advance(g.ball,flight)
+        const collision = advance(g.ball,flight)
         g.elapsed+=flight
+        if (collision === 'net' || (collision === 'long' && bounces)) break
+        if (collision === 'table' || collision === 'edge') bounces--
+        if (freeFlight && bounces === 0 && t - left >= .09 * rate) break
       }
       if (this.preview) this.drawPreview(g, now, elapsed)
     }else if(s.phase==='toss'){

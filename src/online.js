@@ -3,6 +3,7 @@ import { predict } from './physics.js'
 import { duelUI } from './duel.js'
 import { setupStandings } from './standings.js'
 import { Playback } from './playback.js'
+import { NetworkStats } from './network-stats.js'
 import { browserId } from './presence.js'
 import { fileProfiles, openFileDuel } from './file-duel.js'
 import { rememberRankedPick } from './rank-loadout.js'
@@ -14,15 +15,22 @@ const lobby = $('lobby')
 const fromDisk = location.protocol === 'file:'
 export const phonePreview = !!document.querySelector('meta[name="rally-phone-preview"]')
 export const web = phonePreview || location.protocol === 'https:' || ['localhost','127.0.0.1'].includes(location.hostname)
-export function multiplayer({ event, freeze, switchGame, look, accountChanged, roster, equipmentEditor, selectedAthlete, selectedEquipment, selectedWheel, voices, showPlayers, home, hud, unlock }) {
-  let socket, match, playback, timer, pingAt, fromHome=false
+export function multiplayer({ event, signal, freeze, switchGame, look, accountChanged, roster, equipmentEditor, selectedAthlete, selectedEquipment, selectedWheel, voices, showPlayers, home, hud, unlock }) {
+  let socket, match, playback, timer, pingAt, stats, pingSeq=0, fromHome=false
   let section=null, afterLogin, expectedName, submission, requestId=0
   let lastMotion=0, motionKey=''
+  const heard = new Set()
+  let pairId, readySound=false
   const ping=$('pingMs')
+  document.addEventListener('visibilitychange', () => {
+    stats?.interrupt()
+    pingAt = null
+    if (!document.hidden) measurePing()
+  })
   function measurePing(){
-    if(!match?.isPvp || pingAt!=null || socket?.readyState!==1)return
+    if(!match?.isPvp || document.hidden || pingAt!=null || socket?.readyState!==1)return
     pingAt=performance.now()
-    send('ping')
+    socket.send(JSON.stringify({op:'ping', seq:++pingSeq}))
   }
   function showPing(ms){
     ping.textContent=ms==null?'同步中':ms+' ms'
@@ -34,6 +42,9 @@ export function multiplayer({ event, freeze, switchGame, look, accountChanged, r
     const vs=op==='lockEquipment'?true:undefined
     const wheel=op==='lockEquipment'?selectedWheel():undefined
     socket.send(JSON.stringify({op,v,m,yaw:match?.moveYaw,id:ui.pair?.id,equipment,vs,wheel}))
+    // Use the equipment confirmation gesture to warm the existing contact
+    // cache during the intro, before either player has to serve or receive.
+    if (op === 'lockEquipment') unlock()
   }
   const ui=duelUI({send,roster,equipmentEditor,selectedAthlete,selectedEquipment,login:connect,logout})
   const hall=createHallUI({
@@ -49,6 +60,7 @@ export function multiplayer({ event, freeze, switchGame, look, accountChanged, r
   $('profilePlay').onclick=()=>open('',true)
   function input(op,v,motion){
     if(!match || match.spectating || match.phase==='over')return
+    if (op === 'pause') stats.interrupt()
     if (match.human.emote && (op==='press' || (op==='charge' && match.server===1 && match.phase==='ready'))) {
       playback.interruptEmote(match)
       voices.sync(0,null)
@@ -64,6 +76,7 @@ export function multiplayer({ event, freeze, switchGame, look, accountChanged, r
   function frame(now,elapsed){
     const g=match
     if(!g||g.waiting)return
+    if (!document.hidden && g.phase !== 'over') stats.frame(now)
     if (g.phase !== 'over') socket?.pulse?.()
     if(g.timeout||g.phase==='over')return playback.render(g,now,elapsed)
     if(g.isPvp && now-playback.received>450 && !g.syncDelayed){
@@ -83,7 +96,9 @@ export function multiplayer({ event, freeze, switchGame, look, accountChanged, r
   function apply(data){
     const g=match
     if(!g)return
-    const s=playback.accept(data,performance.now())
+    const now = performance.now()
+    const s=playback.accept(data,now)
+    if (!document.hidden) stats.snapshot(s, data.sent, now)
     if(g.syncDelayed){
       g.syncDelayed=false
       if(g.pingMs!=null)showPing(g.pingMs)
@@ -97,15 +112,24 @@ export function multiplayer({ event, freeze, switchGame, look, accountChanged, r
     Object.assign(g,s)
     if (g.spectating) hall.score(g)
     if (g.isPvp) {
-      voices.sync(0, g.human.emote)
-      voices.sync(1, g.ai.emote)
+      voices.sync(0, g.human.emote, data.start && g.spectating)
+      voices.sync(1, g.ai.emote, data.start && g.spectating)
     }
     if(changed)showPlayers(g)
     $('waiting').hidden=!s.waiting
-    for(const [name,value] of s.events)event(name,value)
+    for(const [i,[name,value,contact]] of s.events.entries()) {
+      const seq=contact?.seq??s.eventIds?.[i]
+      if (seq != null) {
+        if (heard.has(seq)) continue
+        heard.add(seq)
+        if (heard.size > 256) heard.delete(heard.values().next().value)
+      }
+      event(name,value,contact)
+    }
   }
   function endMatch(){
     if(match){
+      stats=pingAt=null
       match=null
       switchGame(null)
       freeze(true)
@@ -157,6 +181,7 @@ export function multiplayer({ event, freeze, switchGame, look, accountChanged, r
     if (section==='hall' && ui.profile) {
       ui.hide()
       hall.open(ui.profile)
+      signal('hall.enter')
       send('hall',true)
       return
     }
@@ -207,13 +232,24 @@ export function multiplayer({ event, freeze, switchGame, look, accountChanged, r
     ws.onopen=()=>{
       if(socket!==ws)return
       clearTimeout(timer)
-      ws.send(JSON.stringify({op,v,browserId}))
-      timer=setInterval(measurePing,3500)
+      ws.send(JSON.stringify({op,v,browserId,compact:1}))
+      timer=setInterval(measurePing,1000)
     }
     ws.onmessage=e=>{
       if(socket!==ws)return
       const data=JSON.parse(e.data)
+      if(data.error||data.hallError)signal('ui.error')
       if(data.error)return fail(data.error)
+      if(data.chat && !match && data.chat.name !== ui.profile?.name)signal('hall.notify')
+      if(data.paired && pairId!==data.paired.id){
+        pairId=data.paired.id
+        readySound=false
+        signal('hall.pair')
+      }
+      if(data.equipmentLocked?.[0]&&!readySound){
+        readySound=true
+        signal('hall.ready')
+      }
       if(data.saved || data.rankError){
         if (submission && data.requestId===submission.id) submission.finish(data.saved)
         return
@@ -234,8 +270,11 @@ export function multiplayer({ event, freeze, switchGame, look, accountChanged, r
       }
       if(!ui.profile) return ui.update(data)
       if(data.pong) {
+        if (data.seq != null && data.seq !== pingSeq) return
         if(match && pingAt!=null){
-          match.pingMs=Math.round(performance.now()-pingAt)
+          const now = performance.now()
+          match.pingMs=Math.round(now-pingAt)
+          stats.record('rtt',match.pingMs,now)
           if(!match.syncDelayed)showPing(match.pingMs)
         }
         pingAt=null
@@ -266,6 +305,7 @@ export function multiplayer({ event, freeze, switchGame, look, accountChanged, r
         if(!pair&&!watch)return
         $('roomName').textContent=watch?'观战':pair.rated?(fromDisk?'本机排位':'联机排位'):pair.random?'随机匹配':'房间 '+pair.code
         $('pingMs').textContent=''
+        heard.clear()
         match=new Game()
         match.online=true
         match.spectating=!!watch
@@ -275,9 +315,12 @@ export function multiplayer({ event, freeze, switchGame, look, accountChanged, r
           myLikes:pair.me.likes,rivalLikes:pair.rival.likes,
         })
         playback=new Playback()
+        stats=new NetworkStats()
+        pingAt=null
         motionKey=''
         switchGame(match)
         freeze(false)
+        if(watch)signal('hall.watch')
         measurePing()
       }
       if(data.state||data.patch)apply(data)
@@ -367,5 +410,6 @@ export function multiplayer({ event, freeze, switchGame, look, accountChanged, r
     })
   }
   return { open, input, frame, leave, rematch:()=>send("rematch"), rankAccount, board, submitRank,
+    peaks:()=>stats?.peaks(performance.now()),
     get profile(){return ui.profile}, get inHall(){return hall.active} }
 }

@@ -13,7 +13,7 @@ function incoming(g, hand, depth = 0.7) {
   g.receiver = g.rally = 1
   g.remaining = g.elapsed = 0
   g.human.x = 0
-  g.ball = { ...blank(hand === 1 ? 0.41 : -0.17, 1.08, g.human.z - depth), vz: 4 }
+  g.ball = { ...blank(g.direction * (hand === 1 ? 0.41 : -0.17), 1.08, g.human.z - depth), vz: 4 }
   g.samples = [{ ...g.ball, z: 2 }]
 }
 

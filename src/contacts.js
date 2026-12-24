@@ -68,7 +68,7 @@ export function synthContact(index) {
   return signal
 }
 
-function bank(ctx) {
+export function prepareContacts(ctx) {
   if (banks.has(ctx)) return banks.get(ctx)
   const buffers = Array.from({ length: 8 }, (_, i) => {
     const samples = synthContact(i)
@@ -82,7 +82,7 @@ function bank(ctx) {
 }
 
 export function playContact(ctx, speed, x, far, swing = null) {
-  const kit = bank(ctx)
+  const kit = prepareContacts(ctx)
   const strength = swing
     ? Math.min(1, 0.58 * swing.power + (0.42 * Math.abs(speed)) / 12)
     : Math.min(1, Math.abs(speed) / 4)

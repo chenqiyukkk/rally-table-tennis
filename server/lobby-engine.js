@@ -158,7 +158,7 @@ export function createLobbyEngine(store, send, sendState, {randomInt, randomUUID
     game.winner = 1 - seat
     game.timeout = null
     Object.assign(game.current, {phase:'over', review:null, diveCut:null, cause})
-    game.events.push(['point',1,game.winner])
+    game.events.push(['point',1,game.winner,{seq: ++game.audioSeq}])
   }
   function finish(room) {
     if (room.players[0].result) return

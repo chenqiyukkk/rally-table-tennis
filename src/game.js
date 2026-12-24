@@ -2,6 +2,7 @@ import { L, W, R, clamp, mix, placeServe, blank, advance, drive, predict } from 
 import { athlete, handedness, extraReach, shoutSkill, captainSkill, chopSkill, heartSkill, jpenSkill, resilienceSkill, opponentOf, playerModel, rivalModel, playableId, manongSkills, swapSkill } from './characters.js'
 import { newGojo, endGojoRally, canCast, requestCast, advanceGojo, fieldForce, sixEyesRate, timeToSample } from './gojo.js'
 import { ADVANCED_LEVEL, HELL_LEVEL } from './difficulty.js'
+import { newStriker, boostReturn, cleavesSpin, commitReturn, settleFireReply, finishShots, voidShots } from './striker.js'
 import { newManong, criticalDrive, settleManong } from './manong.js'
 import { advanceActions } from './emotes.js'
 import { canReview, challenge, judgeServe, advanceReview } from './review.js'
@@ -222,6 +223,7 @@ export class Game {
     if (this._athleteId === id) return
     const changedHand = handedness(id) !== this.direction
     this._athleteId = id
+    this.striker = newStriker(id)
     this.gojo = newGojo(id)
     this.resetConditions()
     if (changedHand && this.phase === 'ready' && this.server === 1) {
@@ -256,6 +258,8 @@ export class Game {
     if (this.human) this.human.shoutAge = this.human.emote = null
     this.manong = this.hell ? newManong() : null
     this.gojo = newGojo(this.athleteId)
+    this.striker = newStriker(this.athleteId)
+    this.rivalStriker = null
     this.rivalGojo = null
     this.hideServe = false
     this.skillActive = false
@@ -264,6 +268,9 @@ export class Game {
   }
   get direction() {
     return handedness(this.athleteId)
+  }
+  get cpuDirection() {
+    return this.career ? handedness(this.career.rivalId) : 1
   }
   get hookRules() {
     return !this.training && (!this.online || this.pvpHooks === true)
@@ -329,11 +336,14 @@ export class Game {
   }
   // Only scored points advance cooldowns. Replays keep the original activation.
   finishSkillPoint() {
+    if (this.striker || this.rivalStriker) finishShots(this.striker, this.conditions[0], true)
+    if (this.striker && !this.online) finishShots(null, this.conditions[1], true)
     endGojoRally(this.gojo, true)
     this.skillCooldown = this.skillUsed ? this.skill.cooldown : Math.max(0, this.skillCooldown - 1)
     this.skillActive = this.skillUsed = false
   }
   ready() {
+    voidShots(this)
     this.phase = 'ready'
     endGojoRally(this.gojo, false)
     if (this.manong) this.manong.swapFrom = this.manong.drain = null
@@ -357,7 +367,7 @@ export class Game {
     // Crossing a point boundary must not cancel an action or shorten its lock.
     const { shoutAge = null, emote = null } = this.human ?? {}
     this.human = { ...player(this.server === 1 ? this.startX : 0, 2.04), shoutAge, emote }
-    this.ai = player(this.server === -1 ? -styles[this.cpuStyle].start : 0, -1.94)
+    this.ai = player(this.server === -1 ? -styles[this.cpuStyle].start * this.cpuDirection : 0, -1.94)
     this.ball = this.origin()
     this.receiver = 0
     this.landing = null
@@ -456,7 +466,7 @@ export class Game {
     const s = this.server,
       p = s === 1 ? this.human : this.ai
     const style = styles[this.launch?.kind ?? (s === 1 ? this.kind : this.cpuStyle)]
-    return blank(p.x + style.offset * s * (s === 1 ? this.direction : 1), serveBallY(p.crouch), p.z - 0.46 * s)
+    return blank(p.x + style.offset * s * (s === 1 ? this.direction : this.cpuDirection), serveBallY(p.crouch), p.z - 0.46 * s)
   }
   get startX() {
     return styles[this.kind].start * this.direction
@@ -634,17 +644,18 @@ export class Game {
     if (ai) this.launch.draw = draw
     if (!ai && this.skillActive && this.skill === captainSkill && (this.isPvp || kind === 2)) {
       if (this.isPvp) this.launch.captainServe = true
-      else this.launch.penaltyFactor = this.skill.penaltyFactor
+      else this.launch.challengeFactor = this.skill.challengeFactor
       this.skillUsed = true
     }
     this.ball.vy = this.launch.velocity
     if (kind === 2 && this.hookRules) {
       const conceal = ai ? Math.random() < 0.32 : this.hideServe
       // The visible model determines the head silhouette, independently of career ratings.
-      this.launch.hook = hookOffset(this.ball, this.server, ai ? rivalModel(this).id : playerModel(this).id, conceal)
+      const model = ai ? rivalModel(this) : playerModel(this)
+      this.launch.hook = hookOffset(this.ball, this.server, model.id, conceal, Math.random, !this.career)
     }
     if (ai) this.launch.stroke = this.planServe()
-    this.event('toss')
+    this.event('toss', undefined, { x: this.ball.x, y: this.ball.y, z: this.ball.z })
   }
   planServe() {
     const { kind, height } = this.launch
@@ -654,11 +665,11 @@ export class Game {
     const motion = {
       speed,
       up: cut ? -speed : speed * (this.hell ? 0.85 : 0.55),
-      across: clamp((kind === 2 ? 0.61 : kind === 0 ? -0.32 : 0) + rand() * 0.47, -1, 1),
+      across: this.cpuDirection * clamp((kind === 2 ? 0.61 : kind === 0 ? -0.32 : 0) + rand() * 0.47, -1, 1),
       aim: this.hell ? -manongAim(this.human) : rand() * 0.77,
       pitch: cut ? -0.68 : 0.24,
     }
-    const stroke = serviceStroke(kind, 0.29 + Math.random() * [0.63, 0.50, 0.54, 0.68][this.level], height, zone.ideal, motion)
+    const stroke = serviceStroke(kind, 0.29 + Math.random() * [0.63, 0.50, 0.54, 0.68][this.level], height, zone.ideal, motion, undefined, this.cpuDirection)
     if (kind === 3) stroke.top = Math.min(stroke.top, -150)
     // Vary length independently of spin, including a fast deep cut serve.
     const length = Math.random()
@@ -713,18 +724,23 @@ export class Game {
   challenge(side = 1) {
     return challenge(this, side)
   }
-  strike(p, s, hand, label, service = false, power = 0.5, quality = 1, critical = false) {
+  strike(p, s, hand, label, service = false, power = 0.5, quality = 1, critical = false, incoming, extended = false) {
     const b = this.ball
+    const cleave = !service && cleavesSpin(this, s)
+    if (!service && !this.training && (this.striker || this.rivalStriker)) commitReturn(this, s, hand, incoming)
     // Every valid return, including a CPU critical, passes here before
     // prediction and PvP handoff. Stacking concealment and 藏锋 rolls once.
     const specialReceive = !service && this.rally === 1 && s === -this.server &&
       (this.launch?.hidden || this.launch?.captainServe)
-    const deflected = specialReceive && !isLongPips(s === 1 ? this.equipment : this.rivalEquipment, hand)
+    const deflected = specialReceive && !cleave && !isLongPips(s === 1 ? this.equipment : this.rivalEquipment, hand)
     if (specialReceive) {
       if (deflected) {
         deflectReturn(b, s)
         this.launch.deflected = true
-      } else this.launch.neutralized = true
+      } else {
+        this.launch.neutralized = true
+        if (cleave) this.launch.neutralizedBy = 'drive'
+      }
     }
     p.emote = null
     p.airSwing = null
@@ -778,8 +794,8 @@ export class Game {
       function rank(k) {
         return k.y - 0.54 * Math.abs(k.z + 1.54)
       }
-      const hand = optimal.x < -0.13 ? 1 : -1
-      const x = optimal.x + (hand === 1 ? 0.39 : -0.155)
+      const hand = optimal.x * this.cpuDirection < -0.13 ? 1 : -1
+      const x = optimal.x + this.cpuDirection * (hand === 1 ? 0.39 : -0.155)
       const z = -clamp(-optimal.z + 0.4, 1.53, 3.15)
       const readSpin = service && !isLongPips(this.rivalEquipment, hand)
       const obscured = readSpin && this.launch.hidden
@@ -788,7 +804,12 @@ export class Game {
       this.plan = { hand, x, z, delay: [0.34, 0.29, 0.21, 0.11][this.level] + rand() * 0.055,
         misread, motion: readSpin ? { ...neutral, up: guessed, across: obscured ? rand() * 0.4 : -b.side / 380 } : neutral }
     }
-    this.event('bat', Math.hypot(b.vx, b.vz))
+    // A snapshot can contain more than one contact, including a switch of seats.
+    // Capture the stroke now, before the next receiver replaces the ball.
+    this.event('bat', Math.hypot(b.vx, b.vz), {
+      x: b.x, y: b.y, z: b.z, kind: p.swing.kind, label, power, hand, critical,
+      spin: Math.round(Math.hypot(b.top, b.side)), ...(extended && {extended}),
+    })
     return deflected
   }
   move(t, phase = this.phase, matchRate, court = this) {
@@ -996,9 +1017,12 @@ export class Game {
     const jam = !save && !penBlock && jammedFlick(this, p, s, hand, b, effort, motion.up)
     const air = jam || lob || penBlock ? '' : airShot(age, hand, b.y)
     const power = lob ? 0.27 : Math.max(effort, air ? 0.92 : ai && input.retreat ? 0.4 : 0)
-    const skill = ai ? profile.skill : this.skill
+    const skill = ai && !this.career ? profile.skill : this.skill
+    // Neutralize both axes at contact only. The actual flight, bounce, reach,
+    // player input, racket grip and spin generated by this stroke stay intact.
+    const incident = cleavesSpin(this, s) ? { ...b, top: 0, side: 0 } : b
     let label = jam ? '拧拉冒高' : lob ? '放高球' :
-      air || technique(p.z * s, hit.over, hand, power, b.y > 1.39, b.top, motion.up, skill, equipment, profile)
+      air || technique(p.z * s, hit.over, hand, power, b.y > 1.39, incident.top, motion.up, skill, equipment, profile)
     if (hand === 1 && /弧圈|拉下旋/.test(label) && motion.speed > 0.22)
       label = motion.up > 0.62 && motion.up > Math.abs(motion.across) * 1.35 ? '高调弧圈' : '前冲弧圈'
     let combo = ''
@@ -1014,8 +1038,9 @@ export class Game {
     const movingPenalty = power > 0.78 ? (0.95 - hit.fit) * 0.43 : 0
     const incomingSpeed = Math.hypot(b.vx, b.vz)
     const rushed = this.last === '大力扣杀' && p.z * s < 2.45
-    const { kick } = surfaceFor(equipment, hand)
-    const pressure = Math.max(0, incomingSpeed - 5) * (rushed ? 0.065 : 0.027) + Math.abs(b.side) * 0.00065 * kick
+    const boost = !this.training && !ai && this.striker
+    const kick = surfaceFor(equipment, hand).kick * (boost?.armed === 'drive' ? 0.18 : 1)
+    const pressure = Math.max(0, incomingSpeed - 5) * (rushed ? 0.065 : 0.027) + Math.abs(incident.side) * 0.00065 * kick
     const stats = returnForm(!this.training && this.conditions[ai ? 1 : 0], hand, power, combo || label)
     const quality = clamp(hit.fit - movingPenalty - pressure + (combo || air ? 0.11 : 0) + stats.quality, 0, 1)
     const deviation = Math.max(0, 0.82 - quality) * (0.39 + power * 0.64)
@@ -1029,7 +1054,7 @@ export class Game {
     if (ai && this.hell && Math.random() < manongSkills.criticalChance) {
       this.ball = criticalDrive(b, aim * 0.659)
       const attack = air || (hand === 1 ? '前冲弧圈' : '反手弧圈')
-      this.strike(p, s, hand, attack, false, 1, 1, true)
+      this.strike(p, s, hand, attack, false, 1, 1, true, b)
       return
     }
     const scatter = rand() * (0.025 + deviation) + (ai ? rand() * 0.14 * Math.max(0, 2 - this.level) : 0)
@@ -1135,12 +1160,13 @@ export class Game {
     spin *= stats.spin
     side *= stats.spin
     if (skill === chopSkill && label === '削球') spin *= chopSkill.backspinScale
-    const outgoing = rubberReturn(equipment, hand, label, b, {top: spin, side, speed}, power, motion)
+    const outgoing = rubberReturn(equipment, hand, label, incident, {top: spin, side, speed}, power, motion)
     time ??= Math.hypot(x - b.x, depth + Math.abs(b.z)) / outgoing.speed
+    if (boost) time = boostReturn(boost, outgoing, time)
     this.ball = drive(b, x, -s * depth, time, outgoing.top, outgoing.side, label === '摆短' ? 0.027 : 0.035)
     const error = jam ? 0 : (1 - quality) * (power + 0.24) * stats.spread
     this.ball.vy += rand() * 0.52 * error - 0.13 * error
-    const effect = receiveEffect(b, power, motion, hit.fit, s)
+    const effect = receiveEffect(incident, power, motion, hit.fit, s)
     // A bad read can only kick the ball off a surface sensitive to spin.
     const misread = ai && this.rally === 1 && kick > 0 && this.plan.misread
     const cleanReceive = ai && this.rally === 1 && !misread
@@ -1153,7 +1179,8 @@ export class Game {
       this.ball.vx += b.side * s * 0.013
     } else if (ai && !jam && !air && !lob && Math.random() < (cleanReceive ? [0.15, 0.055, 0.005, 0.002] : [0.15, 0.11, 0.06, 0.012])[this.level] + Math.max(0, 0.45 - quality) * 0.25)
       this.ball.vy -= 0.99
-    const deflected = this.strike(p, s, hand, combo || label, false, power, quality)
+    const deflected = this.strike(p, s, hand, combo || label, false, power, quality, false, b,
+      extra > 0 && !contact(p,b,s,hand,forehandReach,jumpLift(age)).valid)
     if (save) this.note = '低位救球 · 放高球'
     if (lateralLoop) this.note = lateralLoop
     if (!ai) {
@@ -1235,7 +1262,7 @@ export class Game {
         const k = 1 - Math.exp(-t * 8)
         this.human.x = mix(this.human.x, this.server === 1 ? this.startX : 0, k)
         this.human.z = mix(this.human.z, 2.04, k)
-        this.ai.x = mix(this.ai.x, this.server === 1 ? 0 : -styles[this.cpuStyle].start, k)
+        this.ai.x = mix(this.ai.x, this.server === 1 ? 0 : -styles[this.cpuStyle].start * this.cpuDirection, k)
         this.ai.z = mix(this.ai.z, -1.94, k)
       }
       if (this.clock > (this.manong?.swapFrom ? 2.1 : 1.22) && !this.recovering) this.ready()
@@ -1277,10 +1304,13 @@ export class Game {
     const b = this.ball,
       s = this.receiver,
       event = advance(b, flight)
+    // Only the game that owns the live ball reports impacts. Include terminal
+    // bounces and lets before scoring returns early. A long ball may be airborne.
+    const surface = ['table', 'edge', 'clipnet', 'net'].includes(event) ? event : b.y <= R ? 'floor' : null
+    if (surface) this.event('bounce', Math.abs(b.vy), { surface, x: b.x, y: b.y, z: b.z })
     if (event === 'clipnet') {
       this.note = '擦网球'
       this.letServe = this.rally === 1
-      this.event('bounce', Math.abs(b.vy))
     }
     if (event === 'net') {
       this.point(
@@ -1301,6 +1331,7 @@ export class Game {
       this.remaining--
       if (event === 'edge') this.note = '擦边球'
       if (this.letServe && this.remaining === 0) {
+        voidShots(this)
         // The field clock stops during the replay break. Clear both seats
         // now so the effect can't freeze over the table or spend another cast.
         endGojoRally(this.gojo, false)
@@ -1315,12 +1346,12 @@ export class Game {
       }
       if (!this.training && this.rally > 1 && this.remaining === 0) {
         const receiver = s === 1 ? 0 : 1
+        if (b.fireReply) settleFireReply(b, this.conditions[1 - receiver])
         landedReturn(this.conditions[1 - receiver], this.conditions[receiver], this.last)
         // Only a legal landing on the CPU half proves the critical was
         // returned. The last CPU swing is replaced on its next contact.
         if (this.hell && s === -1 && this.ai.swing?.critical) this.manong.shockNext = true
       }
-      this.event('bounce', b.vy)
     }
     if ((event === 'long' && this.remaining) || b.y <= R) {
       this.point(
@@ -1348,7 +1379,7 @@ export class Game {
       }
       this.note = this.note || '挥拍过早'
       this.queue = null
-      this.event('miss')
+      this.event('miss', undefined, { x: this.human.x, y: 1, z: this.human.z })
     }
     this.tryReturn()
   }

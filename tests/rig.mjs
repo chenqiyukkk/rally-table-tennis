@@ -37,7 +37,13 @@ try {
   console.log('Gojo forehand/backhand release, tap and hold. Contact-frame travel (mm)',
     receives.map(f => Math.round(f.travel * 1000)))
   const characters = await page.evaluate(() => window.verifyNewPlayers())
+  assert.equal(characters.filter(pose => pose.id === 'striker').length, 4)
+  assert.equal(characters.filter(pose => pose.id === 'sukuna').length, 4)
   for (const pose of characters) {
+    assert.ok(pose.sukunaParts.every(visible=>visible === (pose.id === 'sukuna')), JSON.stringify(pose))
+    for (const part of ['windUniform','windHead','windShoes']) {
+      assert.equal(pose[part], pose.id === 'striker', JSON.stringify(pose))
+    }
     assert.equal(pose.uniform, pose.id === 'gojo', JSON.stringify(pose))
     assert.equal(pose.boots, pose.id === 'gojo', JSON.stringify(pose))
     if (pose.id === 'gojo') {
@@ -51,12 +57,19 @@ try {
   }
   console.log('New player contacts and switching hands:', characters.length)
   const hooks = await page.evaluate(() => window.verifyHookView())
+  const captain = hooks.filter(sample => sample.id === 'captain' && sample.conceal)
+  console.log('Captain hook overlap by receiver position:', captain.map(({ x, visibleCover, judged }) =>
+    [x, visibleCover.toFixed(3), judged.toFixed(3)]))
+  assert.equal(captain[0].visibleCover, 1)
+  assert.equal(captain.at(-1).visibleCover, 0)
+  assert.ok(captain[2].visibleCover > captain[3].visibleCover && captain[3].visibleCover < 0.12)
   for (const sample of hooks) {
     const { u, visibleCover, judged } = sample
-    if (u === 0) assert.equal(visibleCover, 0, JSON.stringify(sample))
+    assert.ok(Math.abs(visibleCover - judged) < 0.15, JSON.stringify(sample))
+    if (!sample.conceal) assert.equal(visibleCover, 0, JSON.stringify(sample))
+    else if (sample.id === 'captain') continue
     else if (u === 0.1) assert.equal(visibleCover, 1, JSON.stringify(sample))
     else assert.ok(Math.abs(visibleCover - 0.5) < 0.15, JSON.stringify(sample))
-    assert.ok(Math.abs(visibleCover - judged) < 0.15, JSON.stringify(sample))
   }
   console.log('Receiver sightlines through open, half-covered and hidden hooks:', hooks.length)
   const cameras = await page.evaluate(() => window.verifyEmoteCamera())

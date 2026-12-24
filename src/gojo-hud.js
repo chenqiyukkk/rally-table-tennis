@@ -3,6 +3,7 @@ import { bindingLabel, bindingVersion } from './keybindings.js'
 import { skillColor, skillIcon } from './skill-icons.js'
 
 export function skillBinding(skill) {
+  if (skill.key) return bindingLabel(skill.key)
   if (skill === blueSkill) return bindingLabel('KeyQ')
   if (skill === redSkill) return bindingLabel('KeyE')
   if (skill === purpleSkill) return bindingLabel('KeyQ') + '+' + bindingLabel('KeyE')

@@ -2,6 +2,7 @@ import { chromium } from 'playwright-core'
 import { build } from 'esbuild'
 import { writeFile } from 'node:fs/promises'
 import { athletes } from '../src/characters.js'
+if (process.argv.slice(2).some(id => /^striker(-shot)?$/.test(id))) await import('../tests/trial-profile.js')
 
 // Render menu portraits from the same mesh and pose solver as the game.
 const bundle = await build({
@@ -10,6 +11,7 @@ const bundle = await build({
     contents: `
     import * as T from 'three'
     import { makeAthlete } from './src/athlete.js'
+    import { handedness } from './src/characters.js'
     import { normalizeEquipment } from './src/equipment.js'
     const scene = new T.Scene()
     const update = makeAthlete(scene,false)
@@ -26,11 +28,11 @@ const bundle = await build({
       // Show both the square blade and the extended follow-through of the one-sided attack.
       const age=id==='manong' ? .092 : pen ? (poster ? .118 : .074) : poster ? (ma?.076:.038) : ma?.116:-.054
       const hand=ma&&!pen?1:-1
-      const dir=id==='dazuo'?-1:1
+      const dir=handedness(id)
       const hit={x:dir*(hand>0?.43:-.16),y:1.04,z:1.55,label:pen?'直板反手攻':ma?'正手弧圈':'反手快拨',hand,power:.8,time:1}
       const p={x:0,z:2,vx:0,vz:0,phase:0,grip:hand,wind:ma?0:.72,swing:ma?hit:null}
       const kit=pen?normalizeEquipment({blade:'jpen'}):undefined
-      const limited=id==='gojo'
+      const limited=id==='gojo'||id==='striker'||id==='sukuna'
       if (limited) { p.swing=null; p.wind=.22 }
       update(p,{...hit,x:dir*.32,y:1.14,z:.64,vz:-5,vy:0},1+age,false,false,0,0,0,null,ma?null:{...hit,age},null,ma?1:-1,id,null,kit,null,limited?{kind:'portrait',age:1}:null)
       cam.position.set(dir*(ma?1.06:1.18),1.55,-1)
@@ -65,7 +67,9 @@ try {
   const page = await browser.newPage()
   await page.addScriptTag({ content: bundle.outputFiles[0].text })
   await page.waitForSelector('html[data-athlete]', { state: 'attached' })
-  for (const name of [...Object.keys(athletes), 'ma-shot', 'fan-shot', 'captain-shot', 'heart-shot', 'xiaozhan-shot', 'gibbon-shot', 'dazuo-shot', 'liuge-shot', 'gojo-shot']) {
+  // The full-height Sukuna poster comes from the art pack. Only the roster
+  // close-up is rendered here. Trial portraits require an explicit request.
+  for (const name of [...Object.keys(athletes), 'ma-shot', 'fan-shot', 'captain-shot', 'heart-shot', 'xiaozhan-shot', 'gibbon-shot', 'dazuo-shot', 'liuge-shot', 'gojo-shot', ...(athletes.striker ? ['striker-shot'] : [])]) {
     if (process.argv.length > 2 && !process.argv.slice(2).includes(name)) continue
     const id = name.split('-')[0]
     const url = await page.evaluate((args) => window.card(...args), [athletes[id].track === 1, name.endsWith('-shot'), id])

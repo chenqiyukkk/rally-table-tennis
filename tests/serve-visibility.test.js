@@ -44,13 +44,13 @@ test('career hook placement and review use the visible server on either side, no
   }
 })
 
-test('both hook stances vary continuously, including full, half and edge cover for every profile', () => {
+test('standard hooks vary continuously, including full, half and edge cover for every model without skills', () => {
   for (const id of Object.keys(athletes)) {
     const ball = { x: -0.305 * handedness(id), y: 1.135, z: 1.58 }
     for (const conceal of [true, false]) {
       const offsets = []
       for (const u of [0, 0.25, 0.5, 0.65, 0.8, 0.99]) {
-        const hook = hookOffset(ball, 1, id, conceal, () => u)
+        const hook = hookOffset(ball, 1, id, conceal, () => u, false)
         offsets.push(hook)
         const launch = { hook }
         recordServeView({ launch, ball, server: 1, ai: { x: 0, z: -2.04 }, time: 0 }, id)
@@ -64,6 +64,41 @@ test('both hook stances vary continuously, including full, half and edge cover f
         assert.equal(new Set(offsets.map(offset => offset[axis])).size, offsets.length)
       }
     }
+  }
+})
+
+test('captain shares the wind-up and the same stroke produces different verdicts solely through parallax', t => {
+  const rng = t.mock.method(Math, 'random', () => 0.5)
+  let original
+  for (const [x, hidden, fault] of [[-1, true, true], [0, true, true], [0.18, true, false], [0.5, false, false]]) {
+    const m = new Match(['captain', 'ma'])
+    const send = (op, v) => m.input(0, { op, v })
+    send('cycle', 1)
+    send('cycle', 1)
+    send('conceal', true)
+    send('charge')
+    send('toss')
+    const { hook } = m.current.launch
+    original ??= hook
+    assert.deepEqual(hook, original)
+    const open = hookOffset(m.current.ball, 1, 'captain', false)
+    assert.equal(open.approachX, hook.approachX)
+    assert.equal(open.y, hook.y)
+    assert.equal(open.z, hook.z)
+    assert.ok(Math.abs(open.x - hook.x) < 0.025)
+    m.games[1].human.x = x
+    send('press', 1)
+    send('release', 1)
+    for (let i = 0; i < 240 && m.current.phase === 'toss'; i++) m.update(dt)
+    const g = m.current
+    assert.equal(g.launch.hidden, hidden)
+    assert.equal(g.review, null)
+    const before = rng.mock.callCount()
+    m.input(1, { op: 'challenge' })
+    assert.equal(rng.mock.callCount(), before)
+    assert.equal(g.review.hidden, fault)
+    assert.equal(g.launch.hidden, hidden)
+    assert.deepEqual(m.state(0).review, m.state(1).review)
   }
 })
 
@@ -130,4 +165,26 @@ test('CPU serves and human serves use the same projected ball, even with only it
     g.tick(4)
     assert.deepEqual(g.score, server === 1 ? [0, 1] : [1, 0])
   }
+})
+
+test('career captain mirrors CPU serves but never inherits the hook exemption', t => {
+  t.mock.method(Math, 'random', () => 0.61)
+  const serve = rivalId => {
+    const g = new Game()
+    const profile = careerProfile([70, 70, 70, 70, 70, 70])
+    g.career = { athleteId: 'captain', rivalId, profiles: [profile, profile] }
+    g.athleteId = 'dazuo'
+    g.rivalId = rivalId === 'captain' ? 'dazuo' : 'fan'
+    g.reset(3)
+    g.server = -1
+    g.ready()
+    assert.equal(g.cpuStyle, 2)
+    g.start()
+    const x = g.ball.x
+    g.launchServe(0.6)
+    assert.equal(g.launch.captainHook, undefined)
+    assert.equal(g.skill, undefined)
+    return x
+  }
+  assert.equal(serve('captain'), -serve('fan'))
 })

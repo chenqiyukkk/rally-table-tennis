@@ -34,8 +34,8 @@ await mkdir(state, { recursive: true })
 const html = (await readFile(new URL('index.html', root), 'utf8'))
   .replace('<head>', '<head>\n    <meta name="rally-phone-preview" content="1" />')
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css',
-  '.webp': 'image/webp', '.mp3': 'audio/mpeg', '.jpg': 'image/jpeg' }
-const allowed = /^(index\.html|compare\.html|rally\.js|style\.css|assets\/(?:[a-z0-9-]+\.(?:webp|mp3)))$/
+  '.png': 'image/png', '.webp': 'image/webp', '.mp3': 'audio/mpeg', '.jpg': 'image/jpeg' }
+const allowed = /^(index\.html|compare\.html|rally\.js|style\.css|assets\/(?:[a-z0-9-]+\.(?:webp|mp3|png)))$/
 const valid = req => req.headers.host === host && peers.check(req.socket.remoteAddress)
 const web = createServer(async (req, res) => {
   const path = req.url.split('?')[0].slice(1) || 'index.html'

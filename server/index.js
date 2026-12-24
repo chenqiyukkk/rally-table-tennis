@@ -1,7 +1,7 @@
 import { WebSocketServer } from 'ws'
 import { playerStore } from './players.js'
 import { createLobby } from './lobby.js'
-import { encodeSnapshot } from './snapshots.js'
+import { sendSnapshot } from './snapshots.js'
 import { RankedGame } from './ranked.js'
 import { boardStore } from './scores.js'
 import { isRankedLevel } from '../src/difficulty.js'
@@ -10,13 +10,7 @@ import { join } from 'node:path'
 const players = playerStore(join(process.env.STATE_DIRECTORY || process.cwd(),'players.json'))
 const board = boardStore(join(process.env.STATE_DIRECTORY || process.cwd(),'rankings.json'))
 players.legacyName = board.legacyName
-const lobby = createLobby(players,send,(ws,game,seat,start,frame)=>{
-  if(ws.readyState !== 1) return
-  // Skip redundant snapshots for a slow client, never the scoring events.
-  if(!start && !game.events.length && game.current.phase!=='over' && ws.bufferedAmount>16000) return
-  if(ws.bufferedAmount>256000) return ws.terminate()
-  ws.send(encodeSnapshot(ws,game,seat,start,frame))
-})
+const lobby = createLobby(players, send, sendSnapshot)
 const activeRanks = new Map()
 // An opt-in phone preview shares its HTTP port with the regular room server.
 export const server = new WebSocketServer({
@@ -66,6 +60,7 @@ server.on('connection', (ws) => {
     const rank = activeRanks.get(ws)
     if (rank) return rank.game.input(msg)
     if (!ws.profile) {
+      if (msg.compact === 1) ws.compact = true
       if (typeof msg.browserId==='string' && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(msg.browserId))
         ws.browserId=msg.browserId
       clearTimeout(deadline)
@@ -100,7 +95,7 @@ server.on('connection', (ws) => {
         return error('成绩暂时无法保存')
       }
     }
-    if (msg.op==='ping') return send(ws,{pong:true})
+    if (msg.op==='ping') return send(ws,{pong:true, seq:Number.isSafeInteger(msg.seq) ? msg.seq : undefined})
     lobby.input(ws,msg)
   })
 })

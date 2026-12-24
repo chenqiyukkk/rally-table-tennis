@@ -1,3 +1,5 @@
+import { voidShots } from './striker.js'
+import { deceptiveHook } from './characters.js'
 // Times are in real seconds. The ball and both player clocks stay frozen.
 export const replayTiming = { contact: 1.65, verdict: 2.25, end: 3.65, appeal: 3 }
 const seat = side => side === 1 ? 0 : 1
@@ -11,9 +13,11 @@ export function canReview(g, side = 1) {
 function replay(g, appeal) {
   g.challenged = true
   g.held = g.queue = null
-  // This is the same contact constraint that positions the head in athlete.js.
-  // Neither the player's skill nor the umpire's initial read can change it.
-  g.review = { stage: 'replay', age: 0, appeal, hidden: !!g.launch.hidden }
+  // A grazing overlap may be too small to establish a fault from the
+  // receiver's eye. Keep the full contact measurement for the return.
+  const { hidden, captainHook, coverage } = g.launch
+  const marginal = !appeal && captainHook && coverage < deceptiveHook.reviewThreshold
+  g.review = { stage: 'replay', age: 0, appeal, hidden: !!hidden && !marginal }
 }
 
 export function challenge(g, side = 1) {
@@ -31,16 +35,16 @@ export function judgeServe(g) {
     replay(g, false)
     return
   }
-  const { kind, hidden, headGap, penaltyFactor = 1 } = g.launch
+  const { kind, hidden, headGap, captainHook, challengeFactor = 1 } = g.launch
   if (kind !== 2) return
   // Only a close, visible hook can be misread by the on-court official.
   const chance = hidden ? 0.18 : headGap < 0.19 ? 0.03 : 0
-  if (Math.random() < chance * penaltyFactor) {
+  if (!captainHook && Math.random() < chance) {
     const cpu = !g.online && g.server === -1
     const duration = cpu || !g.credits[seat(g.server)] ? 1.1 : replayTiming.appeal
     g.review = { stage: 'call', age: 0, duration }
     g.held = g.queue = null
-  } else if (!g.online && g.server === 1 && Math.random() < (hidden ? 0.14 : 0.02) * penaltyFactor) {
+  } else if (!g.online && g.server === 1 && Math.random() < (hidden ? 0.14 : 0.02) * challengeFactor) {
     challenge(g, -1)
   }
 }
@@ -67,6 +71,7 @@ export function advanceReview(g, seconds) {
   } else if (r.appeal) {
     // The umpire interrupted a legal service. Replay the point, preserving
     // service order, an armed skill and both players' review allowances.
+    voidShots(g)
     g.warning = true
     g.phase = 'point'
     g.clock = 0

@@ -544,26 +544,6 @@ footer b {
   padding: 14px 30px;
   pointer-events: none;
 }
-#closeup {
-  position: fixed;
-  pointer-events: none;
-  top: calc(var(--gap) + 58px);
-  right: var(--gap);
-  width: clamp(168px, 18vw, 300px);
-  aspect-ratio: 1.4;
-  outline: 2px solid #cadcf956;
-  box-shadow: 0 6px 22px #03091355;
-}
-#closeup span {
-  position: absolute;
-  left: 0;
-  bottom: 0;
-  font-size: 12px;
-  font-weight: 600;
-  padding: 4px 9px;
-  color: var(--lime);
-  background: var(--plate);
-}
 #readServe {
   position: fixed;
   bottom: var(--gap);
@@ -1606,17 +1586,17 @@ nav button{border-color:var(--line);background:var(--glass)}
 .court-left { justify-items:start }
 .court-right { justify-items:end }
 #skillDock, #skillExtras, .skill-title { display:flex; align-items:center; gap:8px }
-#gojoDock { display:flex; gap:7px; align-items:center; padding-bottom:4px }
-#gojoDock > span {
+:is(#gojoDock,#shotDock) { display:flex; gap:7px; align-items:center; padding-bottom:4px }
+:is(#gojoDock,#shotDock) > span {
   font-size:28px; display:flex; padding:3px; border-radius:50%; background:#091631b0; pointer-events:auto;
 }
-#gojoDock > span { position:relative }
-#gojoDock > span.lit::after {
+:is(#gojoDock,#shotDock) > span { position:relative }
+:is(#gojoDock,#shotDock) > span.lit::after {
   content:attr(data-rate); position:absolute; bottom:-14px; left:50%; transform:translateX(-50%);
   color:#d4fbff; background:#081933de; padding:0 4px; border-radius:4px; white-space:nowrap;
   font:700 11px/16px ui-monospace,monospace; font-variant-numeric:tabular-nums
 }
-#gojoDock button {
+:is(#gojoDock,#shotDock) button {
   --bright:color-mix(in srgb,var(--skill),white 42%); position:relative;
   display:flex; align-items:center; justify-content:center; padding:4px; gap:3px; width:65px; height:54px;
   border:1px solid var(--bright); border-radius:13px 4px; color:var(--bright);
@@ -1624,49 +1604,49 @@ nav button{border-color:var(--line);background:var(--glass)}
   box-shadow:inset 0 0 12px color-mix(in srgb,var(--skill) 30%,transparent);
   font-size:23px; touch-action:none;
 }
-#gojoDock button:disabled { cursor:default; transform:none }
-#gojoDock button:disabled:not(.lit,.cooling) { filter:saturate(.8); opacity:.9 }
+:is(#gojoDock,#shotDock) button:disabled { cursor:default; transform:none }
+:is(#gojoDock,#shotDock) button:disabled:not(.lit,.cooling) { filter:saturate(.8); opacity:.9 }
 /* The mask covers the icon and name, leaving the turn count legible on top. */
-#gojoDock button.cooling { isolation:isolate }
-#gojoDock button.cooling::after {
+:is(#gojoDock,#shotDock) button.cooling { isolation:isolate }
+:is(#gojoDock,#shotDock) button.cooling::after {
   content:''; position:absolute; inset:-1px; border-radius:inherit; z-index:2; pointer-events:none;
   --surface:color-mix(in srgb,var(--bright) 55%,transparent);
   background:linear-gradient(to bottom, #02081996 var(--remaining), var(--surface) var(--remaining),
     var(--surface) calc(var(--remaining) + 1px), transparent calc(var(--remaining) + 1px));
 }
-#gojoDock .lit, #gojoDock button:enabled:hover {
+:is(#gojoDock,#shotDock) .lit, :is(#gojoDock,#shotDock) button:enabled:hover {
   filter:drop-shadow(0 0 7px var(--skill)); background:color-mix(in srgb,var(--skill) 54%,#071326);
 }
-#gojoDock .lit .skill-icon { color:#fff }
-#gojoDock kbd, #gojoDock small {
+:is(#gojoDock,#shotDock) .lit .skill-icon { color:#fff }
+:is(#gojoDock,#shotDock) kbd, :is(#gojoDock,#shotDock) small {
   position:absolute; padding:2px 5px; font:750 12px/1.2 'Segoe UI','Microsoft YaHei',sans-serif;
   background:var(--bright); color:#11182c; border:0; border-radius:3px; bottom:-7px; white-space:nowrap;
 }
-#gojoDock .cooling kbd { z-index:3; color:#c1cce1; background:#20304a }
-#gojoDock small {
+:is(#gojoDock,#shotDock) .cooling kbd { z-index:3; color:#c1cce1; background:#20304a }
+:is(#gojoDock,#shotDock) small {
   z-index:3; top:-6px; right:-4px; bottom:auto; margin:0; padding:0; border-radius:50%;
   width:21px; height:21px; font:800 15px/21px 'Segoe UI',sans-serif; text-align:center;
   background:var(--bright); box-shadow:0 0 0 2px #071126; text-shadow:none;
 }
-#gojoDock small:empty, .touch-play #gojoDock kbd, .touch-play #gojoDock > span { display:none }
-.touch-play #gojoDock button {
+:is(#gojoDock,#shotDock) small:empty, .touch-play :is(#gojoDock,#shotDock) kbd, .touch-play :is(#gojoDock,#shotDock) > span { display:none }
+.touch-play :is(#gojoDock,#shotDock) button {
   position:fixed; top:var(--pad-y); left:var(--pad-x); width:var(--pad-w); height:var(--pad-h);
   border-radius:50%; transform:none; font-size:calc(var(--pad-w) * .55); background-color:#071225;
 }
-.touch-play #gojoDock .skill-icon { position:absolute; opacity:.4; width:83%; height:83% }
-.touch-play #gojoDock button b { font-size:calc(var(--pad-w) * .42); color:#fff; text-shadow:0 1px 4px #020a22; z-index:1 }
-.touch-play #gojoDock #cast-purple[data-rate]:not([data-rate=""])::before {
+.touch-play :is(#gojoDock,#shotDock) .skill-icon { position:absolute; opacity:.4; width:83%; height:83% }
+.touch-play :is(#gojoDock,#shotDock) button b { font-size:calc(var(--pad-w) * .42); color:#fff; text-shadow:0 1px 4px #020a22; z-index:1 }
+.touch-play :is(#gojoDock,#shotDock) #cast-purple[data-rate]:not([data-rate=""])::before {
   content:"六眼 " attr(data-rate); position:absolute; z-index:4; left:50%; transform:translateX(-50%); bottom:-10px;
   color:#b6faff; background:#07172ef5; padding:1px 4px; border-radius:4px; white-space:nowrap;
   font:700 clamp(9px, calc(var(--pad-w) * .21), 12px)/1.25 ui-monospace,monospace; pointer-events:none
 }
-.touch-play #gojoDock button small { width:18px; height:18px; font-size:13px; line-height:18px; top:-3px; right:-2px }
-.touch-play body #skillDock:has(#gojoDock:not([hidden])) { z-index:4 }
+.touch-play :is(#gojoDock,#shotDock) button small { width:18px; height:18px; font-size:13px; line-height:18px; top:-3px; right:-2px }
+.touch-play body #skillDock:has(:is(#gojoDock,#shotDock):not([hidden])) { z-index:4 }
 @media (max-width:690px) {
-  #gojoDock > span { display:none }
-  #gojoDock button { width:53px; font-size:20px }
+  :is(#gojoDock,#shotDock) > span { display:none }
+  :is(#gojoDock,#shotDock) button { width:53px; font-size:20px }
 }
-.in-domain > :is(header,footer,#reticle,#smashCue,#timing,#readServe,#skillCasts,#closeup,#touchControls) { visibility:hidden }
+.in-domain > :is(header,footer,#reticle,#smashCue,#timing,#readServe,#skillCasts,#touchControls) { visibility:hidden }
 .lineup-skills:has(span:nth-child(4)) {
   display:grid; grid-template-columns:auto auto; align-content:center; gap:.35em 1em; font-size:clamp(13px,1.2vw,23px)
 }
@@ -2019,6 +1999,14 @@ html body #techniqueList button[aria-pressed=true] {
 #pingMs[data-quality="fair"] { color:#ffda75 }
 #pingMs[data-quality="poor"] { color:#ff9189 }
 #pingMs:empty {display:none}
+#networkStats { grid-column:1/-1; margin-bottom:12px; padding:12px 14px; background:#081423; border-radius:10px }
+#networkStats h2 { display:flex; justify-content:space-between; align-items:baseline; margin:0; font-size:15px }
+#networkStats small, #networkStats dt { font:normal 12px/1.5 system-ui,sans-serif; color:#b9cbdc }
+#networkStats dl { display:grid; grid-template-columns:repeat(4,1fr); gap:6px; margin:10px 0 6px }
+#networkStats dd { margin:0; color:var(--lime); font:700 15px/1.45 system-ui,sans-serif; font-variant-numeric:tabular-nums }
+@media (max-width:440px) {
+  #networkStats dl { grid-template-columns:repeat(2,1fr) }
+}
 .pvp #roomName { display: none }
 .pvp #formatLabel { letter-spacing: 0; white-space: nowrap }
 .pvp nav #online { padding-inline: 10px; gap: 6px }
@@ -2410,10 +2398,14 @@ body:has(#emoteWheel:not([hidden])) #reticle { visibility:hidden }
   background:linear-gradient(110deg,transparent 32%,#fff5 50%,#fff9 51%,transparent 53%);
   transform:translateX(110%);
 }
-.skill-cast img {
+.skill-cast img:not(.skill-icon) {
   position:absolute; z-index:-1; top:-14%; right:-26px; width:194px;
   filter:drop-shadow(-5px 2px 0 #040b254d);
   mask-image:linear-gradient(0deg,transparent 43%,black 69%);
+}
+.skill-cast[data-athlete="sukuna"] img:not(.skill-icon) {
+  top:-66px; right:-31px;
+  mask-image:linear-gradient(90deg,transparent 22%,black 44%);
 }
 .skill-cast strong {
   grid-column:1 / -1; font-size:13px; font-weight:800; letter-spacing:2px;
@@ -2436,7 +2428,7 @@ body:has(#emoteWheel:not([hidden])) #reticle { visibility:hidden }
 @media (prefers-reduced-motion:no-preference) {
   .skill-cast { animation:cast-enter var(--life) both }
   .skill-cast::after { animation:cast-glint .43s ease-out both }
-  .skill-cast img { animation:cast-portrait var(--life) ease-out both }
+  .skill-cast img:not(.skill-icon) { animation:cast-portrait var(--life) ease-out both }
   @keyframes cast-enter {
     0% { opacity:0; transform:translateX(65%) skewX(-18deg) }
     9% { opacity:1; transform:translateX(-3%) }
@@ -3038,7 +3030,7 @@ body:has(#hellStatus:not([hidden])):has(#readServe:not([hidden])) #challengeServ
   .equipment-actions { padding-top: 5px }
 }
 /* Service review */
-.reviewing > :is(header, footer, #reticle, #smashCue, #readServe, #timing, #closeup) { visibility: hidden }
+.reviewing > :is(header, footer, #reticle, #smashCue, #readServe, #timing) { visibility: hidden }
 #serveCall, #reviewPanel {
   position: fixed;
   pointer-events: none;
@@ -3703,6 +3695,11 @@ html.touch-play {
   .touch-play #curriculum .heading { margin-bottom: 6px }
   .touch-play #courseList button { height: clamp(40px, calc((var(--menu-height) - 98px) / 5), 54px) }
   .touch-play #menu[open] { width: min(740px,96vw); display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px 18px }
+  .touch-play #networkStats { display:flex; align-items:center; gap:14px; padding:6px 10px; margin:0 }
+  .touch-play #networkStats h2 { display:block; font-size:13px }
+  .touch-play #networkStats h2 small { display:block; font-size:11px }
+  .touch-play #networkStats dl { flex:1; margin:0; overflow:visible }
+  .touch-play #networkStats > small { display:none }
   .touch-play #menu :is(.heading, #actions, #guide, #motionSetting) { grid-column: 1/-1 }
   .touch-play #menu :is(.heading, .setting, #backHomeFromPause, #campPauseEdit, #actions) { margin: 0 }
   .touch-play #menu .setting { flex-wrap: wrap; align-content: center; font-size: 13px }
@@ -4247,7 +4244,7 @@ html:not(.touch-play) #spin button { width: auto; min-width: 34px; padding-inlin
 }
 
 body.watching > :is(header, footer, #touchControls, #reticle, #toast, #timing, #waiting, #timeoutPanel,
-  #readServe, #closeup, #smashCue, #challengeServe, #serveCall, #lessonPanel, #emoteWheel) { display: none !important }
+  #readServe, #smashCue, #challengeServe, #serveCall, #lessonPanel, #emoteWheel) { display: none !important }
 body.watching #court { cursor: default }
 #watchPanel {
   position: fixed; inset: 0; z-index: 15; pointer-events: none;
@@ -4370,6 +4367,49 @@ body #hallDialog.hall-typing[open] {
 .hall-typing .hall-columns { grid-area: 2 / 1; display: block }
 .hall-typing .hall-talk { height: 100%; grid-template-rows: 0 minmax(0, 1fr) auto }
 .hall-typing #hallForm { grid-row: 3; padding: 6px }
+
+/* The three keys occupy the same editable touch slots as the other multi-skill kit. */
+#shotDock button[aria-pressed=true] { outline:2px solid #fff1cf; outline-offset:2px }
+#shotDock .cooling img { filter:grayscale(.9) }
+#shotInfo {
+  max-width:100%; color:#ffc9a0; white-space:normal; text-align:center;
+  font:700 clamp(10px,1.4vw,13px)/1.3 system-ui;
+  font-variant-numeric:tabular-nums; pointer-events:none
+}
+.shot-cue, #shotVictory { pointer-events:none; position:fixed; top:0; left:0 }
+.shot-cue { width:clamp(64px,10vmin,125px); height:auto; transform-origin:0 0 }
+.shot-cue[data-cue=e-grid] { width:clamp(42px,7vmin,90px) }
+#shotVictory { inset:0; z-index:10; overflow:hidden }
+#shotVictory canvas { width:100%; height:100%; display:block }
+#skipWind {
+  position:absolute; pointer-events:auto; right:max(18px,env(safe-area-inset-right));
+  bottom:max(18px,env(safe-area-inset-bottom)); height:42px; padding:0 19px;
+  color:#fff2d3; background:#0a202bd9; border:1px solid #e9d2a999
+}
+.wind-win > :is(header,footer,#scoreboard,#touchControls,#pointerHint,#spinMonitor,#reticle,#smashCue,#readServe) {
+  visibility:hidden
+}
+.touch-play #shotInfo { font-size:10px }
+.blue-shot[src$="sukuna-shot.webp"] { width:65%; left:43%; top:4%; transform:rotate(-4deg) }
+
+/* Audio preferences are independent of control-layout editing. */
+#homeMixer svg,#pauseMixer svg,#watchMixer svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
+#watchMixer{position:absolute;top:max(64px,calc(env(safe-area-inset-top) + 60px));right:max(10px,env(safe-area-inset-right));width:40px;padding:0;background:#071529d9}
+#pauseMixer{padding:0;width:36px;height:36px;flex-shrink:0}
+#homeMixer{padding-inline:9px}
+html body #audioSettings[open]{width:min(400px,94vw);max-height:92dvh;padding:20px 22px;overflow:auto;background:#0b1d34;color:#edf7ff;border:1px solid #49637b;border-radius:18px}
+#audioSettings::backdrop{background:#010c19b0}
+#audioSettings :is(header,footer){display:flex;justify-content:space-between;align-items:center;gap:12px}
+#audioSettings h2{font-size:21px;margin:0}
+#audioSettings label{display:grid;grid-template-columns:6.2em 1fr 3em;align-items:center;gap:8px;min-height:42px;font-size:14px}
+#audioSettings section{margin:12px 0 20px}
+#audioSettings label:first-child{border-bottom:1px solid #405269;padding-bottom:8px;margin-bottom:8px;font-weight:bold}
+#audioSettings input{width:100%;min-width:0;accent-color:var(--lime);touch-action:pan-y}
+#audioSettings output{text-align:right;font-variant-numeric:tabular-nums;color:#bad5ea}
+#audioSettings[data-muted=true] section{opacity:.65}
+#audioSettings button{min-height:34px;font-size:14px}
+#audioSettings #audioDone{background:var(--lime);color:#102139;padding-inline:26px;font-weight:bold}
+@media(max-width:420px){.touch-play .home-rail div{gap:3px}.touch-play .home-rail button{min-width:32px;width:32px}.touch-play .home-rail strong i{display:none}}
 
 /* Nine entries: four pairs and one full-width career row in short landscape views. */
 #homeMenu .modes .mode-tile { height:min(7.85dvh,82px) }

@@ -61,7 +61,7 @@ function createMeters(prefix) {
   summary.className = 'resource-summary'
   summary.toggleAttribute('hidden', true)
   resources.append(summary)
-  let lastGame, lastCondition, lastScore, lastContact, lastMood, breakSeat, resting
+  let lastGame, lastCondition, lastScore, lastContact, lastMood, breakSeat, resting, lastFire = 0
   return (g, c, swing, set, elapsed) => {
     const score = g.score[0] + g.score[1]
     // Restarting a 0:0 solo game replaces the conditions. Network snapshots
@@ -79,7 +79,10 @@ function createMeters(prefix) {
     // A net fault can settle within one frame of contact. Keep the last
     // stroke and the subsequent recovery visible together in that case.
     const quickEnd = scored && swing?.cost && g.time - g.clock - swing.time < 0.45 * g.rate
-    const cost = struck || quickEnd ? -swing.cost : 0
+    const fire = (scored ? c.lastPoint.fireCost : c.fireCost) || 0
+    const extra = reset ? 0 : Math.max(0, fire - lastFire)
+    lastFire = c.fireCost || 0
+    const cost = (struck || quickEnd ? -swing.cost : 0) - extra
     const rest = scored && c.lastPoint.rest >= 0.05 ? c.lastPoint.rest : 0
     const mood = Math.round(c.morale)
     const live = !reset && !gain && (g.phase === 'ready' || g.phase === 'toss' || g.phase === 'play')
@@ -109,14 +112,16 @@ function createMeters(prefix) {
       conditionProfile(c).skill === heartSkill,
     )
     if (scored) {
-      const { spent, recovered, rest, rallyMorale, shoutMorale } = c.lastPoint
+      const { spent, recovered, rest, fireMorale = 0, shoutMorale } = c.lastPoint
+      const rallyMorale = c.lastPoint.rallyMorale - fireMorale
       summary.textContent = `本分体力 ${change(-spent)}　恢复 ${change(recovered + rest)}　士气 ${pointTotal(c)}`
-      if (rallyMorale || shoutMorale) {
+      if (rallyMorale || shoutMorale || fireMorale) {
         const detail = document.createElement('span')
         const rally = rallyMorale > 0 ? '连救扣杀' : '连扣受阻'
         const result = g.winner === (seat === 0 ? 1 : -1) ? '得分' : '失分'
         detail.textContent = [
           shoutMorale && '哟西！' + bonus(shoutMorale),
+          fireMorale && '接「開」 ' + bonus(fireMorale),
           rallyMorale && rally + ' ' + bonus(rallyMorale),
           result + ' ' + bonus(c.moraleDelta),
         ].filter(Boolean).join('　·　')

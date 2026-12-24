@@ -131,11 +131,11 @@ function manongPlan(g, service) {
 export function cpuRallyPlan(g, service = false) {
   if (g.hell) return manongPlan(g, service)
   if (service) return null
-  const { samples, level, ball, ai, last } = g
+  const { samples, level, ball, ai, last, cpuDirection = 1 } = g
   const high = samples.reduce((a, b) => (b.y > a.y ? b : a))
   if (high.y >= smashHeight && high.y < 2.12 && high.z < -1.08) {
     return {
-      x: high.x + 0.39,
+      x: high.x + 0.39 * cpuDirection,
       z: -clamp(-high.z + airDepth, 1.54, 3.6),
       hand: 1,
       delay: [0.29, 0.21, 0.15][level],
@@ -151,7 +151,7 @@ export function cpuRallyPlan(g, service = false) {
   if (!pressure || samples.at(-1).z > -2.08) return null
   const target = deep || smash ? 2.65 : 2.32
   const intercept = samples.find((k) => -k.z >= target || (k.vy < 0 && k.y < 0.83)) ?? samples.at(-1)
-  const hand = intercept.x < ai.x - 0.13 ? 1 : -1
+  const hand = (intercept.x - ai.x) * cpuDirection < -0.13 ? 1 : -1
   // Reading a full-speed punch late leaves very little time at the table.
   // A defender already behind the end line has the extra flight for a save.
   const rushed = last === '大力扣杀' && !deep
@@ -162,7 +162,7 @@ export function cpuRallyPlan(g, service = false) {
   const lob = Math.random() < (smash ? 0.78 : lobChance)
   return {
     hand,
-    x: intercept.x + (hand === 1 ? 0.39 : -0.155),
+    x: intercept.x + cpuDirection * (hand === 1 ? 0.39 : -0.155),
     z: intercept.z - 0.43,
     delay,
     retreat: true,

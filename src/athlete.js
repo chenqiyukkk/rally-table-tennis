@@ -5,6 +5,9 @@ import { emoteAccent, emotePose } from './emote-pose.js'
 import { handedness } from './characters.js'
 import { looks } from './portrait.js'
 import { gojoPose, gojoUniform } from './gojo-model.js'
+import { windKit, windSkin } from './wind-kit.js'
+import { sukunaKit, sukunaSkin } from './sukuna-kit.js'
+import { windStroke } from './wind-motion.js'
 import { anatomy, spine } from './anatomy.js'
 import { strokePose, practiceFrame, stanceWidth } from './capture.js'
 import { serviceBeat, serviceDraw, serveEyes, hookTransfer, hookRacket } from './service-motion.js'
@@ -124,7 +127,7 @@ export function makeAthlete(scene, cpu) {
     previousView
   const standard = root.children.filter((o) => o !== bat && o !== limbs[1].hand)
   const bare = standard.filter((o) => o.isMesh && o.material.depthWrite)
-  let uniform
+  let uniform, windSuit, robe
   const accentGesture = emoteAccent(root)
   const eyes = { head, weight: 0 }
   let rig
@@ -139,11 +142,14 @@ export function makeAthlete(scene, cpu) {
     const pen = equipment?.blade === 'jpen'
     // Playback creates a new position object on every frame. The rig already
     // identifies the seat, so use the character to keep its grip history.
-    const player = id === 'gojo' && !serving ? id : p
+    const sukuna = id === 'sukuna'
+    const striker = id === 'striker' || sukuna
+    const handColor = sukuna ? sukunaSkin : striker ? windSkin : id === 'gojo' ? 0xffcfae : 0xffffff
+    const player = (id === 'gojo' || striker) && !serving ? id : p
     const lefty = handedness(id) < 0
     const long = id === 'gibbon'
     const gojo = id === 'gojo'
-    const armScale = long ? 1.21 : 1, legScale = long ? 1.11 : gojo ? 1.085 : 1
+    const armScale = long ? 1.21 : 1, legScale = long ? 1.11 : gojo ? 1.085 : striker ? 1.06 : 1
     // The IK solver reads world quaternions and needs an unreflected parent.
     root.scale.x = 1
     if (lefty) {
@@ -212,7 +218,7 @@ export function makeAthlete(scene, cpu) {
       oval(mouth, material(0xf27b70), 0, -0.011, -0.004, 0.012, 0.005, 0.002)
     }
     if (mouth) {
-      mouth.visible = !gojo && !first && (gesture?.mouth ?? 0) > 0.03
+      mouth.visible = !gojo && !striker && !first && (gesture?.mouth ?? 0) > 0.03
       if (mouth.visible) mouth.scale.set(1.18 - 0.18 * gesture.mouth, gesture.mouth, 1)
     }
     if (gesture?.spin) {
@@ -259,11 +265,16 @@ export function makeAthlete(scene, cpu) {
       serving && kind === 2 ? (plan?.phase === 'ready' ? 1 : ball.vy >= 0 ? 1 - smooth(toss, 0, 0.78) : 0) : 0
     const guided = capture?.guided
     const hookStroke = guided && (serving ? kind : swing.kind) === 2
-    const hook = hookStroke ? (serving ? plan : swing)?.hook ?? openHook : null
+    const targetHook = hookStroke ? (serving ? plan : swing)?.hook ?? openHook : null
+    const strikeTime = capture?.strikeTime
+    // Keep the same wind-up and follow-through. Ease into the measured
+    // contact pose without moving the ball, wrist target or planted feet.
+    const hook = targetHook?.approachX == null ? targetHook : {
+      ...targetHook, x: mix(targetHook.x, targetHook.approachX, smooth(Math.abs(strikeTime), 0.012, 0.095)),
+    }
     // The whole motion follows the chosen offset. Feet and shoulders must
     // not give away the verdict, which is only determined at contact.
     const leanIn = hook ? smooth(hook.x, -0.22, -0.015) : 0
-    const strikeTime = capture?.strikeTime
     const strikeHeight = serving ? plan?.contactY ?? 1.135 : swing?.y
     const stanceId = serving ? kind : swing?.kind
     const beat = capture ? serviceBeat(capture, serving, ball, toss, stanceId, track < 0, wind) : null
@@ -305,9 +316,16 @@ export function makeAthlete(scene, cpu) {
         uniform.outfit.visible = gojo
         uniform.seal.visible = false
         uniform.boots(gojo)
-        for (const hand of limbs[0].hand.children.slice(0, 3))
-          hand.children[0].material.color.setHex(gojo ? 0xffcfae : 0xffffff)
       }
+      if (sukuna) robe ??= sukunaKit(root, limbs, bat)
+      if (id === 'striker') windSuit ??= windKit(root, limbs, faces.get(look))
+      windSuit?.show(false)
+      robe?.show(false)
+      if (striker) (sukuna ? robe : windSuit).show(true)
+      // Only one costume can replace the shared shoes and finger meshes.
+      if (gojo) uniform.boots(true)
+      for (const hand of limbs[0].hand.children.slice(0, 3))
+        hand.children[0].material.color.setHex(handColor)
       base.color.setHex(look.kit)
       accent.color.setHex(look.trim)
       limbs[0].cuff.mesh.material = look.leftBand ? accent : skin
@@ -317,7 +335,7 @@ export function makeAthlete(scene, cpu) {
       lastTrack = track
       lastId = id
     }
-    if (uniform) grip.handColor(gojo ? 0xffcfae : 0xffffff)
+    if (uniform || windSuit || robe) grip.handColor(handColor)
     const bend = (!serve ? wind * 0.06 : 0) + (service || flick ? 0 : reach * (swing?.short ? 0.32 : 0.11))
     body.position.set(
       -turn * 0.054 + 0.138 * extension + 0.012 * p.vx,
@@ -547,6 +565,26 @@ export function makeAthlete(scene, cpu) {
     // close ball. The contact location stays in the physics frame.
     const activeStroke = incoming ?? swing
     const backhand = activeStroke?.hand < 0
+    const flow = striker && !serve && !gesture && !cheer && !diving && !airborne
+      ? windStroke(activeStroke, incoming ? incoming.age : age, wind, speed, t) : null
+    if (striker) {
+      const guard = (1 - (serve?.weight ?? 0)) * (1 - smooth(fall, 0, .50)) * (1 - (gesture?.weight ?? 0))
+      body.position.y += .054 * guard
+      body.rotation.x *= 1 - (.22 - .16*(flow?.influence ?? 0)) * guard
+    }
+    if (flow) {
+      // Apply the pressure shift to the pelvis, not the root or the feet.
+      // Art-directed rotation is a small correction to the recorded stroke.
+      body.position.y += flow.lift - flow.dip
+      body.position.x += flow.shift
+      body.rotation.x *= .78 + .16 * flow.influence
+      body.rotation.y = mix(body.rotation.y, -flow.chest, flow.influence * .24)
+      hipYaw = mix(hipYaw, -flow.pelvis, flow.influence * .33)
+      elbowPole.x += .21 * flow.elbow
+      elbowPole.z += .34 * flow.elbow
+      elbowPole.normalize()
+      pinch(.24 * (1-flow.pinch) * (1-.52*wind))
+    }
     if (pose && activeStroke) {
       const depth = ((activeStroke.originZ ?? p.z) - activeStroke.z) * side
       const offset = (activeStroke.x - (activeStroke.originX ?? p.x)) * side
@@ -565,7 +603,7 @@ export function makeAthlete(scene, cpu) {
     const wait = serving
       ? 0
       : (1 - fall) * (1 - speed) * (1 - clamp(wind * 4, 0, 1)) * (1 - (pose?.weight ?? 0)) * smooth(age, 0.35, 0.66)
-    if (wait) {
+    if (wait && !striker) {
       const beat = t * (compact ? 11.8 : 9.9) + (compact ? 1.7 : 0)
       body.position.y -= wait * (compact ? 0.022 : 0.016) * (0.5 + 0.5 * Math.cos(beat))
       body.position.x += wait * 0.016 * Math.sin(0.5 * beat)
@@ -598,7 +636,7 @@ export function makeAthlete(scene, cpu) {
       // The input model owns cancellation. Until then, play over the service
       // stance, predicted contact or point reaction, even with the ball close.
       const { weight, shift, lean, twist, tilt } = gesture
-      const height = (compact ? 0.745 : 0.78) + (gojo ? 0.104 : long ? 0.09 : waixie ? -0.048 : 0)
+      const height = (compact ? 0.745 : 0.78) + (gojo ? 0.104 : striker ? .054 : long ? 0.09 : waixie ? -0.048 : 0)
       body.position.lerp(v(shift, height + gesture.lift + lift - 0.26 * crouch, gesture.depth ?? 0), weight)
       body.rotation.x = mix(body.rotation.x, lean, weight)
       body.rotation.y = mix(body.rotation.y, twist, weight)
@@ -940,6 +978,7 @@ export function makeAthlete(scene, cpu) {
         lastTime = t
         lastPlayer = player
         previousView = first
+        if (flow?.closure && !pen) bat.rotateX((backhand ? -1 : 1) * flow.closure * .6)
         const off = v(0, bladeCenter, 0).applyQuaternion(bat.quaternion)
         if (anticipation && wind > 0) {
           h.lerp(
@@ -1034,6 +1073,11 @@ export function makeAthlete(scene, cpu) {
           h.z -= 0.107 * smooth(age, 0, 0.086) * (1 - smooth(age, 0.109, 0.264))
         }
         if (pose) h.lerp(pose.target.clone().sub(off), pose.armWeight)
+        if (flow) {
+          h.x += (backhand ? .041 : -.052) * flow.arc
+          h.y += (backhand ? .013 : .057) * flow.arc + flow.blade
+          h.z -= (backhand ? .046 : .012) * flow.arc
+        }
         // Keep a compact guard behind an approaching slow ball. This lets
         // even a same-frame tap start close to the ball without an auto-hit.
         if (gojo && incoming?.tracking && approaching && !serve && !airborne) {
@@ -1129,6 +1173,13 @@ export function makeAthlete(scene, cpu) {
           mix(-1.58, beat?.rotZ ?? -1.58, k),
           'YXZ',
         )
+        if (flow) {
+          h.x += .079*flow.chest
+          h.y += .067*flow.arc + flow.blade
+          h.z += .055*flow.arc
+          l.hand.rotation.x -= .24*flow.arc
+          l.hand.rotation.z += .35*flow.chest
+        }
         if (dive?.brace) {
           l.hand.rotation.x *= 1 - dive.brace
           l.hand.rotation.y += dive.palmTurn * dive.brace
@@ -1243,11 +1294,20 @@ export function makeAthlete(scene, cpu) {
       chest.lerpVectors(left, right, 0.5)
       if (pose) neckOffset.x += (pose.headOffset ?? 0) * (pose.weight ?? 0) * 0.3
       const headCentre = neckOffset.add(chest)
+      if (flow) headCentre.y += flow.gaze - flow.lift
       accentGesture(first ? null : gesture, headCentre)
       neck(chest, headCentre)
       if (strong) neck.mesh.scale.set(0.049, neck.mesh.scale.y, 0.049)
       head.position.copy(headCentre).sub(body.position).applyQuaternion(body.quaternion.clone().invert())
     } else accentGesture(null)
+    const casting = sukuna && reaction?.sukuna && reaction.wind && cheer?.weight > .77
+    bat.visible = !casting
+    if (striker) {
+      if (casting) limbs[0].hand.visible = false
+      for (const part of bare) part.visible = false
+      const suit = sukuna ? robe : windSuit
+      suit.update(body, hipYaw, head, chest, t, first, speed, fall, body.rotation.y - hipYaw, casting, pen)
+    }
     if (gojo) {
       for (const part of bare) part.visible = false
       const seal = (sorcery?.weight > 0.16 && sorcery.seal !== false) || (!gesture && spell && !serving && !diving &&

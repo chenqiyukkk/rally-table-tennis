@@ -83,9 +83,11 @@ export function setupShowcase(reduceMotion, unlock, audio) {
     buttons.forEach((b, j) => b.setAttribute('aria-pressed', String(i === j)))
     modal.style.setProperty('--tint', skillColor(sequence[i].skill))
     modal.dataset.stage = sequence[i].kind
+    audio(sequence[i].kind)
   }
   function close() {
     if (!origin) return
+    audio(null)
     effects.clear()
     ball.visible = false
     caption.textContent = ''
@@ -109,7 +111,7 @@ export function setupShowcase(reduceMotion, unlock, audio) {
       if (!scene || origin) return
       unlock()
       kit = equipment
-      effects ??= gojoEffects(reduceMotion, audio, modal)
+      effects ??= gojoEffects(reduceMotion, modal)
       if (!ball) {
         ball = trainingBall()
         scene.add(ball)

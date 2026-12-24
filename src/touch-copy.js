@@ -73,7 +73,7 @@ export function installTouchCopy() {
     const button = find('#' + id)
     button.setAttribute('aria-label', button.title)
   }
-  find('#hookOption').lastChild.textContent = ' 头部遮挡（有判罚风险）'
+  find('#hideServe').nextSibling.textContent = ' 头部遮挡'
   for (const heading of document.querySelectorAll('#guide dt')) {
     const entry = guide[heading.textContent]
     if (entry) [heading.textContent, heading.nextElementSibling.textContent] = entry

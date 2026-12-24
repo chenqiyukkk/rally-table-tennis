@@ -202,6 +202,12 @@ export function settlePoint(conditions, winner, shots, finished, score) {
       catchUp: win ? catchUp : 0,
       reason: win ? reason : '',
     }
+    if (c.fireCost != null) {
+      c.lastPoint.fireCost = c.fireCost
+      c.lastPoint.fireMorale = c.fireMorale
+      delete c.fireCost
+      delete c.fireMorale
+    }
     c.loops = c.smashes = c.stalled = c.rallyMorale = c.shoutMorale = 0
     c.spent = c.recovered = 0
   })

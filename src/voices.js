@@ -1,39 +1,53 @@
 import { emotes } from './emotes.js'
 
-// Separate channels let two players use the same line at the same time.
-// Only a new action sequence starts a clip, never another frame of that action.
-export function courtVoices(isMuted) {
-  const clips = new Map()
-  const channels = [null, null]
+// All seat channels use the same unlocked context, including offline/iOS.
+const accents = {
+  beckon: 0.3,
+  groove: 0.38,
+  crown: 0.56,
+  spin: 0.22,
+  flex: 0.47,
+  listen: 0.35,
+  bow: 0.33,
+  dab: 0.24,
+  cheer: 0.54,
+  heart: 0.72,
+}
+const trim = {
+  beckon: -5.8,
+  groove: -6.6,
+  crown: -5.9,
+  spin: -6.2,
+  flex: -4.7,
+  listen: -6.7,
+  bow: -4.8,
+  dab: -6.6,
+  cheer: -6.6,
+  heart: -3.3,
+  shout: -4.3,
+}
+export function courtVoices(getAudio) {
   const sequences = [null, null]
-  function clip(id, seat) {
-    const key = seat + '-' + id
-    if (!clips.has(key)) {
-      const audio = new Audio(id === 'shout' ? 'assets/yoshi.mp3?v=3' : 'assets/voice-' + id + '.mp3')
-      audio.preload = 'auto'
-      audio.volume = seat ? 0.8 : 0.93
-      clips.set(key, audio)
-    }
-    return clips.get(key)
-  }
   function stop(seat) {
-    channels[seat]?.pause()
-    channels[seat] = null
+    getAudio()?.cancel((n) => n.tag === 'seat' + seat)
   }
-  function play(id, seat) {
+  function play(id, seat, age = 0) {
     stop(seat)
-    if (isMuted()) return
-    const audio = channels[seat] = clip(id, seat)
-    audio.currentTime = 0
-    audio.play().catch(() => {}) // A stroke can cancel even before decoding finishes.
+    const bus = getAudio(),
+      tag = 'seat' + seat
+    if (!bus || age > 0.4) return
+    const shout = id === 'shout',
+      level = seat ? 0.76 : 1
+    bus.play(shout ? 'yoshi' : 'voice-' + id, null, level * 10 ** (trim[id] / 20), 0, tag)
+    bus.play(
+      shout ? 'shout.gain' : 'emote.' + id,
+      null,
+      level * 0.78,
+      Math.max(0, (shout ? 0.15 : accents[id]) - age),
+      tag,
+    )
   }
-  clip('shout', 0)
   return {
-    preload(slots) {
-      if (isMuted()) return
-      clip('shout', 1)
-      for (const id of slots) if (id) clip(id, 0)
-    },
     shout(mine) {
       const seat = mine ? 0 : 1
       sequences[seat] = null
@@ -42,11 +56,11 @@ export function courtVoices(isMuted) {
     preview(id) {
       if (Object.hasOwn(emotes, id)) play(id, 0)
     },
-    sync(seat, emote) {
+    sync(seat, emote, silent = false) {
       const next = emote?.seq ?? null
       if (sequences[seat] === next) return
       sequences[seat] = next
-      if (emote) play(emote.id, seat)
+      if (emote && !silent) play(emote.id, seat, emote.age)
       else stop(seat)
     },
     silence() {

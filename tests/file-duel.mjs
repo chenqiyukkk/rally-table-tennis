@@ -1,16 +1,23 @@
 import assert from 'node:assert/strict'
 import { chromium } from 'playwright-core'
 import { lockPicks } from './pvp-picks.mjs'
+import { trialClient } from './trial-client.mjs'
 
 // A fresh, disconnected profile keeps the two tabs on the same local save
 // without touching the user's browser, any local server or the public ladder.
 const entry = new URL('../index.html', import.meta.url).href
+const sukuna = process.argv.includes('--sukuna')
+const checkShots = sukuna || process.argv.includes('--striker')
 const browser = await chromium.launch({
   channel: 'chrome',
   args: ['--enable-unsafe-swiftshader', '--disable-background-timer-throttling', '--disable-renderer-backgrounding'],
 })
 try {
   const context = await browser.newContext({ offline: true, viewport: { width: 1120, height: 720 } })
+  if (checkShots && !sukuna) {
+    const body = await trialClient()
+    await context.route(/\/rally\.js(\?|$)/, route => route.fulfill({ contentType: 'application/javascript', body }))
+  }
   context.setDefaultTimeout(18000)
   const errors = []
   const names = ['本机星河', '本机白鹭']
@@ -36,7 +43,7 @@ try {
   await host.click('#findRated')
   await host.waitForSelector('#queueTime')
   await guest.click('#findRated')
-  for (const [page, id] of [[host, 'heart'], [guest, 'waixie']]) {
+  for (const [page, id] of [[host, sukuna ? 'sukuna' : checkShots ? 'striker' : 'heart'], [guest, 'waixie']]) {
     await page.click('#pickCharacter')
     await page.click('[data-profile="' + id + '"]')
     await page.click('#useCharacter')
@@ -45,12 +52,18 @@ try {
   await Promise.all(pages.map(async page => {
     await page.waitForSelector('#lobby[data-screen="showdown"] #showdown')
     assert.deepEqual(await page.locator('.lineup-name').allTextContents(), names)
-    assert.deepEqual(await page.locator('.lineup-character').allTextContents(), ['大心脏', '外协'])
+    assert.deepEqual(await page.locator('.lineup-character').allTextContents(), [sukuna ? '两面宿傩' : checkShots ? '凌风' : '大心脏', '外协'])
     await page.waitForSelector('#lobby', { state: 'hidden' })
     assert.match(await page.innerText('#roomName'), /排位/)
     assert.equal(page.url(), entry)
   }))
 
+  if (checkShots) {
+    await host.waitForSelector('#shotDock')
+    assert.ok(await guest.isHidden('#shotDock'))
+    assert.ok(await host.isDisabled('#arm-fire'))
+    assert.deepEqual(await host.locator('#shotDock kbd').allTextContents(), ['Q', 'E', 'C'])
+  }
   // Let a toss fall without striking. The point must reach both scoreboards.
   const serving = await host.isVisible('#myServe') ? host : guest
   await serving.keyboard.press('Space')

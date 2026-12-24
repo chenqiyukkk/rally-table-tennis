@@ -43,7 +43,7 @@ test('only the captain may arm a skill, and only before a match serve', () => {
   assert.equal(g.useSkill(), true)
   assert.equal(g.useSkill(), false)
   g.releaseToss()
-  assert.equal(g.launch.penaltyFactor, undefined)
+  assert.equal(g.launch.challengeFactor, undefined)
   g.point(-1, 'missed')
   g.ready()
   assert.equal(g.skillCooldown, 0)
@@ -52,32 +52,36 @@ test('only the captain may arm a skill, and only before a match serve', () => {
   assert.equal(g.useSkill(), false)
 })
 
-test('captain affects only the initial call, an unappealed fault scores without replay', (t) => {
+test('captain bypasses the official but the CPU can challenge, less often with 藏锋', (t) => {
   t.mock.method(Math, 'random', () => 0.12)
   const normal = captain(), guarded = captain()
   hook(normal)
   guarded.useSkill()
   hook(guarded)
-  assert.equal(normal.review.stage, 'call')
-  assert.equal(normal.challenged, false)
+  assert.equal(normal.review.stage, 'replay')
+  assert.equal(normal.review.appeal, false)
+  assert.equal(normal.launch.hidden, true)
+  assert.equal(normal.review.hidden, true)
   assert.equal(guarded.review, null)
-  assert.equal(guarded.launch.penaltyFactor, 0.2)
+  assert.equal(guarded.launch.challengeFactor, 0.2)
   assert.deepEqual(normal.ball, guarded.ball)
   assert.equal(normal.launch.headGap, guarded.launch.headGap)
-  normal.tick(3.1)
+  normal.tick(4)
   assert.deepEqual(normal.score, [0, 1])
   assert.deepEqual(normal.credits, [2, 2])
-  assert.equal(normal.challenged, false)
-  assert.equal(guarded.challenge(-1), true)
-  guarded.tick(4)
-  assert.deepEqual(guarded.score, [0, 1])
-  assert.deepEqual(guarded.credits, [2, 2])
+  assert.equal(normal.launch.hidden, true)
+
+  const ordinary = new Game()
+  hook(ordinary)
+  assert.equal(ordinary.review.stage, 'call')
+  ordinary.tick(3.1)
+  assert.deepEqual(ordinary.score, [0, 1])
+  assert.deepEqual(ordinary.credits, [2, 2])
 })
 
 test('successful server appeal replays the same point, failed appeal costs one review and one point', (t) => {
   t.mock.method(Math, 'random', () => 0.004)
-  const g = captain()
-  g.useSkill()
+  const g = new Game()
   hook(g, false)
   assert.equal(g.review.stage, 'call')
   assert.equal(g.challenge(-1), false)
@@ -88,8 +92,6 @@ test('successful server appeal replays the same point, failed appeal costs one r
   assert.deepEqual(g.score, [0, 0])
   assert.deepEqual(g.credits, [2, 2])
   g.ready()
-  assert.equal(g.skillActive, true)
-  assert.equal(g.skillCooldown, 0)
   hook(g)
   assert.equal(g.challenge(), true)
   assert.equal(g.challenge(), false)
@@ -97,6 +99,17 @@ test('successful server appeal replays the same point, failed appeal costs one r
   assert.match(g.cause, /维持原判/)
   assert.deepEqual(g.score, [0, 1])
   assert.deepEqual(g.credits, [1, 2])
+})
+
+test('confirmed captain hook costs a point and starts the active skill cooldown', t => {
+  t.mock.method(Math, 'random', () => 0.5)
+  const g = captain()
+  assert.equal(g.useSkill(), true)
+  hook(g)
+  assert.equal(g.challenge(-1), true)
+  g.tick(4)
+  assert.deepEqual(g.score, [0, 1])
+  assert.deepEqual(g.credits, [2, 2])
   assert.equal(g.skillActive, false)
   for (const remaining of [2, 1]) {
     g.ready()
@@ -149,7 +162,7 @@ test('a let retains the effect and a new game clears an unfinished cooldown', ()
   assert.match(g.cause, /擦网/)
   g.ready()
   g.start()
-  assert.equal(g.launch.penaltyFactor, 0.2)
+  assert.equal(g.launch.challengeFactor, 0.2)
   g.point(-1, 'missed')
   assert.equal(g.skillCooldown, 2)
   g.reset()
@@ -225,7 +238,7 @@ test('only the penalized server can appeal from the inactive seat, including at 
 
 function receiveServe(m, seat, hand = -1, motion = {}) {
   const receiver = 1 - seat
-  Object.assign(m.current.human, { x: m.current.landing.x + (hand < 0 ? 0.156 : -0.404), z: 1.525 })
+  Object.assign(m.current.human, { x: m.current.landing.x + m.current.direction * (hand < 0 ? 0.156 : -0.404), z: 1.525 })
   m.input(receiver, { op: 'press', v: hand, m: motion })
   m.update(0.05)
   assert.equal(m.current.launch.deflected, undefined)
@@ -235,6 +248,64 @@ function receiveServe(m, seat, hand = -1, motion = {}) {
   assert.equal(m.games[receiver].hideServeSpin, false)
   return m.state(receiver)
 }
+
+test('真假难辨 protects only the serving captain, including a close but visible hook', t => {
+  t.mock.method(Math, 'random', () => 0)
+  for (const concealed of [true, false]) for (const server of [0, 1]) {
+    const m = new Match(['captain', 'ma'], server)
+    send(m, server, 'cycle', 1)
+    send(m, server, 'cycle', 1)
+    send(m, server, 'conceal', concealed)
+    serve(m, server)
+    assert.equal(m.current.launch.hidden, concealed)
+    if (server === 1) {
+      assert.equal(m.current.review.stage, 'call')
+      continue
+    }
+    assert.equal(m.current.review, null)
+    send(m, 1, 'challenge')
+    assert.equal(m.current.review.hidden, concealed)
+  }
+})
+
+test('a grazing hook resumes from the saved eye and deflects after either seat challenges', t => {
+  t.mock.method(Math, 'random', () => 0.5)
+  for (const server of [0, 1]) for (const queued of [true, false]) {
+    const receiver = 1 - server
+    const m = new Match(server ? ['ma', 'captain'] : ['captain', 'ma'], server)
+    m.games[receiver].human.x = 0.18
+    send(m, server, 'cycle', 1)
+    send(m, server, 'cycle', 1)
+    send(m, server, 'conceal', true)
+    send(m, server, 'charge')
+    send(m, server, 'toss')
+    if (queued) send(m, receiver, 'challenge')
+    send(m, server, 'press', 1)
+    send(m, server, 'release', 1)
+    advanceTo(m, 'play')
+    // Moving after contact must not change the verdict.
+    m.current.human.x = -0.3
+    if (!queued) send(m, receiver, 'challenge')
+    const g = m.current
+    const frozen = { ...g.ball }
+    assert.equal(g.launch.hidden, true)
+    assert.ok(g.launch.coverage > 0 && g.launch.coverage < 0.12)
+    assert.equal(g.launch.eye.x, -0.18)
+    assert.equal(g.launch.captainServe, undefined)
+    assert.equal(g.review.hidden, false)
+    send(m, receiver, 'challenge')
+    assert.deepEqual(m.state(server).review, m.state(receiver).review)
+    for (let i = 0; i < 1200 && g.review; i++) m.update(dt)
+    assert.equal(g.review, null)
+    assert.deepEqual(m.score, [0, 0])
+    assert.deepEqual(g.credits, [1, 2])
+    assert.deepEqual(g.ball, frozen)
+    assert.equal(g.launch.deflected, undefined)
+    const { launch } = receiveServe(m, server)
+    assert.equal(launch.hidden, true)
+    assert.equal(launch.deflected, true)
+  }
+})
 
 test('only a valid first receive redirects a captain serve or hidden hook once, on either seat', t => {
   const random = t.mock.method(Math, 'random', () => 0.5)
@@ -312,8 +383,8 @@ test('deflection can skid, pop high or land legally even after a failed challeng
   }
 })
 
-test('a previously penalized hidden hook can now pass the umpire but still lose on review', t => {
-  t.mock.method(Math, 'random', () => 0.25)
+test('captain can still lose a challenged hook without 藏锋', t => {
+  t.mock.method(Math, 'random', () => 0.5)
   const g = captain()
   hook(g)
   assert.equal(g.review, null)
@@ -335,7 +406,7 @@ test('PvP skills follow the server through ball handoff and cannot be retried or
   send(m, 0, 'skill')
   serve(m, 0)
   assert.equal(m.current.launch.captainServe, true)
-  assert.equal(m.current.launch.penaltyFactor, undefined)
+  assert.equal(m.current.launch.challengeFactor, undefined)
   send(m, 1, 'challenge')
   assert.equal(m.current.phase, 'play')
   send(m, 1, 'challenge')
@@ -347,7 +418,7 @@ test('PvP skills follow the server through ball handoff and cannot be retried or
   send(m, 0, 'skill')
   serve(m, 0)
   assert.equal(m.current.launch.captainServe, undefined)
-  assert.equal(m.current.launch.penaltyFactor, undefined)
+  assert.equal(m.current.launch.challengeFactor, undefined)
   send(m, 1, 'challenge')
   assert.equal(m.current.review.stage, 'replay')
   advanceTo(m, 'ready')

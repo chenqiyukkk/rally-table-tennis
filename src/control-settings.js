@@ -121,7 +121,11 @@ export function setupControlSettings(touchMode) {
     if (!touchMode) return
     const layout = arrangeControls(bounds, saved[mode])
     for (const [id, rect] of Object.entries(layout)) place($(id), rect)
-    for (const [kind, rect] of Object.entries(techniqueBoxes(bounds, layout))) place($('cast-' + kind), rect)
+    for (const [kind, rect] of Object.entries(techniqueBoxes(bounds, layout))) {
+      place($('cast-' + kind), rect)
+      const slot = document.querySelector('[data-shot-slot="' + kind + '"]')
+      if (slot) place(slot, rect)
+    }
     const bar = layout.servePanel
     const style = document.documentElement.style
     style.setProperty('--feedback-x', (frame.left + bar.x + bar.width / 2) + 'px')

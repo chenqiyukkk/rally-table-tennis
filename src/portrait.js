@@ -2,9 +2,13 @@ import * as T from 'three'
 import { form, combine, sweep } from './details.js'
 import { mesh } from './arena.js'
 import { gojoPortrait } from './gojo-model.js'
+import { windFace } from './wind-face.js'
+import { sukunaHead } from './sukuna-head.js'
 
 // The same head, kit and cuffs are used by the roster, portraits and both seats.
 export const looks = {
+  sukuna: { head: sukunaHead, kit: 0xf4ede7, trim: 0x242233, leftBand: true, rightBand: true },
+  striker: { head: windFace, kit: 0x0b5860, trim: 0xffad43, leftBand: true, rightBand: true },
   gojo: { head: gojoPortrait, kit: 0x25233e, trim: 0x74d7ff },
   ma: { head: () => portrait(true), kit: 0x099df8, trim: 0x97fbff },
   fan: { head: () => portrait(false), kit: 0xff6238, trim: 0xffca63 },
@@ -236,12 +240,11 @@ function xiaozhanPortrait() {
 
 // Minimal stick-figure mask. The band makes pitch and head turns legible
 // from behind, even when a serve hides the face.
-export function portrait(ma) {
+export function portrait(ma, team = ma ? 0x009aed : 0xff5328) {
   const head = new T.Group()
   const w = ma ? 0.094 : 0.101,
     h = ma ? 0.112 : 0.106
   form(head, 0xf4f9ff, [0, 0, 0], [w, h, 0.097])
-  const team = ma ? 0x009aed : 0xff5328
   const band = mesh(new T.CylinderGeometry(w * 0.93, w * 1.008, 0.03, 48), team, head, 0, 0.035, 0)
   band.scale.z = 0.097 / w
   const stripe = mesh(new T.CylinderGeometry(w * 0.925, w * 0.94, 0.004, 48), 0xffffff, head, 0, 0.047, 0)

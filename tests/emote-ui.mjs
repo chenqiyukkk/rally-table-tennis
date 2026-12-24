@@ -19,6 +19,9 @@ const setup = `<script type="module">
     onTap: () => events.push('center'),
     onPlay: id => events.push('play:' + id),
   })
+  // The game now forwards bound keyboard actions to the wheel from main.js.
+  window.addEventListener('keydown', e => ui.keyDown(e, e.code))
+  window.addEventListener('keyup', e => ui.keyUp(e, e.code))
   document.getElementById('roomOptions').hidden = false
   document.getElementById('accountForm').hidden = true
   document.getElementById('roomCharacters').textContent = '出场角色　长臂猿　›'
@@ -103,7 +106,11 @@ try {
   assert.deepEqual(await slots(), ['beckon', 'crown', null, 'spin'])
   await page.evaluate(() => {
     document.getElementById('lobby').close()
-    document.getElementById('court').addEventListener('mousedown', () => events.push('press'))
+    // Same cancellation as control('press') on a real court.
+    document.getElementById('court').addEventListener('mousedown', () => {
+      ui.cancel()
+      events.push('press')
+    })
     window.enabled = true
   })
   await page.keyboard.press('r')

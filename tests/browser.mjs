@@ -17,6 +17,7 @@ try {
     const start = AudioBufferSourceNode.prototype.start
     window.contacts = []
     AudioBufferSourceNode.prototype.start = function (...args) {
+      if (!/^(serve|table|touch|smash|drive|flick|loop|block|power)\./.test(this.cue)) return start.apply(this,args)
       const samples = this.buffer.getChannelData(0)
       window.contacts.push(samples.some((s) => Math.abs(s) > 0.1) ? this.buffer : null)
       return start.apply(this, args)
@@ -201,7 +202,7 @@ try {
   // The receive lock survives V without overwriting the saved third-person view.
   assert.equal(await page.locator('#court canvas').getAttribute('data-view'), 'first')
   assert.match(await text('view'), /第一人称/)
-  assert.ok(await page.locator('#closeup').isHidden())
+  assert.equal(await page.locator('#closeup').count(), 0)
   await capture('receive')
   // Tapping twice must no longer send the receiver into a full crossover.
   await key('d')

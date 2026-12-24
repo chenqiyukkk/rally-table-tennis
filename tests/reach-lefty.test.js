@@ -70,10 +70,10 @@ test('大左 mirrors contact, natural spin, preparation, dash and jump advice wi
   }
 })
 
-test('left-handed toss and serve are mirrored in all four stances', (t) => {
+for (const id of ['dazuo', 'captain']) test(id + ' mirrors toss and serve in all four stances', (t) => {
   t.mock.method(Math, 'random', () => 0.5)
   const a = new Game(), b = new Game()
-  b.athleteId = 'dazuo'
+  b.athleteId = id
   for (let kind = 0; kind < 4; kind++) {
     for (const g of [a, b]) {
       g.kind = kind

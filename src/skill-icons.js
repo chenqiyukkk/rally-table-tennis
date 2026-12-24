@@ -1,5 +1,7 @@
+import { shotIcons } from './shot-icons.js'
 import {
-  athletes, captainSkill, chopSkill, heartSkill, jpenSkill, leftHandSkill, reachSkill,
+  rallySkill, curseSkill,
+  athletes, captainSkill, deceptiveHook, chopSkill, heartSkill, jpenSkill, leftHandSkill, reachSkill,
   resilienceSkill, shoutSkill, swapSkill, sixEyesSkill, blueSkill, redSkill, purpleSkill,
 } from './characters.js'
 
@@ -22,6 +24,9 @@ const glyphs = new Map([
     'M2 16Q2 6 16 0Q8 8 8 12L0 16L8 20Q8 24 16 32Q2 26 2 16Z' +
     'M30 16Q30 6 16 0Q24 8 24 12L32 16L24 20Q24 24 16 32Q30 26 30 16Z' +
     'M16 3L19 13L27 16L19 19L16 29L13 19L5 16L13 13ZM16 13L18 16L16 19L14 16Z']],
+  [deceptiveHook, ['#ff9272',
+    'M0 16Q7 4 19 7L16 10Q9 9 4 16L8 20L6 22ZM13 25L16 22Q23 23 28 16L24 12L26 10Q30 13 32 16Q25 28 13 25Z' +
+    'M10 16A6 6 0 0 1 17 10L10 17ZM22 16A6 6 0 0 1 15 22L22 15ZM3 27L27 3L29 5L5 29Z']],
   [captainSkill, ['#ff5866',
     'M6 16A8.5 8.5 0 0 1 21 8.5Q14 13.5 6 16Z M8 12Q9 6 15 6Q10 8 8 12Z' +
     'M1 25L9 20L2 19Q20 14 31 2Q23 20 1 25Z M9 29Q22 23 29 13L27 19L30 18Q22 27 9 29Z']],
@@ -63,10 +68,20 @@ const fallback = ['#7adce9', 'M16 1L21 11L31 16L21 21L16 31L11 21L1 16L11 11Z M1
 const svgNS = 'http://www.w3.org/2000/svg'
 
 export function skillColor(skill) {
+  if (skill === rallySkill || skill === curseSkill || skill.key) return skill.kind === 'fire' ? '#ffad38' : '#ff5361'
   return (glyphs.get(skill) ?? fallback)[0]
 }
 
 export function skillIcon(skill) {
+  if (skill === rallySkill || skill === curseSkill || skill.key) {
+    const img = document.createElement('img')
+    img.className = 'skill-icon'
+    img.width = img.height = 32
+    img.style.cssText = 'width:1em;height:1em;pointer-events:none'
+    img.alt = ''
+    img.src = shotIcons[skill.key ? skill.key.slice(-1).toLowerCase() : 'p0']
+    return img
+  }
   const icon = document.createElementNS(svgNS, 'svg')
   icon.setAttribute('class', 'skill-icon')
   icon.setAttribute('aria-hidden', 'true')

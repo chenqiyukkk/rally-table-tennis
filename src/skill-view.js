@@ -31,6 +31,7 @@ export function skillView(scene, reduceMotion) {
     const node = document.createElement('div')
     node.className = 'skill-cast'
     node.dataset.side = mine ? 'mine' : 'rival'
+    node.dataset.athlete = profile.id
     node.style.setProperty('--skill', skillColor(skill))
     node.style.setProperty('--life', duration + 's')
     const portrait = document.createElement('img')
@@ -70,10 +71,10 @@ export function skillView(scene, reduceMotion) {
       if (skill === shoutSkill) return
       burst.start(mine, skillColor(skill))
       if (skill === swapSkill) return // The live score exchange has its own title.
-      let detail = skill.status
+      let detail = skill.castDetail ?? skill.status
       if (skill === captainSkill) {
         const face = longPipsLabel(mine ? game.rivalEquipment : game.equipment)
-        detail = !game.isPvp ? '勾手遮挡判罚率 −80%' : face ? face + '可防弹飞' : '触拍后随机弹飞'
+        detail = !game.isPvp ? '电脑质疑勾手概率 −80%' : face ? face + '可防弹飞' : '触拍后随机弹飞'
       }
       announce(mine, profile, skill, detail)
     },

@@ -20,6 +20,7 @@
     "test:file-duel": "node tests/file-duel.mjs",
     "test:emotes": "node tests/emote-ui.mjs && node tests/emotes-online.mjs",
     "test:characters": "node tests/characters.mjs",
+    "test:striker": "node tests/striker.mjs",
     "test:gojo": "node tests/gojo.mjs",
     "test:manong": "node tests/manong.mjs",
     "test:waixie": "node tests/waixie.mjs",

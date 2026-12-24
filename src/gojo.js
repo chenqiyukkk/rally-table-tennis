@@ -1,5 +1,6 @@
 import { blueSkill, redSkill, purpleSkill, sixEyesSkill } from './characters.js'
 import { conditionProfile } from './condition.js'
+import { voidShots } from './striker.js'
 import { clamp } from './physics.js'
 
 // On the remote seat both the ball and the receiver are already mirrored.
@@ -74,6 +75,7 @@ function drain(c, fraction) {
 }
 
 function voidRally(g, mine) {
+  voidShots(g)
   const from = mine ? 0 : 1
   const losses = [drain(g.conditions[from], 0.5), drain(g.conditions[1 - from], 1)]
   const rival = mine ? g.rivalGojo : g.gojo

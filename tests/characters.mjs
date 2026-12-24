@@ -5,35 +5,25 @@ import assert from 'node:assert/strict'
 import { lockPicks } from './pvp-picks.mjs'
 import { dismissUpdate } from './dismiss-update.mjs'
 
-import { createServer } from 'node:http'
-import { readFile } from 'node:fs/promises'
-import { extname } from 'node:path'
+import { createInterface } from 'node:readline'
+import { once } from 'node:events'
 import { mkdtempSync, rmSync, rmdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 const state=mkdtempSync(join(tmpdir(),'rally-characters-'))
 
-const origin = 'http://127.0.0.1:5173'
-const types = {
-  '.html': 'text/html; charset=utf-8',
-  '.mp3': 'audio/mpeg',
-  '.webp': 'image/webp',
-  '.js': 'text/javascript',
-  '.css': 'text/css',
-}
-const web = createServer(async (req, res) => {
-  const path = new URL(req.url, origin).pathname.slice(1)
-  if (!/^(index\.html|rally\.js|style\.css|assets\/[a-z-]+\.(webp|mp3))$/.test(path))
-    return res.writeHead(404).end()
-  res.setHeader('Content-Type', types[extname(path)])
-  res.end(await readFile(path))
-})
-await new Promise((resolve) => web.listen(5173, '127.0.0.1', resolve))
-const server = spawn(process.execPath, ['server/index.js'], {
-  env: { ...process.env, RALLY_ORIGIN: origin, STATE_DIRECTORY: state },
+const server = spawn(process.execPath, ['tools/preview-mobile.mjs', '--loopback'], {
+  env: { ...process.env, RALLY_TEST_STATE: state },
   windowsHide: true,
-  stdio: 'inherit',
+  stdio: ['ignore', 'pipe', 'inherit'],
 })
+const lines = createInterface({ input: server.stdout })
+let origin
+for await (const line of lines) if (line.startsWith('http://127.0.0.1:')) {
+  origin = new URL(line).origin
+  break
+}
+assert.ok(origin, 'local test server did not start')
 const errors = []
 const browser = await chromium.launch({
   channel: 'chrome',
@@ -56,6 +46,7 @@ try {
   )
   const [host, guest] = pages
   await host.click('#homeCharacters')
+  assert.equal(await host.locator('[data-profile="striker"]').count(), 0)
   const shapes = new Set()
   const icons = new Set()
   for (const [id, ratings] of [
@@ -69,6 +60,7 @@ try {
     ['dazuo', [88, 95, 80, 87, 67, 83]],
     ['liuge', [97, 94, 76, 86, 66, 81]],
     ['gojo', [75, 75, 75, 75, 75, 75]],
+    ['sukuna', [70, 85, 80, 90, 60, 65]],
     ['manong', [100, 100, 100, 100, 100, 100]],
   ]) {
     await host.click('[data-profile="' + id + '"]')
@@ -83,8 +75,8 @@ try {
     })
     assert.deepEqual(plotted, ratings)
     shapes.add(await host.getAttribute('#attributeShape', 'points'))
-    const paths = await host.locator('#skillList article .skill-icon path').evaluateAll(
-      nodes => nodes.map(node => node.getAttribute('d')),
+    const paths = await host.locator('#skillList article .skill-icon').evaluateAll(
+      nodes => nodes.map(node => node.tagName === 'IMG' ? node.src : node.querySelector('path').getAttribute('d')),
     )
     assert.equal(paths.length, await host.locator('#skillList article').count())
     for (const path of paths) icons.add(path)
@@ -100,9 +92,11 @@ try {
     }
     await host.click('#backCharacters')
   }
-  assert.equal(shapes.size, 11)
-  assert.equal(icons.size, 15)
+  assert.equal(shapes.size, 12)
+  assert.equal(icons.size, 20)
   await host.click('[data-profile="captain"]')
+  assert.deepEqual(await host.locator('#skillList .passive b').allTextContents(), ['天生的左手将', '真假难辨'])
+  assert.match(await host.innerText('#skillList'), /勾手发球.*不会直接判罚/)
   assert.match(await host.innerText('#skillList'), /联机.*触拍后向随机方向弹出.*人机.*80%/)
   await host.click('#rotateRight')
   await host.click('#useCharacter')
@@ -121,7 +115,7 @@ try {
   await guest.click('#roomCharacters')
   await guest.click('[data-profile="fan"]')
   await guest.click('#useCharacter')
-  assert.equal(server.exitCode, null, 'local test port 18763 must be available')
+  assert.equal(server.exitCode, null)
   await host.click('#createRoom')
   await host.waitForSelector('#shareCode')
   await guest.fill('#roomCode', await host.innerText('#shareCode'))
@@ -152,6 +146,8 @@ try {
   await host.keyboard.press('e')
   await host.keyboard.press('e')
   await host.waitForSelector('#hookOption')
+  assert.match(await host.innerText('#hookOption'), /对手可质疑/)
+  assert.equal(await host.locator('#skillExtras .skill-icon').count(), 2)
   await host.keyboard.press('b')
   await host.waitForSelector('#hideServe:checked')
   await guest.waitForSelector('#court canvas[data-view=first]')
@@ -164,18 +160,28 @@ try {
     await guest.waitForSelector('#challengeServe')
   }
   await serve()
-  assert.ok(await guest.isHidden('#closeup'))
+  assert.equal(await guest.locator('#closeup').count(), 0)
   assert.equal(await guest.innerText('#challengeServe kbd'), '空格')
   await guest.keyboard.press('Space')
   for (const p of pages) {
     await p.waitForSelector('#reviewPanel')
     assert.equal(await p.textContent('#me'), '0')
     assert.equal(await p.getAttribute('#court canvas', 'data-view'), 'review')
+    assert.match(await p.innerText('#reviewAngle'), /^(接发视角|触球定格)$/)
   }
-  await guest.waitForSelector('#reviewPanel[data-result=fault]')
-  assert.match(await guest.innerText('#reviewTitle'), /确认遮挡/)
-  await host.waitForFunction(() => document.getElementById('them').textContent === '1')
-  await guest.waitForFunction(() => document.getElementById('me').textContent === '1')
+  await guest.waitForSelector('#reviewPanel:is([data-result=fault],[data-result=legal])')
+  const verdict = await guest.getAttribute('#reviewPanel', 'data-result')
+  await host.waitForSelector('#reviewPanel[data-result=' + verdict + ']')
+  if (verdict === 'fault') {
+    assert.match(await guest.innerText('#reviewTitle'), /确认遮挡/)
+    await host.waitForFunction(() => document.getElementById('them').textContent === '1')
+    await guest.waitForFunction(() => document.getElementById('me').textContent === '1')
+  } else {
+    assert.equal(await guest.innerText('#reviewTitle'), '未见遮挡')
+    await guest.waitForSelector('#serveCall')
+    assert.equal(await guest.innerText('#callTitle'), '继续比赛')
+    await guest.waitForFunction(() => document.getElementById('them').textContent === '1')
+  }
   await host.waitForSelector('#hookOption')
   assert.ok(await guest.isEnabled('#timeoutButton'))
   await guest.keyboard.press('t')
@@ -210,7 +216,7 @@ try {
   await host.keyboard.press('Space')
   await host.mouse.click(500, 340)
   await guest.waitForFunction(() => document.getElementById('hint').textContent.includes('藏锋'))
-  for (const id of ['readServe', 'spinMonitor', 'closeup']) assert.ok(await guest.isHidden('#' + id))
+  for (const id of ['readServe', 'spinMonitor']) assert.ok(await guest.isHidden('#' + id))
   assert.equal(await guest.getAttribute('#court canvas', 'data-view'), 'third')
   assert.ok(await guest.isEnabled('#view'))
   assert.ok(await guest.isVisible('#challengeServe'))
@@ -300,9 +306,12 @@ try {
     'Roster, persistence, two live local seats, challenge, review, penalty, skill and service rotation passed.',
   )
 } finally {
-  web.close()
-  server.kill()
   await browser.close()
+  if (server.exitCode === null) {
+    const done = once(server, 'exit')
+    server.kill()
+    await done
+  }
   rmSync(join(state,'players.json'),{force:true})
   rmdirSync(state)
 }

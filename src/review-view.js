@@ -41,7 +41,7 @@ export function reviewHud(g, set) {
   const success = r.hidden !== r.appeal
   const remaining = g.credits[mine ? 0 : 1] - (success ? 0 : 1)
   set('reviewBy', (mine ? '我方' : '对方') + (r.appeal ? '申诉' : '质疑'))
-  set('reviewAngle', r.age < 1 ? '侧面慢放' : r.age < contact ? '接发视角' : '触球定格')
+  set('reviewAngle', r.age < 1 && !g.launch.captainHook ? '侧面慢放' : r.age < contact ? '接发视角' : '触球定格')
   const verdictText = !r.hidden ? '未见遮挡' : g.launch.coverage < 1 ? '确认遮挡 · 部分球体' : '确认遮挡'
   set('reviewTitle', result ? verdictText : '发球可见性复核')
   set('reviewDetail', result ?
@@ -75,14 +75,17 @@ export function drawReview(g, camera, ball, drawPlayer, profile, reduced) {
   ball.position.set(b.x, b.y, b.z)
   const zoom = reduced ? 1 : MathUtils.smoothstep(r.age, 0.77, 1.49)
   const dir = handedness(profile.id)
+  // For the captain's hook only the lens zooms. The entire replay uses
+  // the receiver's eye at contact, rotated into the local seat's court.
   const eye = launch.eye
+  const view = launch.captainHook ? 1 : zoom
   camera.position.set(
-    mix(hit.x + s * dir * 1.76, eye.x * s, zoom),
-    mix(1.51, eye.y, zoom),
-    mix(hit.z - s * 2.35, eye.z * s, zoom),
+    mix(hit.x + s * dir * 1.76, eye.x * s, view),
+    mix(1.51, eye.y, view),
+    mix(hit.z - s * 2.35, eye.z * s, view),
   )
   camera.lookAt(mix((p.x + b.x) / 2, b.x, zoom), mix(1.23 + (b.y - serveHoldY) * 0.55, b.y + 0.03, zoom), b.z)
-  // Crop from the saved eye without dollying closer, which changes parallax.
+  // Crop without dollying closer, which changes parallax.
   const closeup = 2 * Math.atan(0.35 / camera.position.distanceTo(ball.position)) * 180 / Math.PI
   camera.fov = mix(41 + launch.height * 10, closeup, zoom) * Math.max(1, Math.min(1.55, 0.95 / camera.aspect))
   camera.updateProjectionMatrix()

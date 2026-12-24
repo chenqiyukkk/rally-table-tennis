@@ -8,13 +8,14 @@ import { canTakeTimeout, takeTimeout, settlePoint } from '../src/condition.js'
 import { shoutSkill } from '../src/characters.js'
 import { advanceActions, canEmote, normalizeWheel } from '../src/emotes.js'
 import { advanceGojo } from '../src/gojo.js'
+import { armShot } from '../src/striker.js'
 
 // Only the server or current receiver advances the ball. Rotate the court
 // 180 degrees at each stroke so both seats use the same court-relative controls.
 function turn(p) {
   if (!p) return null
   const q = { ...p, x: -p.x, z: -p.z }
-  for (const k of ['vx', 'vz', 'originX', 'originZ']) if (k in p) q[k] = -p[k]
+  for (const k of ['vx', 'vz', 'originX', 'originZ', 'slash']) if (k in p) q[k] = -p[k]
   return q
 }
 export class Match {
@@ -34,6 +35,7 @@ export class Match {
     this.resetConditions()
     this.votes = [false, false]
     this.events = []
+    this.audioSeq = 0
     this.score = [0, 0]
     this.acc = 0
     this.first = first
@@ -49,8 +51,11 @@ export class Match {
     b.conditions[1] = a.conditions[0]
     a.rivalGojo = b.gojo
     b.rivalGojo = a.gojo
+    a.rivalStriker = b.striker
+    b.rivalStriker = a.striker
   }
   ready() {
+    this.pointSettled = false
     this.receiveHand = null
     const total = this.score[0] + this.score[1]
     this.active = this.first ^ (total >= 20 ? total : Math.floor(total / 2)) % 2
@@ -60,7 +65,10 @@ export class Match {
       g.server = this.active === i ? 1 : -1
       g.stopInput()
       g.ready()
-      g.event = (name, value) => this.events.push([name, value, i])
+      g.event = (name, value, contact) => {
+        const sound = { ...contact, seq: ++this.audioSeq }
+        this.events.push([name, value, i, sound])
+      }
     })
   }
   get current() {
@@ -70,7 +78,8 @@ export class Match {
     const g = this.current
     if (g.phase === 'point') {
       this.receiveHand = null
-      if (g.warning) return
+      if (g.warning || this.pointSettled) return
+      this.pointSettled = true
       const winner = g.winner === 1 ? this.active : 1 - this.active
       this.score[winner]++
       if (this.score[winner] >= 11 && this.score[winner] - this.score[1 - winner] >= 2) g.phase = 'over'
@@ -179,6 +188,7 @@ export class Match {
       return
     }
     if (this.current.phase === 'point') return
+    if (op === 'armShot') return armShot(this.current, v, p.striker)
     if (op === 'gojo') {
       // The inactive player's ball and phase may be a full stroke behind.
       // The authoritative court owns the decision for either caster.
@@ -310,6 +320,8 @@ export class Match {
       skillCooldown: p.skillCooldown,
       gojo: p.gojo,
       rivalGojo: rival.gojo,
+      striker: p.striker,
+      rivalStriker: rival.striker,
       held,
       receiveHand: side === -1 ? this.receiveHand : null,
       queue,
@@ -340,12 +352,16 @@ export class Match {
       },
       voted: this.votes[i],
       requested: this.votes[1 - i],
+      // Side channel for action IDs keeps legacy [name, value] tuples intact.
+      eventIds: this.events.filter(([name,,seat])=>name!=='reset'||seat===i).map(e=>e[3]?.seq??null),
       events: this.events
         .filter(([name, , seat]) => name !== 'reset' || seat === i)
-        .map(([name, v, seat]) => {
-          if (name === 'gojo') return [name, { ...v, mine: v.mine === (seat === i) }]
-          if (name === 'shout' || name === 'skillCast') return [name, { ...v, mine: seat === i }]
-          return [name, name === 'point' && ended ? (this.winner === i ? 1 : -1) : v]
+        .map(([name, v, seat, sound]) => {
+          if (name === 'gojo') v = { ...v, mine: v.mine === (seat === i) }
+          if (name === 'shout' || name === 'skillCast') v = { ...v, mine: seat === i }
+          const event = [name, name === 'point' && ended ? (this.winner === i ? 1 : -1) : v]
+          if (sound && (sound.x != null || name === 'point')) event.push(seat !== i && sound.x != null ? turn(sound) : sound)
+          return event
         }),
     }
   }

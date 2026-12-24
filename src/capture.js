@@ -5,6 +5,7 @@ import { overTable, rallyChargeSeconds, returnDepth, technique } from './game.js
 import { airShot, jumpAge, jumpTiming } from './tactics.js'
 import { athlete, opponentOf, handedness, extraReach } from './characters.js'
 import { penBackhand } from './equipment.js'
+import { cleavesSpin } from './striker.js'
 import { penPath, penSpecial } from './penhold.js'
 import * as T from 'three'
 import clips from '../assets/strokes.json' with { type: 'json' }
@@ -113,7 +114,7 @@ export function prepareStroke(game) {
     hand,
     previewPower,
     contact.y > 1.39,
-    contact.top,
+    cleavesSpin(game, s) ? 0 : contact.top,
     motion?.up,
     cpu ? profile.skill : game.skill,
     equipment, profile,

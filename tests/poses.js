@@ -1,3 +1,4 @@
+import './trial-profile.js'
 import * as T from 'three'
 import { Match } from '../server/match.js'
 import { Game } from '../src/game.js'
@@ -13,6 +14,7 @@ import { trainingBall } from '../src/feedback.js'
 import { blank, drive, dt, predict, visualRadius } from '../src/physics.js'
 import { hookOffset, recordServeView } from '../src/serve-visibility.js'
 import { receiveEye } from '../src/receive-view.js'
+import { drawReview } from '../src/review-view.js'
 
 const v = (...args) => new T.Vector3(...args)
 // Measure the centre of a 40 mm ball tangent to the rubber, not a
@@ -75,19 +77,38 @@ window.verifyHookView = () => {
   const report = []
   const root = scene.children.filter(node => node.isGroup)[1]
   const head = root.getObjectByName('HeadCentre')
-  const receiver = { x: 0, z: 2.04 }
-  const eye = receiveEye(receiver, 1, 1, v())
   const ray = new T.Raycaster()
   for (const { id, track } of Object.values(athletes)) {
-    for (const [conceal, u] of [[true, 0.1], [true, 0.65], [false, 0]]) {
+    const samples = id === 'captain'
+      ? [[false, 0.5], ...[-1, -0.3, 0, 0.18, 0.5].map(x => [true, 0.5, x])]
+      : [[true, 0.1], [true, 0.65], [false, 0]]
+    for (const [conceal, u, x = 0] of samples) {
+      const receiver = { x, z: 2.04 }
+      const liveEye = receiveEye(receiver, 1, 1, v())
       const dir = handedness(id)
       const b = { x: 0.305 * dir, y: 1.135, z: -1.58, vy: 0, vz: 0 }
       const hook = hookOffset(b, -1, id, conceal, () => u)
-      const launch = { hook }
+      const launch = { hook, kind: 2 }
       recordServeView({ launch, ball: b, server: -1, human: receiver, time: 1 }, id)
       const hit = { ...b, kind: 2, hook, hand: 1, top: -116, side: 65, time: 1, power: 0.8 }
       const p = { x: 0.56 * dir, z: -2.04, vx: 0, vz: 0, phase: 0, grip: 1, swing: hit }
-      cpu(p, b, 1, false, false, 0, 2, 0, null, null, null, track, id)
+      let eye = liveEye
+      if (id === 'captain') {
+        const ring = document.createElement('div')
+        ring.id = 'reviewBall'
+        document.body.append(ring)
+        const camera = new T.PerspectiveCamera()
+        Object.assign(hit, { originX: p.x, originZ: p.z })
+        Object.assign(launch, { contactTime: 0.6, velocity: 3, height: 0.46, charge: 0.5 })
+        const game = { launch, server: -1, ai: p, review: {} }
+        for (const age of [0, 1.1, 2.5]) {
+          game.review.age = age
+          drawReview(game, camera, new T.Object3D(), cpu, athletes[id], false)
+          if (camera.position.distanceTo(liveEye) > 1e-6) throw Error('Review camera left the receiver eye')
+        }
+        eye = camera.position
+        ring.remove()
+      } else cpu(p, b, 1, false, false, 0, 2, 0, null, null, null, track, id)
       scene.updateMatrixWorld(true)
       const meshes = []
       head.traverseVisible(node => { if (node.isMesh) meshes.push(node) })
@@ -104,7 +125,7 @@ window.verifyHookView = () => {
         if (ray.intersectObjects(meshes, false).length) blocked++
         count++
       }
-      report.push({ id, u, visibleCover: blocked / count, judged: launch.coverage })
+      report.push({ id, u, x, conceal, visibleCover: blocked / count, judged: launch.coverage })
     }
   }
   return report
@@ -410,8 +431,8 @@ window.verifyNewPlayers = () => {
     const bat = root.getObjectByName('Racket')
     const joint = name => root.getObjectByName('Right' + name).getWorldPosition(v())
     // Switch back to a righty in the same render instance to catch stale reflections.
-    for (const id of ['dazuo', 'gibbon', 'manong', 'gojo', 'ma']) {
-      const dir = id === 'dazuo' ? -1 : 1
+    for (const id of ['dazuo', 'captain', 'gibbon', 'manong', 'gojo', 'striker', 'sukuna', 'ma']) {
+      const dir = handedness(id)
       for (const hand of [1, -1]) {
         const width = id === 'gibbon' ? (hand === 1 ? 0.91 : -0.69) : (hand === 1 ? 0.42 : -0.18)
         const p = { x: 0.19, z: side * 2, vx: 0, vz: 0, phase: 0, grip: hand, wind: 0 }
@@ -433,6 +454,10 @@ window.verifyNewPlayers = () => {
         results.push({
           side, id, hand, guard, uniform: !!root.getObjectByName('GojoUniform')?.visible,
           boots: !!root.getObjectByName('GojoBoot')?.visible,
+          windUniform: !!root.getObjectByName('WindUniform')?.visible,
+          windHead: !!root.getObjectByName('WindHead')?.visible,
+          windShoes: !!root.getObjectByName('WindShoe')?.visible,
+          sukunaParts: ['SukunaHead','SukunaUniform','SukunaShoe'].map(name=>!!root.getObjectByName(name)?.visible),
           impact: contactPoint(bat, hand).distanceTo(v(hit.x, hit.y, hit.z)),
           grip: bat.localToWorld(wristOffset.clone()).distanceTo(joint('Wrist')),
           shoulder: (joint('Shoulder').x - root.getObjectByName('LeftShoulder').getWorldPosition(v()).x) * side * dir,

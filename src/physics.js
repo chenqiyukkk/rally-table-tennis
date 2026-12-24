@@ -67,6 +67,12 @@ export function advance(b, t) {
       b.x = px
       b.z = pz
       bounce(b)
+      // The same one-shot impulse drives live physics, prediction and playback.
+      // Leave the longitudinal velocity intact. Never teleport the ball.
+      if (b.slash && pz * b.vz > 0) {
+        b.vx += b.slash * Math.min(1.65, Math.abs(b.vz) * 0.23)
+        delete b.slash
+      }
       if (edge > -R) {
         b.vy *= 0.68
         if (Math.abs(px) > W - R) b.vx += Math.sign(px) * 0.75
