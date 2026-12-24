@@ -14,6 +14,7 @@ import { trialClient } from './trial-client.mjs'
 
 const sukuna = process.argv.includes('--sukuna')
 const checkShots = sukuna || process.argv.includes('--striker')
+const tilt = process.argv.includes('--tilt')
 if (checkShots && !sukuna) await import('./trial-profile.js')
 const trial = checkShots && !sukuna && await trialClient()
 
@@ -67,6 +68,24 @@ async function phone(name, width, height) {
   await page.goto(origin + '/index.html')
   await page.waitForSelector('html.touch-play #homeMenu[open]')
   if (await page.isVisible('#updateDialog[open]')) await page.tap('#acceptUpdate')
+  if (tilt) {
+    await page.evaluate(() => {
+      // Use the same physical axes for both viewport sizes.
+      Object.defineProperty(screen.orientation, 'angle', { value: 0 })
+      window.testGamma = 0
+      window.testBeta = 35
+      setInterval(() => {
+        window.dispatchEvent(new DeviceOrientationEvent('deviceorientation', {
+          alpha: 0, beta: window.testBeta, gamma: window.testGamma,
+        }))
+      }, 30)
+    })
+    await page.tap('#homeSettings')
+    await page.tap('#editTilt')
+    await page.tap('#enableTilt')
+    await page.waitForSelector('html.tilt-play', { state: 'attached' })
+    await page.tap('#closeControls')
+  }
   await page.tap('#homePvp')
   await page.fill('#playerName', name)
   await page.tap('#register')
@@ -81,7 +100,79 @@ async function phone(name, width, height) {
   return { page, point, touch }
 }
 
-try {
+async function testTilt(host, guest, game) {
+  const [serverPlayer, receiver] = game.games
+  const lean = (gamma, beta = 35) => guest.page.evaluate(([g, b]) => {
+    window.testGamma = g
+    window.testBeta = b
+  }, [gamma, beta])
+  for (const { page } of [host, guest]) {
+    for (const id of ['touchStick', 'touchBackhand', 'touchForehand']) assert.ok(await page.isHidden('#' + id))
+  }
+  await lean(12)
+  await waitFor(() => receiver.keys.has('KeyD'))
+  lobby.tick(.06, 0)
+  assert.equal(receiver.step, '并步')
+  await lean(0)
+  await waitFor(() => !receiver.keys.size)
+  await lean(-28)
+  await waitFor(() => receiver.lastTap?.code === 'KeyA' && receiver.lastTap.repeat)
+  lobby.tick(.08, 0)
+  lobby.tick(.08, 0)
+  assert.equal(receiver.dash?.touch, true)
+  assert.equal(receiver.step, '交叉步')
+  // Follow the outside arc without crossing neutral. The server must see
+  // a diagonal, a retreat, then a forward step from actual sensor packets.
+  await lean(-27, 52)
+  await waitFor(() => receiver.dash?.x < 0 && receiver.dash.z > 0)
+  assert.ok(Math.abs(Math.hypot(receiver.dash.x, receiver.dash.z) - 1) < 1e-6)
+  await lean(0, 58)
+  await waitFor(() => receiver.dash?.z === 1)
+  lobby.tick(.02, 0)
+  assert.equal(receiver.step, '快速退台')
+  await lean(0)
+  await waitFor(() => !receiver.keys.size)
+  await lean(0, 12)
+  await waitFor(() => receiver.lastTap?.repeat && receiver.keys.has('KeyW'))
+  lobby.tick(.08, 0)
+  lobby.tick(.08, 0)
+  assert.equal(receiver.step, '上步抢攻')
+  // A short tap on the PvP wheel must also recenter a tilted phone.
+  await guest.page.tap('#touchCenter')
+  await waitFor(() => !receiver.keys.size && !receiver.dash)
+  await guest.page.waitForSelector('html.tilt-play', { state: 'attached' })
+  await guest.touch('touchStart', await guest.point('#touchCrouch'))
+  await waitFor(() => receiver.keys.has('ShiftLeft'))
+  await guest.touch('touchEnd')
+  await waitFor(() => !receiver.keys.size)
+
+  assert.deepEqual(shots, [], 'Center and crouch must not send any strokes')
+  // Hold the right half through both the toss and backswing, then lift
+  // during the hitting window. No separate serve button or second finger.
+  await host.touch('touchStart', { id: 1, x: 590, y: 207 })
+  await waitFor(() => serverPlayer.charging != null)
+  lobby.tick(.08, 0)
+  await waitFor(() => serverPlayer.phase === 'toss' && serverPlayer.held?.hand === 1)
+  await guest.page.waitForSelector('#court canvas[data-view=first]')
+  for (let i = 0; i < 80 && !serverPlayer.canServe; i++) lobby.tick(.01, 0)
+  assert.ok(serverPlayer.canServe)
+  await Promise.all([host.touch('touchMove', { id: 1, x: 590, y: 127 }), host.touch('touchEnd')])
+  await waitFor(() => game.active === 1)
+  assert.ok(shots[1].m.up > 0 && serverPlayer.launch.stroke.top > 19)
+  await guest.page.waitForSelector('#court canvas[data-view=third]')
+  // Cross the midline on the portrait screen. The starting half owns the stroke.
+  await guest.touch('touchStart', { id: 1, x: 160, y: 440 })
+  await Promise.all([guest.touch('touchMove', { id: 1, x: 250, y: 440 }), guest.touch('touchEnd')])
+  await waitFor(() => receiver.queue?.hand === -1)
+  assert.deepEqual(shots.map(({ op, v }) => [op, v]), [
+    ['press', 1], ['release', 1], ['press', -1], ['release', -1],
+  ])
+  assert.ok(shots[3].m.across > 0)
+  assert.equal(receiver.keys.size, 0)
+  console.log('Tilt PvP passed: movement, crossover, recenter, button isolation, topspin serve and cross-screen return.')
+}
+
+async function play() {
   const host = await phone('横屏', 844, 390)
   const guest = await phone('竖屏', 390, 844)
   await host.page.tap('#createRoom')
@@ -103,6 +194,7 @@ try {
   const game = seats[0].room.game
   const [serverPlayer, receiver] = game.games
   await Promise.all([host, guest].map(({ page }) => page.waitForSelector('body.pvp #touchCenter')))
+  if (tilt) return testTilt(host, guest, game)
 
   // The first finger moves even while the second one owns the wheel.
   const stick = await host.point('#touchStick')
@@ -264,8 +356,12 @@ try {
     assert.ok(await page.locator('#networkStats').evaluate(el => el.scrollWidth <= el.clientWidth + 1))
     await page.tap('#resume')
   }
-  assert.deepEqual(errors, [])
   console.log('Touch PvP passed: phone pairing, simultaneous movement and emote, serve, early receive and spin.')
+}
+
+try {
+  await play()
+  assert.deepEqual(errors, [])
 } finally {
   await browser.close()
   server.close()

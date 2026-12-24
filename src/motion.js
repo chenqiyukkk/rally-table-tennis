@@ -40,19 +40,19 @@ export class ViewMotion {
     if (prev && t >= prev.t) this.track(x - prev.x, y - prev.y, t, t - prev.t)
     this.previous = { x, y, t }
   }
-  relative(dx, dy, t) {
+  relative(dx, dy, t, pan = true) {
     // Only aim has bounds. Brush velocity remains live even at full reach.
     this.x = clamp(this.x + dx, -1, 1)
     this.y = clamp(this.y + dy, -1, 1)
-    this.track(dx, dy, t, this.previous ? t - this.previous.t : 1 / 60)
+    this.track(dx, dy, t, this.previous ? t - this.previous.t : 1 / 60, pan)
     this.previous = { x: 0, y: 0, t }
   }
-  track(dx, dy, t, elapsed) {
+  track(dx, dy, t, elapsed, pan = true) {
     const duration = clamp(elapsed, 0.001, 0.055)
     this.segments.push({ t, duration, dx, dy })
     // Filter before accumulating so the camera won't chase a finished flick.
     const rate = Math.hypot(dx, dy) / clamp(elapsed, 0.001, 0.1)
-    const gain = 1 / (1 + (rate / 1.35) ** 2)
+    const gain = pan ? 1 / (1 + (rate / 1.35) ** 2) : 0
     this.pan.x = panToward(this.pan.x, this.x, dx * gain)
     this.pan.y = panToward(this.pan.y, this.y, dy * gain)
     this.prune(t)

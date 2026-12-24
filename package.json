@@ -1,6 +1,6 @@
 {
   "name": "rally-table-tennis",
-  "version": "2.1.1",
+  "version": "2.2.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -13,7 +13,8 @@
     "test:browser": "node tests/browser.mjs",
     "test:menu": "node tests/menu-layers.mjs",
     "test:controls": "node tests/control-settings.mjs && node tests/keybindings.mjs",
-    "test:touch": "node tests/phone-preview.mjs && node tests/touch.mjs && node tests/touch-pvp.mjs",
+    "test:touch": "node tests/phone-preview.mjs && node tests/touch.mjs && node tests/touch-pvp.mjs && npm run test:tilt",
+    "test:tilt": "node tests/tilt-mobile.mjs && node tests/touch-pvp.mjs --tilt",
     "test:updates": "node tests/updates.mjs",
     "test:equipment": "node tests/equipment-ui.mjs && node tests/equipment-grip.mjs && node tests/equipment-online.mjs",
     "test:duel": "node tests/duel.mjs",

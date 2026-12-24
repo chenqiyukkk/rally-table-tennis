@@ -107,7 +107,7 @@ export function setupControlSettings(touchMode) {
     fade.value = entry?.fade ?? 0
     $('sizeReadout').value = size.value + '%'
     $('fadeReadout').value = fade.value + '%'
-    hint.textContent = id === 'touchStick' ? '轻推并步 · 外圈按住交叉步，耗体增加 35%' : help()
+    hint.textContent = id === 'touchStick' ? '轻推走位 · 向任意方向推到底快移，交叉步多耗体 35%' : help()
   }
   function place(el, rect) {
     const style = el.style
@@ -121,10 +121,22 @@ export function setupControlSettings(touchMode) {
     if (!touchMode) return
     const layout = arrangeControls(bounds, saved[mode])
     for (const [id, rect] of Object.entries(layout)) place($(id), rect)
-    for (const [kind, rect] of Object.entries(techniqueBoxes(bounds, layout))) {
+    const techniques = techniqueBoxes(bounds, layout)
+    for (const [kind, rect] of Object.entries(techniques)) {
       place($('cast-' + kind), rect)
       const slot = document.querySelector('[data-shot-slot="' + kind + '"]')
       if (slot) place(slot, rect)
+    }
+    // Labels let touches pass through. Fit them in the space freed by the
+    // stick and shot buttons, even when the auxiliary controls were moved.
+    const occupied = [layout.touchCenter, layout.touchJump, layout.touchCrouch,
+      layout.servePanel, ...Object.values(techniques)]
+    for (const id of ['tiltLeft', 'tiltRight']) {
+      const left = id === 'tiltLeft'
+      const target = { x: bounds.w * (left ? .17 : .83) - 36, y: bounds.h - 58, width: 72, height: 44, fade: 0 }
+      const rect = fitBox(bounds, target, occupied)
+      $(id).hidden = !rect || (rect.x + 36 < bounds.w / 2) !== left
+      if (rect) place($(id), rect)
     }
     const bar = layout.servePanel
     const style = document.documentElement.style
@@ -190,14 +202,17 @@ export function setupControlSettings(touchMode) {
     paint()
     hint.textContent = '已恢复当前方向的默认布局，点保存生效'
   }
-  function tab(touch) {
+  function tab(pane) {
+    const touch = pane === 'touch'
     endDrag()
     keyboard.cancel()
-    dialog.dataset.pane = touch ? 'touch' : 'keys'
+    dialog.dataset.pane = pane
     $('editTouch').setAttribute('aria-pressed', String(touch))
-    $('editKeys').setAttribute('aria-pressed', String(!touch))
+    $('editKeys').setAttribute('aria-pressed', String(pane === 'keys'))
+    $('editTilt').setAttribute('aria-pressed', String(pane === 'tilt'))
+    $('tiltPane').hidden = pane !== 'tilt'
     $('touchPane').hidden = $('resetLayout').hidden = $('saveLayout').hidden = $('layoutMode').hidden = !touch
-    $('keyboardPane').hidden = touch
+    $('keyboardPane').hidden = pane !== 'keys'
     if (touch) paint()
   }
   function open(e) {
@@ -205,12 +220,14 @@ export function setupControlSettings(touchMode) {
     owner = e.currentTarget.closest('dialog')
     draft = readLayout(JSON.stringify(saved))
     measure()
-    tab(touchMode)
+    tab(!touchMode ? 'keys' : document.documentElement.classList.contains('tilt-play') ? 'tilt' : 'touch')
     dialog.showModal()
   }
   $('homeSettings').onclick = $('pauseSettings').onclick = open
-  $('editTouch').onclick = () => tab(true)
-  $('editKeys').onclick = () => tab(false)
+  $('editTilt').hidden = !touchMode
+  $('editTilt').onclick = () => tab('tilt')
+  $('editTouch').onclick = () => tab('touch')
+  $('editKeys').onclick = () => tab('keys')
   $('saveLayout').onclick = () => {
     endDrag()
     saved = readLayout(JSON.stringify(draft))

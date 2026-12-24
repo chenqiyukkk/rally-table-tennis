@@ -1,3 +1,8 @@
+import { stickMotion } from './touch-steps.js'
+import { setupTiltPanel } from './tilt-panel.js'
+import { setTouchScheme } from './touch-copy.js'
+export { stickKeys, stickMotion } from './touch-steps.js'
+
 // A narrow desktop window still uses the mouse. The URL override also lets a
 // player with both a touchscreen and a trackpad choose the input they want.
 export function touchEnabled() {
@@ -7,62 +12,24 @@ export function touchEnabled() {
     (navigator.maxTouchPoints > 0 && !matchMedia('(pointer: fine)').matches)
 }
 
-// Broad cardinal sectors and a little hysteresis avoid repeating key-downs
-// (which would arm a dash) as a thumb wanders along a diagonal boundary.
-export function stickKeys(x, y, previous = []) {
-  const length = Math.hypot(x, y)
-  if (length < (previous.length ? 0.15 : 0.24)) return []
-  const keys = []
-  const horizontal = x > 0 ? 'KeyD' : 'KeyA'
-  const vertical = y > 0 ? 'KeyS' : 'KeyW'
-  if (Math.abs(x) > length * (previous.includes(horizontal) ? 0.31 : 0.45)) keys.push(horizontal)
-  if (Math.abs(y) > length * (previous.includes(vertical) ? 0.31 : 0.45)) keys.push(vertical)
-  return keys
-}
-
-// The outer ring is a shortcut for the same tap + hold as the keyboard.
-// Only the simulation can confirm a dash, after its usual 120 ms hold.
-export function stickMotion(move) {
-  let keys = [], outer = null, tap = null
-  return (x, y, time, dash, cancelled = false) => {
-    const next = stickKeys(x, y, keys)
-    const single = next.length === 1 ? next[0] : null
-    const sideways = single === 'KeyA' || single === 'KeyD'
-    const edge = sideways && Math.abs(x) >= (single === outer ? .66 : .92) ? single : null
-    // A genuine second push starts in neutral. Rolling through diagonals
-    // or returning from the outer ring must not count as a second tap.
-    const twice = !keys.length && single && tap === single
-    if (!keys.length && next.length) tap = single
-    if (cancelled || edge || (next.length && tap !== single)) tap = null
-    const restart = code => edge !== outer && (code === outer || (code === edge && dash !== edge))
-    for (const code of keys) {
-      if (!next.includes(code) || restart(code)) move(code, false, time)
-    }
-    for (const code of next) {
-      if (keys.includes(code) && !restart(code)) continue
-      if (code === edge) {
-        // Make a fresh tap even when a long parallel step preceded this push.
-        move(code, true, time, true)
-        move(code, false, time)
-      }
-      move(code, true, time, code !== edge && !twice)
-    }
-    keys = next
-    outer = edge
-    return !!edge
-  }
-}
+const serveHold = 350
+const flatHold = 120
 
 // Touches are independent: the finger holding the serve is the only one
 // allowed to toss, and a stroke keeps its hand even outside the button.
-export function setupTouch({ playable, control, move, brush, cancel, center, wheel, unlock }) {
+export function setupTouch({ playable, control, move, brush, cancel, center, sample, wheel, unlock }) {
   const $ = id => document.getElementById(id)
   const layer = $('touchControls'), court = $('court')
   const thumb = $('touchThumb'), arrow = $('touchFlick')
   const pad = $('touchStick'), step = $('touchStep')
   const steer = stickMotion(move)
-  let game
   const active = new Map()
+  let game, quick, flick
+  const tilt = setupTiltPanel(enabled => {
+    reset()
+    center()
+    setTouchScheme(enabled)
+  })
   const hands = { touchForehand: 1, touchBackhand: -1 }
   const buttons = ['touchStick', 'touchForehand', 'touchBackhand', 'touchCrouch',
     'touchJump', 'touchCenter', 'start', 'lessonFeed']
@@ -73,17 +40,67 @@ export function setupTouch({ playable, control, move, brush, cancel, center, whe
     const edge = steer(dx / p.radius, dy / p.radius, e.timeStamp, game?.dash?.code)
     pad.classList.toggle('is-outer', edge)
   }
+  function canServe(g) {
+    // A serve lesson waits on its last result until the next attempt.
+    return g?.server === 1 && !g.done && !g.shouting && (g.phase === 'ready' ||
+      (g.phase === 'point' && g.currentLesson?.serve != null))
+  }
+  function press(p) {
+    if (p.pressed || !playable() || wheel.active) return
+    if (p.split && !p.quick && game.phase !== 'play' && game.phase !== 'toss') return
+    p.pressed = true
+    control('press', p.hand)
+  }
+  function toss(p) {
+    if (!playable() || !canServe(game) || quick !== p || p.pressed) return
+    control('toss')
+    press(p)
+  }
+  // A swipe is one command. Keep its brush through the assisted toss or
+  // queued contact, even when the sensor sends movement between packets.
+  function retain(p, time) {
+    if (!(p.split || p.quick)) return
+    const serving = p.quick || (game.phase === 'toss' && game.server === 1)
+    if (!serving && (game.phase !== 'play' || game.receiver !== 1)) return
+    const motion = sample(time)
+    if (!motion.speed && !motion.up && !motion.across) return
+    flick = { motion, serving, rally: game.rally, until: time + (serving ? 3 : 1.2) }
+  }
+  function read(time) {
+    if (flick) {
+      const same = flick.serving ? game.server === 1 && ['ready', 'toss'].includes(game.phase)
+        : game.phase === 'play' && game.receiver === 1 && game.rally === flick.rally
+      if (same && time < flick.until) return flick.motion
+      flick = null
+    }
+    return sample(time)
+  }
   function start(e) {
     if (!playable() || e.button !== 0) return
     e.preventDefault()
     const button = e.currentTarget, id = button.id
-    for (const p of active.values()) if (p.id === id) return
+    const split = tilt.active && id === 'court'
+    const hand = split ? (e.clientX < innerWidth / 2 ? -1 : 1) : hands[id]
+    const feed = id === 'start' || id === 'lessonFeed'
+    const serve = hand && canServe(game)
+    if (split && (wheel.active || (!serve && game.phase !== 'toss' && game.phase !== 'play'))) return
+    if ((feed || hand) && quick) return
+    for (const p of active.values()) {
+      if (p.id === id || (p.feed && (serve || feed))) return
+    }
+    if (serve && game.charging != null) return
     // The serve and lesson buttons disappear while charging. Capture on the
     // permanent canvas parent so hiding them cannot lose the eventual release.
     if (e.isTrusted) court.setPointerCapture(e.pointerId)
-    const p = { id, button, x: e.clientX, y: e.clientY, hand: hands[id] }
+    const p = { id, button, x: e.clientX, y: e.clientY, hand, feed, split, since: e.timeStamp }
+    if (split) {
+      p.button = $(hand === 1 ? 'tiltRight' : 'tiltLeft')
+      // Start each swing from neutral aim, without carrying the last cut.
+      flick = null
+      center()
+    }
     active.set(e.pointerId, p)
-    button.classList.add('is-pressed')
+    p.button.classList.add('is-pressed')
     unlock()
     if (id === 'touchStick') {
       const r = button.getBoundingClientRect()
@@ -94,30 +111,49 @@ export function setupTouch({ playable, control, move, brush, cancel, center, whe
     } else if (id === 'touchCrouch') move('ShiftLeft', true, e.timeStamp)
     else if (id === 'touchJump') control('jump')
     else if (id === 'touchCenter') p.wheel = wheel.touchStart()
-    else if (id === 'start' || id === 'lessonFeed') control('charge')
-    else if (p.hand) control('press', p.hand)
+    else if (feed) control('charge')
+    else if (serve) {
+      quick = p
+      p.quick = true
+      flick = null
+      control('charge')
+      p.timer = setTimeout(() => toss(p), serveHold)
+    } else if (split) {
+      // A short tap is harmless. A deliberate stationary hold still
+      // charges a flat drive, with no need to find a small button.
+      p.timer = setTimeout(() => press(p), flatHold)
+    } else if (hand) press(p)
   }
   function slide(p, e) {
     if (p.id === 'touchStick') return stick(p, e)
     if (p.wheel) return wheel.touchMove(e.clientX - p.x, e.clientY - p.y)
     if ((!p.hand && p.id !== 'court') || wheel.active) return
+    if (p.quick && !p.pressed && e.timeStamp - p.since >= serveHold) toss(p)
+    if (p.split && !p.quick && game.phase !== 'play' && game.phase !== 'toss') return
+    if (p.quick && p.pressed && game.phase === 'play') return
     const samples = e.getCoalescedEvents?.()
     for (const point of samples?.length ? samples : [e]) {
       const dx = point.clientX - p.x, dy = point.clientY - p.y
       // Filter contact jitter, retaining small deltas until they add up.
-      if (Math.hypot(dx, dy) < (p.moved ? 1 : 3)) continue
+      const threshold = p.moved ? 1 : (p.split || p.quick ? 8 : 3)
+      if (Math.hypot(dx, dy) < threshold) continue
       p.moved = true
       p.x = point.clientX
       p.y = point.clientY
       // Equal distances produce equal spin on either axis, in both orientations.
       const scale = Math.max(164, Math.min(260, Math.min(innerWidth, innerHeight) * 0.48))
-      brush(dx / scale, -dy / scale, point.timeStamp / 1000)
+      const time = point.timeStamp / 1000
+      brush(dx / scale, -dy / scale, time)
+      retain(p, time)
+      if (p.split && !p.quick) press(p)
     }
   }
   function finish(pointerId, aborted, time) {
     const p = active.get(pointerId)
     if (!p) return
     active.delete(pointerId)
+    clearTimeout(p.timer)
+    if (quick === p) quick = null
     p.button.classList.remove('is-pressed')
     if (court.hasPointerCapture(pointerId)) court.releasePointerCapture(pointerId)
     if (p.id === 'touchStick') {
@@ -128,14 +164,23 @@ export function setupTouch({ playable, control, move, brush, cancel, center, whe
     else if (p.id === 'touchCenter') {
       if (aborted) wheel.cancel()
       else if (p.wheel) wheel.touchEnd()
-      else center()
-    } else if (p.id === 'start' || p.id === 'lessonFeed' || p.hand) {
-      if (aborted) cancel(p.hand)
-      else if (p.hand) control('release', p.hand, time / 1000)
-      else control('toss')
+      else { flick = null; center(); tilt.recenter() }
+    } else if (p.feed || (p.quick && !p.pressed)) {
+      if (aborted || p.quick) {
+        flick = null
+        cancel()
+      } else control('toss')
+    } else if (p.pressed) {
+      if (aborted) {
+        flick = null
+        cancel(p.hand)
+      } else {
+        control('release', p.hand, time / 1000)
+      }
     }
   }
   function reset() {
+    flick = null
     for (const id of active.keys()) finish(id, true, performance.now())
     steer(0, 0, performance.now(), null, true)
     pad.classList.remove('is-fast')
@@ -179,7 +224,19 @@ export function setupTouch({ playable, control, move, brush, cancel, center, whe
   window.addEventListener('resize', reset)
   document.addEventListener('visibilitychange', () => { if (document.hidden) reset() })
   return {
-    reset,
+    reset, read,
+    recenter() { flick = null; tilt.recenter() },
+    get tilt() { return tilt.active },
+    get quickHand() { return quick?.hand },
+    input(g) {
+      game = g
+      if (!tilt.active) return
+      const now = performance.now()
+      const { x, y } = tilt.read(now)
+      if (!tilt.active) return
+      if (!playable() || document.hidden) steer(0, 0, now, null, true)
+      else steer(x, y, now, game.dash?.code, true)
+    },
     update(g) {
       game = g
       const blocked = !playable()
@@ -188,6 +245,7 @@ export function setupTouch({ playable, control, move, brush, cancel, center, whe
         if (active.size) reset()
         return
       }
+      layer.classList.toggle('serving', canServe(g))
       // In PvP this is the server's step, including recovery and crouch.
       const label = g.phase === 'point' || g.step === '准备姿势' ? '轻推并步' : g.step
       if (step.textContent !== label) {

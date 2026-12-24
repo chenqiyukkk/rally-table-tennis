@@ -4,15 +4,15 @@ import { Game } from '../src/game.js'
 import { Camp } from '../src/camp.js'
 import { exert, form } from '../src/condition.js'
 import { Tutorial } from '../src/tutorial.js'
-import { stickMotion } from '../src/touch.js'
+import { stickMotion } from '../src/touch-steps.js'
 import { Match } from '../server/match.js'
 import { RankedGame } from '../server/ranked.js'
 
-const network = input => (v, down, _, walk) =>
-  input({ op: down ? 'down' : 'up', v, m: down ? { walk, touch: true } : undefined })
+const network = input => (v, down, _, walk, outer) =>
+  input({ op: down ? 'down' : 'up', v, m: down ? { walk, outer, touch: true } : undefined })
 
-function stick(game, send = (code, down, time, walk) =>
-  down ? game.keyDown(code, time, { walk, touch: true }) : game.keyUp(code)) {
+function stick(game, send = (code, down, time, walk, outer) =>
+  down ? game.keyDown(code, time, { walk, outer, touch: true }) : game.keyUp(code)) {
   const inputs = []
   const steer = stickMotion((...args) => { inputs.push(args); send(...args) })
   return {
@@ -47,11 +47,11 @@ test('a sustained parallel step can accelerate on either side, then slow without
   }
 })
 
-test('diagonal changes, vertical travel and an aborted push do not activate a dash', () => {
+test('inner-ring turns and an aborted push do not accidentally trigger a dash', () => {
   const g = new Game()
   const { push } = stick(g)
-  for (const [x, y] of [[1, 1], [1, .41], [.4, .4], [0, 0], [0, 1], [0, .35], [0, 0],
-    [.2, -1], [.5, -.6], [.5, 0], [.5, -.6], [.5, 0]]) {
+  for (const [x, y] of [[.62, .62], [.78, .41], [.4, .4], [0, 0], [0, .91], [0, .35], [0, 0],
+    [.2, -.87], [.5, -.6], [.5, 0], [.5, -.6], [.5, 0]]) {
     assert.equal(push(x, y, 30), false)
     g.move(g.rate * .03)
     assert.equal(g.dash, null)
@@ -64,6 +64,85 @@ test('diagonal changes, vertical travel and an aborted push do not activate a da
   push(-.5, 0, 120)
   g.move(g.rate * .2)
   assert.equal(g.step, '并步')
+})
+
+test('the outer ring accelerates all eight directions after 120 ms in every match mode', () => {
+  for (const tilt of [false, true]) for (const [x, y] of [
+    [0, -1], [.68, -.68], [1, 0], [.68, .68], [0, 1], [-.68, .68], [-1, 0], [-.68, -.68],
+  ]) {
+    const match = new Match(), ranked = new RankedGame(2, '球员')
+    for (const [g, send] of [
+      [new Game()], [new Tutorial()], [ranked.g, network(msg => ranked.input(msg))],
+      ...match.games.map((seat, i) => [seat, network(msg => match.input(i, msg))]),
+    ]) {
+      g.phase = 'play'
+      g.human.x = 0
+      g.human.z = 2.7
+      const { push, inputs } = stick(g, send)
+      assert.ok(push(x, y, 0, tilt))
+      g.move(g.rate * .115)
+      assert.equal(g.dash, null)
+      const count = inputs.length
+      assert.ok(push(x * .75, y * .75, 115, tilt))
+      assert.equal(inputs.length, count)
+      g.move(g.rate * .01)
+      assert.equal(g.step, x ? '交叉步' : y < 0 ? '上步抢攻' : '快速退台')
+      assert.equal(g.dash.touch, true)
+      assert.ok(Math.abs(Math.hypot(g.dash.x, g.dash.z) - 1) < 1e-8)
+      assert.equal(Math.sign(g.dash.x), Math.sign(x))
+      assert.equal(Math.sign(g.dash.z), Math.sign(y))
+      assert.equal(g.human.cross, !!x)
+      assert.equal(push(x * .5, y * .5, 140, tilt), false)
+      assert.equal(g.dash, null)
+      g.move(g.rate * .18)
+      assert.equal(g.dash, null, 'returning to the inner ring must not re-arm either axis')
+      push(0, 0, 330, tilt)
+      assert.equal(g.keys.size, 0)
+      assert.equal(g.touchKeys.size, 0)
+    }
+  }
+})
+
+test('turning at full throw preserves the hold and already confirmed run through both axes', () => {
+  const g = new Game()
+  const { push } = stick(g)
+  push(1)
+  g.move(g.rate * .06)
+  push(.7, -.7, 60)
+  g.move(g.rate * .05)
+  assert.equal(g.dash, null)
+  push(0, -1, 110)
+  g.move(g.rate * .02)
+  assert.equal(g.step, '上步抢攻')
+  const run = g.dash
+  for (const [x, y] of [[-.7, -.7], [-1, 0], [1, 0], [.7, .7], [0, 1], [-.7, -.7], [0, -1]]) {
+    push(x, y, 150)
+    g.move(g.rate * .01)
+    assert.equal(g.dash, run)
+    assert.equal(Math.sign(g.dash.x), Math.sign(x))
+    assert.equal(Math.sign(g.dash.z), Math.sign(y))
+    assert.ok(g.keys.has(g.dash.code))
+  }
+  push(0)
+  assert.equal(g.dash, null)
+  assert.equal(g.keys.size, 0)
+})
+
+test('sensor jitter cannot arm a double push, but a deliberate diagonal lean can run', () => {
+  const g = new Game()
+  const { push } = stick(g)
+  push(.5, 0, 10, true)
+  push(0, 0, 50, true)
+  push(.5, 0, 70, true)
+  g.move(g.rate * .2)
+  assert.equal(g.dash, null)
+  push(-.7, .7, 300, true)
+  g.move(g.rate * .13)
+  assert.equal(g.step, '交叉步')
+  assert.ok(g.divingDrive(1, 1, '正手弧圈'))
+  push(0, 0, 450, true)
+  assert.equal(g.keys.size, 0)
+  assert.equal(g.dash, null)
 })
 
 test('a short neutral return still enables all four deliberate double pushes', () => {
@@ -158,6 +237,19 @@ test('both touch crossover gestures cost 35% more in solo, ranked and either PvP
     }
     for (const i of [0, 1])
       assert.equal(match.state(i).conditions[0].spent, match.state(1 - i).conditions[1].spent)
+  }
+})
+
+test('diagonal runs share lateral speed and cost, while vertical runs cost the normal amount', () => {
+  for (const [x, y] of [[1, 0], [.7, -.7], [-.7, .7], [0, 1], [0, -1]]) {
+    const g = new Game()
+    g.phase = 'play'
+    g.human.x = 0
+    g.human.z = 2.75
+    stick(g).push(x, y)
+    const expected = (x ? 3.75 : 3.21) * form(g.conditions[0]).speed
+    checkRun(g, .35, x ? '交叉步' : y > 0 ? '快速退台' : '上步抢攻', x ? 1.35 : 1)
+    assert.ok(Math.abs(Math.hypot(g.human.vx, g.human.vz) - expected) < .1)
   }
 })
 

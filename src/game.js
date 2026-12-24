@@ -168,6 +168,7 @@ export class Game {
   constructor(event = () => {}) {
     this.event = event
     this.keys = new Set()
+    this.touchKeys = new Set()
     this._level = 1
     this.easyServe = true
     this.assist = true
@@ -395,6 +396,7 @@ export class Game {
   }
   stopInput() {
     this.keys.clear()
+    this.touchKeys.clear()
     this.resetSteps()
     this.pendingServe = null
     this.held = null
@@ -444,11 +446,34 @@ export class Game {
         jumpAge(this.human, this.time) < jumpTiming.land) return false
     // Use the live movement command, including the first frame of a dash.
     // The other combos' travel requirement and post-step grace do not apply.
-    return !this.crouching && !this.human.crouch && this.dash?.x === -this.direction
+    return !this.crouching && !this.human.crouch && Math.sign(this.dash?.x ?? 0) === -this.direction
+  }
+  // Keys arrive individually, including in PvP. A turn changes the target
+  // velocity without restarting the hold timer or the crossover animation.
+  turnTouchStep() {
+    const step = this.dash ?? this.lastTap
+    if (!step?.touch || (!this.dash && !step.repeat) || !this.touchKeys.size) return false
+    const keys = this.touchKeys
+    const x = keys.has('KeyD') - keys.has('KeyA')
+    const z = keys.has('KeyS') - keys.has('KeyW')
+    // During a reversal the new key can briefly overlap the opposite key.
+    if (!x && !z) return true
+    step.code = x ? (x > 0 ? 'KeyD' : 'KeyA') : (z > 0 ? 'KeyS' : 'KeyW')
+    if (this.dash) {
+      const scale = x && z ? Math.SQRT1_2 : 1
+      step.x = x * scale
+      step.z = z * scale
+      step.startX = this.human.x
+      step.startZ = this.human.z
+      this.chain = null
+    }
+    return true
   }
   keyDown(code, ms, input) {
     if (this.review || this.diveCut != null || this.timeout || this.keys.has(code)) return
     this.keys.add(code)
+    const touch = input?.touch === true
+    if (touch && Object.hasOwn(directions, code)) this.touchKeys.add(code)
     if (['point', 'over'].includes(this.phase) || this.recovering ||
         (this.phase === 'toss' && this.server === 1)) return
     if (jumpAge(this.human, this.time) < jumpTiming.land) return
@@ -459,13 +484,16 @@ export class Game {
       return
     }
     if (!directions[code]) return
+    const outer = touch && input.outer === true
+    if (outer && this.touchKeys.size > 1 && this.turnTouchStep()) return
     const prior = input?.walk === true ? null : this.lastTap
     this.dash = this.chain = null
-    const repeat = prior?.code === code && ms >= prior.ms && ms - prior.ms <= 300
-    this.lastTap = { code, ms, repeat, held: 0, touch: input?.touch === true }
+    const repeat = outer || (prior?.code === code && ms >= prior.ms && ms - prior.ms <= 300)
+    this.lastTap = { code, ms, repeat, held: 0, touch }
   }
   keyUp(code) {
     this.keys.delete(code)
+    if (this.touchKeys.delete(code) && this.turnTouchStep()) return
     if (this.dash?.code === code) this.dash = null
   }
   get forgiving() {
@@ -839,6 +867,7 @@ export class Game {
         if (tap.repeat) {
           const [x, z] = directions[tap.code]
           this.dash = { code: tap.code, x, z, begin: this.time, startX: p.x, startZ: p.z, touch: tap.touch }
+          if (tap.touch) this.turnTouchStep()
         }
       }
     }

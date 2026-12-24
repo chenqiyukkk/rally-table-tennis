@@ -307,7 +307,7 @@ const pointer = courtPointer($('court'), look, {
 const canOpenWheel = () => !paused && !result.open && !game.spectating && !pointer.free && canEmote(game)
 const wheel = setupEmotes({
   canOpen: canOpenWheel,
-  onTap() { look.center(); aimed = false },
+  onTap() { look.center(); aimed = false; touch?.recenter() },
   onToggle: () => { look.clearStroke(); signal('ui.swipe') },
   onPlay(id) { if (canOpenWheel()) control('emote', id) },
   onPreview(id, canvas) {
@@ -318,19 +318,20 @@ const wheel = setupEmotes({
   },
 })
 const set = (id, val) => {
-  if (touchMode) val = touchHint(id, val)
+  if (touchMode) val = touchHint(id, val, touch?.tilt)
   else val = bindingHint(id, val)
   const e = $(id)
   if (e.textContent !== String(val)) e.textContent = val
 }
 let touch
+const readMotion = time => touch ? touch.read(time) : look.read(time)
 const net = multiplayer({
   event,
   signal,
   unlock,
   hud,
   home: () => openHome(),
-  look,
+  look: { read: readMotion },
   roster,
   selectedAthlete: () => selectedId,
   selectedEquipment: () => solo.equipment,
@@ -391,26 +392,27 @@ function receivingChallenge() {
     (game.phase === 'toss' || (game.phase === 'play' && game.rally === 1))
 }
 if (touchMode) touch = setupTouch({
+  sample: time => look.read(time),
   playable: () => !paused && !result.open && !game.spectating && !game.timeout && !game.review &&
     game.diveCut == null && game.phase !== 'over',
   control(op, value, time) {
     if (op === 'jump' && receivingChallenge()) return
     // Measure a flick at finger-up, not after a busy WebGL frame.
-    if (op === 'release') game.motion = look.read(time)
+    if (op === 'release') game.motion = readMotion(time)
     control(op, value, op === 'release' ? game.motion : undefined)
   },
-  move(code, down, time, walk) {
+  move(code, down, time, walk, outer) {
     if (down) {
-      const input = { touch: true, walk }
+      const input = { touch: true, walk, outer }
       game.keyDown(code, time, input)
-      if (game.online) net.input('down', code, { ...look.read(time / 1000), ...input })
+      if (game.online) net.input('down', code, { ...readMotion(time / 1000), ...input })
     } else {
       game.keyUp(code)
       net.input('up', code)
     }
   },
   brush(dx, dy, time) {
-    look.relative(dx, dy, time)
+    look.relative(dx, dy, time, !touch.tilt)
     aimed = true
   },
   cancel(hand) {
@@ -533,9 +535,13 @@ function hud(elapsed = 0) {
     $('timing').classList.toggle('hit', hit)
     const heightText = charging ? '+' + g.plannedTossHeight().toFixed(2) + ' m' : g.ball.y.toFixed(2) + ' m'
     set('height', touchMode ? pct + '% · ' + heightText : heightText)
+    const quick = touch?.quickHand
+    const hand = quick === 1 ? '正手' : '反手'
     set(
       'stage',
-      g.pendingServe
+      quick && charging ? hand + ' · 按住自动抛球'
+        : quick && g.forgiving ? hand + ' · 自动发球'
+        : g.pendingServe
         ? '已预击 · 等球下落'
         : charging
           ? g.crouching ? '下蹲中 · 起身时抛得更高'
@@ -560,6 +566,7 @@ function hud(elapsed = 0) {
     if (curLeft !== lastCursorLeft) { lastCursorLeft = curLeft; $('cursor').style.left = curLeft }
     set(
       'brush',
+      quick && g.forgiving ? '滑动加旋 · 不滑直接发球' :
       g.skill === captainSkill && g.skillActive
         ? '藏锋 · 长胶可防弹飞'
         : g.hookRules && g.kind === 2 && g.hideServe
@@ -592,7 +599,7 @@ function hud(elapsed = 0) {
     g.isPvp ? (g.serverCharging ? '对手正在引拍' : '等待对手发球') : '准备接发')
   if (g.rated && g.serveTime != null) {
     set('action', (g.server === 1 ? '按住引拍' : '等待发球') + ' · ' + g.serveTime + ' 秒')
-    if (charging) set('brush', '松开空格抛球 · 剩余 ' + g.serveTime + ' 秒')
+    if (charging && !touch?.quickHand) set('brush', '松开空格抛球 · 剩余 ' + g.serveTime + ' 秒')
   }
   const finishing = g.phase === 'over' && reaction && reaction.age < reaction.duration
   $('toast').toggleAttribute('hidden', activeLesson() || (g.phase !== 'point' && !finishing) || !!g.timeout ||
@@ -1043,14 +1050,14 @@ function draw(elapsed = 0) {
   renderer.render(scene, camera)
 }
 function frame(now) {
-  if (touchMode) syncControls()
+  if (touchMode) { syncControls(); touch.input(game) }
   // A mode switch can reset last after the browser sampled this frame's
   // timestamp. Never let the first frame subtract time from the next stroke.
   const elapsed = clamp((now - last) * 0.001, 0, 0.083)
   last = now
   if (paused && !showcase.draw(now)) roster.draw(now)
   if (!paused) {
-    game.motion = look.read(performance.now() / 1000)
+    game.motion = readMotion(performance.now() / 1000)
     look.animate(elapsed, game.motion)
     if (game.online) net.frame(now, elapsed)
     if (game.phase !== 'over') adaptResolution(now, elapsed)
