@@ -105,7 +105,7 @@ function manongPlan(g, service) {
   const aim = manongAim(human)
   const plan = { hand, x, z, delay, aim, retreat, motion: neutral, charge: 0.6 }
   const longPips = isLongPips(g.rivalEquipment, hand)
-  if (service && g.launch?.hidden && !longPips) {
+  if (service && (g.launch?.hidden || g.launch?.captainServe) && !longPips) {
     return { ...plan, misread: true, motion: { ...neutral, up: Math.random() * 1.4 - 0.75 } }
   }
   if (attack) return { ...plan, attack, jump: peak.t - 0.27, charge: 0.97 }

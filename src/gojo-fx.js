@@ -51,7 +51,10 @@ export function gojoEffects(reduceMotion, parent) {
       const expanded = reaction?.domain && reaction.age < reaction.duration
       const own = g.gojo?.field,
         rival = g.rivalGojo?.field
-      const field = own || rival
+      const mine = (g.striker?.flare || 0) > (g.rivalStriker?.flare || 0)
+      const flare = (g.phase === 'play' || g.phase === 'point') && (mine ? g.striker : g.rivalStriker)?.flare
+      const fire = flare && !g.purpleActive && { kind: 'fire', age: Math.max(.045, .9 - flare), duration: .9 }
+      const field = own || rival || fire
       // Only reveal the court once the server and receiver are back in place.
       // The last painted frame is passive and never intercepts a new serve.
       if (
@@ -68,7 +71,7 @@ export function gojoEffects(reduceMotion, parent) {
       }
       if ((!field && !expanded && !g.sixEyes) || g.review || g.diveCut != null) return clear()
       const reduced = reduceMotion.matches
-      const kind = expanded ? 'domain' : (field?.kind ?? 'sixEyes')
+      const kind = expanded ? 'domain' : (fire?.kind ?? field?.kind ?? 'sixEyes')
       const w = parent ? parent.clientWidth : innerWidth
       const h = parent ? parent.clientHeight : innerHeight
       if (!w || !h) return clear()
@@ -96,11 +99,15 @@ export function gojoEffects(reduceMotion, parent) {
       const visible = Math.abs(light.z) < 1 && Math.abs(light.x) < 1.06 && Math.abs(light.y) < 1.06
       const x = (1 + clamp(light.x, -1, 1)) * w * 0.5,
         y = (1 - clamp(light.y, -1, 1)) * h * 0.5
+      if (fire && (!visible || !g.ball.critical)) {
+        force(c, fire, w, h, w * .5, h * .5, 0, mine, reduced)
+      }
       if (!visible) return
       eyeLayer.track(x, y, radius)
       if (g.sixEyes) sixEyes(c, x, y, radius, reduced ? 0 : elapsed * 4, g.ballRate)
       if (own) force(c, own, w, h, x, y, radius, true, reduced)
       if (rival) force(c, rival, w, h, x, y, radius, false, reduced)
+      if (fire && g.ball.critical) force(c, fire, w, h, x, y, radius, mine, reduced)
       // Preserve the original ball and its spin seam, even when both seats
       // cast at once or a player's camera moves in very close.
       c.save()

@@ -2,10 +2,10 @@ import { L, W, R, clamp, mix, placeServe, blank, advance, drive, predict } from 
 import { athlete, handedness, extraReach, shoutSkill, captainSkill, chopSkill, heartSkill, jpenSkill, resilienceSkill, opponentOf, playerModel, rivalModel, playableId, manongSkills, swapSkill } from './characters.js'
 import { newGojo, endGojoRally, canCast, requestCast, advanceGojo, fieldForce, sixEyesRate, timeToSample } from './gojo.js'
 import { ADVANCED_LEVEL, HELL_LEVEL } from './difficulty.js'
-import { newStriker, boostReturn, cleavesSpin, commitReturn, settleFireReply, finishShots, voidShots } from './striker.js'
-import { newManong, criticalDrive, settleManong } from './manong.js'
+import { newStriker, boostReturn, cleavesSpin, commitReturn, settleFireReply, finishShots, voidShots, stackCurse, tickCurse } from './striker.js'
+import { newManong, criticalDrive, criticalServe, criticalSpeed, settleManong } from './manong.js'
 import { advanceActions } from './emotes.js'
-import { canReview, challenge, judgeServe, advanceReview } from './review.js'
+import { canReview, challenge, judgeServe, advanceReview, reviewLimit } from './review.js'
 import { hookOffset, recordServeView } from './serve-visibility.js'
 import { Series } from './series.js'
 import { normalizeEquipment, equippedServe, isLongPips, penBackhand, rubberReturn, surfaceFor } from './equipment.js'
@@ -180,8 +180,11 @@ export class Game {
     this.time = 0
     this.reset()
   }
+  resetReviews(rivalId = this.rivalId) {
+    this.credits = [reviewLimit(rivalId, this.career), reviewLimit(this.athleteId, this.career)]
+  }
   reset(bestOf = this.series?.bestOf) {
-    this.credits = [2, 2]
+    this.resetReviews()
     this.series = new Series(this.ranked || this.online || this.training ? 1 : bestOf)
     this.newGame()
   }
@@ -223,6 +226,10 @@ export class Game {
     if (this._athleteId === id) return
     const changedHand = handedness(id) !== this.direction
     this._athleteId = id
+    // Solo and ranked games select their character after construction.
+    // In PvP both seats are initialized together, then synced by the host.
+    if (!this.online && this.phase === 'ready' && !this.score.some(Boolean) && !this.series.scores.length)
+      this.resetReviews()
     this.striker = newStriker(id)
     this.gojo = newGojo(id)
     this.resetConditions()
@@ -342,8 +349,10 @@ export class Game {
     this.skillCooldown = this.skillUsed ? this.skill.cooldown : Math.max(0, this.skillCooldown - 1)
     this.skillActive = this.skillUsed = false
   }
-  ready() {
-    voidShots(this)
+  ready(keepShots = this.phase === 'point') {
+    // Point settlement and replay handlers have already closed the old rally.
+    // Keep techniques selected during the break, including on the idle PvP seat.
+    if (!keepShots) voidShots(this)
     this.phase = 'ready'
     endGojoRally(this.gojo, false)
     if (this.manong) this.manong.swapFrom = this.manong.drain = null
@@ -642,9 +651,9 @@ export class Game {
       this.ball.originY = originY
     }
     if (ai) this.launch.draw = draw
-    if (!ai && this.skillActive && this.skill === captainSkill && (this.isPvp || kind === 2)) {
-      if (this.isPvp) this.launch.captainServe = true
-      else this.launch.challengeFactor = this.skill.challengeFactor
+    if (!ai && this.skillActive && this.skill === captainSkill) {
+      this.launch.captainServe = true
+      if (!this.isPvp && kind === 2) this.launch.challengeFactor = this.skill.challengeFactor
       this.skillUsed = true
     }
     this.ball.vy = this.launch.velocity
@@ -694,8 +703,10 @@ export class Game {
     const style = styles[kind]
     const hand = s === 1 ? (this.pendingServe?.hand ?? p.grip) : this.launch.stroke.hand
     const equipment = s === 1 ? this.equipment : this.rivalEquipment
-    const stroke = equippedServe(equipment, this.launch.stroke ??
+    const opening = !this.training && s === 1 && this.striker?.curse && this.striker.armed === 'fire'
+    let stroke = equippedServe(equipment, this.launch.stroke ??
       serviceStroke(kind, charge, height, this.ball.y, this.motion, hand, this.direction))
+    if (opening) stroke = criticalServe(stroke, this.ball.x)
     this.launch.contactTime = this.clock
     this.launch.wind = p.wind
     this.launch.stroke = stroke
@@ -704,6 +715,7 @@ export class Game {
     if (this.hookRules && !this.isPvp) recordServeView(this, s === 1 ? playerModel(this).id : rivalModel(this).id)
     delete this.ball.originY
     this.ball = placeServe(this.ball, stroke.aim * s, stroke)
+    if (opening) this.ball.serveKick = criticalSpeed
     this.phase = 'play'
     this.clock = 0
     this.strike(
@@ -713,6 +725,7 @@ export class Game {
       hand === style.hand ? style.name : (hand === 1 ? '正手' : '反手') + '发球',
       true,
       stroke.power,
+      1, !!opening,
     )
     this.feedback =
       this.spin + ' · ' + Math.round(Math.hypot(stroke.top, stroke.side) / (2 * Math.PI)) + ' 转/秒'
@@ -727,7 +740,7 @@ export class Game {
   strike(p, s, hand, label, service = false, power = 0.5, quality = 1, critical = false, incoming, extended = false) {
     const b = this.ball
     const cleave = !service && cleavesSpin(this, s)
-    if (!service && !this.training && (this.striker || this.rivalStriker)) commitReturn(this, s, hand, incoming)
+    if ((!service || critical) && !this.training && (this.striker || this.rivalStriker)) commitReturn(this, s, hand, incoming)
     // Every valid return, including a CPU critical, passes here before
     // prediction and PvP handoff. Stacking concealment and 藏锋 rolls once.
     const specialReceive = !service && this.rally === 1 && s === -this.server &&
@@ -798,7 +811,7 @@ export class Game {
       const x = optimal.x + this.cpuDirection * (hand === 1 ? 0.39 : -0.155)
       const z = -clamp(-optimal.z + 0.4, 1.53, 3.15)
       const readSpin = service && !isLongPips(this.rivalEquipment, hand)
-      const obscured = readSpin && this.launch.hidden
+      const obscured = readSpin && (this.launch.hidden || this.launch.captainServe)
       const misread = readSpin && (obscured || Math.random() < [0.48, 0.15, 0.01, 0][this.level])
       const guessed = misread ? [-0.72, -0.12, 0.55][Math.floor(Math.random() * 3)] : clamp(-b.top / 165, -0.45, 0.72)
       this.plan = { hand, x, z, delay: [0.34, 0.29, 0.21, 0.11][this.level] + rand() * 0.055,
@@ -910,7 +923,7 @@ export class Game {
     if (live) {
       // Charge the actual lateral run, never a gesture, a pending tap or a stationary hold.
       const cross = p.cross && move.touch && !crouching && !this.recovering && age >= jumpTiming.ready
-      exert(this.conditions[0], t, pace, playerForm.cost * (cross ? touchCrossCost : 1))
+      exert(this.conditions[0], t, pace, playerForm.cost * (cross ? touchCrossCost : 1), t / (matchRate ?? this.rate))
     }
     p.wind = this.queue?.power ?? this.power
     if (tossing)
@@ -918,7 +931,7 @@ export class Game {
     if (this.online) return
     const a = this.ai,
       plan = this.plan
-    const active = plan && this.elapsed > plan.delay
+    const active = plan && this.elapsed > plan.delay + this.cpuVisionDelay
     const rest = !plan && this.phase === 'play' && this.receiver === 1
     const cpuForm = form(!this.training && this.conditions[1])
     if (active && plan.attack && this.elapsed >= plan.jump && !plan.jumped)
@@ -959,6 +972,9 @@ export class Game {
       a.wind = clamp(1 - Math.abs(a.z - this.ball.z) * 0.5, 0, plan.charge ?? (plan.attack ? 1 : plan.lob ? 0.28 : 0.63))
     } else a.wind = this.phase === 'toss' && this.server === -1 ? this.launch.charge : 0
   }
+  get cpuVisionDelay() {
+    return this.striker?.veil > 0 ? .19 : this.striker?.shock ? .08 : 0
+  }
   tryReturn() {
     if (this.remaining !== 0) return
     const ai = this.receiver === -1,
@@ -966,7 +982,7 @@ export class Game {
       s = this.receiver,
       b = this.ball
     if (!ai && (this.recovering || this.shouting)) return
-    if (ai && (!this.plan || this.elapsed < this.plan.delay)) return
+    if (ai && (!this.plan || this.elapsed < this.plan.delay + this.cpuVisionDelay)) return
     const input = ai ? this.plan : this.queue || this.held
     if (!input) return
     const hand = input.hand
@@ -1039,6 +1055,7 @@ export class Game {
     const incomingSpeed = Math.hypot(b.vx, b.vz)
     const rushed = this.last === '大力扣杀' && p.z * s < 2.45
     const boost = !this.training && !ai && this.striker
+    if (boost?.curse) stackCurse(boost, this.conditions[0])
     const kick = surfaceFor(equipment, hand).kick * (boost?.armed === 'drive' ? 0.18 : 1)
     const pressure = Math.max(0, incomingSpeed - 5) * (rushed ? 0.065 : 0.027) + Math.abs(incident.side) * 0.00065 * kick
     const stats = returnForm(!this.training && this.conditions[ai ? 1 : 0], hand, power, combo || label)
@@ -1051,10 +1068,15 @@ export class Game {
       const openSide = this.human.x > 0.08 ? -1 : this.human.x < -0.08 ? 1 : Math.sign(aim) || -1
       aim = openSide * ([0.54, 0.72, 0.82, 0.88][this.level] + rand() * 0.08)
     }
-    if (ai && this.hell && Math.random() < manongSkills.criticalChance) {
-      this.ball = criticalDrive(b, aim * 0.659)
+    if (ai && this.cpuVisionDelay) aim = clamp(aim + rand() * this.cpuVisionDelay * 2, -1, 1)
+    if ((boost?.curse && boost.armed === 'fire') || (ai && this.hell && Math.random() < manongSkills.criticalChance)) {
+      this.ball = criticalDrive(b, aim * 0.659, s)
       const attack = air || (hand === 1 ? '前冲弧圈' : '反手弧圈')
       this.strike(p, s, hand, attack, false, 1, 1, true, b)
+      if (!ai) {
+        this.chain = null
+        this.feedback = '開 · 会心一击 · ' + Math.round(Math.hypot(this.ball.vx, this.ball.vz) * 3.6) + ' km/h'
+      }
       return
     }
     const scatter = rand() * (0.025 + deviation) + (ai ? rand() * 0.14 * Math.max(0, 2 - this.level) : 0)
@@ -1240,6 +1262,7 @@ export class Game {
     this.event('point', winner)
   }
   tick(t) {
+    if (this.striker?.curse || this.rivalStriker?.curse) tickCurse(this, t / this.rate)
     // In PvP Match advances both seats together, even when ball ownership changes.
     if (!this.isPvp) advanceActions(this.human, t / this.rate)
     if (this.review) return advanceReview(this, t)
@@ -1347,6 +1370,11 @@ export class Game {
       if (!this.training && this.rally > 1 && this.remaining === 0) {
         const receiver = s === 1 ? 0 : 1
         if (b.fireReply) settleFireReply(b, this.conditions[1 - receiver])
+        if (b.criticalReply) {
+          const caster = s === 1 ? this.striker : this.rivalStriker
+          if (caster?.curse) caster.shockNext = true
+          delete b.criticalReply
+        }
         landedReturn(this.conditions[1 - receiver], this.conditions[receiver], this.last)
         // Only a legal landing on the CPU half proves the critical was
         // returned. The last CPU swing is replaced on its next contact.

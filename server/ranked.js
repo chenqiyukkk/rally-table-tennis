@@ -32,6 +32,7 @@ export class RankedGame {
     }
     if(g.phase==='over' || this.paused) return
     if(op==='skill' && g.skill===shoutSkill) return g.useSkill()
+    if(op==='armShot' && g.striker?.curse) return armShot(g,v)
     if(g.timeout) return
     if(op==='challenge') return g.challenge()
     if(op==='conceal') return g.setConcealment(v)

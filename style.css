@@ -19,6 +19,12 @@ body {
 [hidden] {
   display: none !important;
 }
+/* Some embedded browsers paint fixed match controls over a modal dialog.
+   Keep them out of layout from first paint until a match actually starts. */
+body.in-menu > :is(header, footer, #touchControls, #reticle, #toast, #timing, #waiting, #timeoutPanel,
+  #readServe, #smashCue, #challengeServe, #serveCall, #lessonPanel, #emoteWheel, #skillCasts, #reviewPanel) {
+  display: none !important;
+}
 #court,
 #court canvas,
 #shade {
@@ -649,6 +655,15 @@ dialog {
   max-height: 90vh;
   cursor: auto;
 }
+/* Also center dialogs when the host renders them outside the native top layer. */
+dialog[open] {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+}
+/* Pickers precede their parent menus in the HTML. */
+:is(#characters, #equipmentMenu, #controlSettings, #standings)[open] { z-index: 21 }
+:is(#gojoShowcase, #emoteMenu)[open] { z-index: 22 }
 dialog::backdrop {
   background: #0107178f;
   backdrop-filter: blur(6px);
@@ -875,7 +890,7 @@ dialog{background:linear-gradient(125deg,#152942,#081427 68%);box-shadow:0 24px 
 dialog::backdrop{background:rgba(2,9,22,.73);backdrop-filter:blur(10px)}
 dialog .heading h1,.solo-heading h1{font-style:italic;font-size:clamp(24px,3vw,36px);font-weight:950}
 dialog button{background:#ffffff0d;border:1px solid var(--line)}
-#homeMenu{width:100vw;height:100dvh;max-width:none;max-height:none;border:none;padding:0;margin:0;overflow:hidden;background:#061020;border-radius:0}
+#homeMenu{width:100vw;height:100vh;height:100dvh;max-width:none;max-height:none;border:none;padding:0;margin:0;overflow:hidden;background:#061020;border-radius:0}
 #homeMenu::backdrop{background:#040b17;backdrop-filter:none}
 .arena-shell{height:100%;position:relative;isolation:isolate;display:flex;align-items:center;overflow:hidden;background:repeating-linear-gradient(114deg,transparent 0 112px,#bccbfb08 112px 113px),radial-gradient(ellipse at 75% 55%,#234c7c,#0c213f 46%,#060d1c 86%)}
 .arena-shell:after{position:absolute;content:'';inset:0;pointer-events:none;z-index:-1;background:linear-gradient(90deg,#070f1f 2%,#080f1e9c 29%,transparent 56%),linear-gradient(180deg,#040d1c77,transparent 17% 79%,#030a17e6 97%)}
@@ -4370,6 +4385,18 @@ body #hallDialog.hall-typing[open] {
 
 /* The three keys occupy the same editable touch slots as the other multi-skill kit. */
 #shotDock button[aria-pressed=true] { outline:2px solid #fff1cf; outline-offset:2px }
+#curseVeil {
+  position:fixed; inset:0; z-index:2; overflow:hidden; pointer-events:none;
+  background:radial-gradient(ellipse at center,#25051b52,#180312bd 89%);
+}
+#curseVeil i {
+  position:absolute; left:-35vmax; width:calc(100% + 70vmax); height:clamp(32px,9vmin,100px);
+  transform-origin:34% 50%;
+  clip-path:polygon(0 50%,35% 29%,26% 17%,57% 22%,48% 0,100% 44%,63% 62%,75% 80%,43% 67%,51% 95%);
+  background:linear-gradient(#24000f00,#d60f37 26%,#fffcda 36%,#ff3255 40%,#140211f7 47% 58%,#b90a30 61%,#2c081590 79%);
+}
+#curseVeil i:nth-child(even) { transform-origin:65% 50% }
+body:has(#menu[open]) #curseVeil { visibility:hidden }
 #shotDock .cooling img { filter:grayscale(.9) }
 #shotInfo {
   max-width:100%; color:#ffc9a0; white-space:normal; text-align:center;

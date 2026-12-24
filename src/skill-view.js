@@ -74,7 +74,7 @@ export function skillView(scene, reduceMotion) {
       let detail = skill.castDetail ?? skill.status
       if (skill === captainSkill) {
         const face = longPipsLabel(mine ? game.rivalEquipment : game.equipment)
-        detail = !game.isPvp ? '电脑质疑勾手概率 −80%' : face ? face + '可防弹飞' : '触拍后随机弹飞'
+        detail = face ? face + '可防弹飞' : '触拍后随机弹飞'
       }
       announce(mine, profile, skill, detail)
     },

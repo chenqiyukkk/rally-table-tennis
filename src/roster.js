@@ -20,7 +20,7 @@ const descriptions = new Map([
   [leftHandSkill, '左手持拍，身体左侧打正手，右侧打反手。左键仍为正手，右键仍为反手。双击并按住 A 扑正手，双击并按住 D 侧身。'],
   [shoutSkill, '局内随时按 C 连喊三声，双方都能听到。振臂 ' + shoutDuration + ' 秒，期间不能发球或回球。' + shoutEffect + '冷却从下一分开始，重发不计。'],
   [reachSkill, '正反手横向触球半径、短球前伸距离和高球触球上限各增加 ' + Math.round(reachSkill.extra * 100) + ' 厘米。回球更稳，极限伸手时仍有失误风险。'],
-  [captainSkill, '己方抛球前发动。联机时，任意发球都能让球在对手接发触拍后向随机方向弹出。接发前隐藏旋转提示，与遮挡发球叠加只弹一次。长胶或宿傩的「捌」可化解弹飞。人机时，电脑质疑勾手发球的概率降低 80%。'],
+  [captainSkill, '己方抛球前发动。人机和联机都适用，四种发球都能让球在对手接发触拍后向随机方向弹出。接发前隐藏旋转，与遮挡叠加只弹一次。长胶或宿傩的「捌」可化解。人机时，电脑质疑勾手发球的概率额外降低 80%。'],
   [resilienceSkill, '正反手后摇缩短 ' + pct(1 - resilienceSkill.recoveryScale) + '。接球按错键时，触球前按另一键即可换手并保留蓄力。刚松开原键也能补救。'],
   [heartSkill, '士气越低，换向和刹车越快，提前松键的容错时间越长，落点越准。55 点时手感正常，超过 55 点后效果反转。'],
   [chopSkill, '出台球下切力度达到 ' + pct(chopSkill.cutPower) + ' 即可削球。远台平挥从 ' + pct(chopSkill.farMin) + ' 到不足 ' + pct(chopSkill.farMax) + ' 也能削。削球' + chopBonus + '。'],
@@ -213,7 +213,7 @@ export function setupRoster(onSelect, getEquipment, showcase) {
     $('playerDetails').classList.toggle('limited', !!profile.limited)
     $('previewGojo').hidden = profile.id !== 'gojo'
     $('skillsHeading').textContent = profile.id === 'gojo' ? '角色技能 · 发球离拍后可发动术式'
-      : profile.id === 'sukuna' ? '角色技能 · 发球后选术式，触拍前可改选'
+      : profile.id === 'sukuna' ? '角色技能 · 解即时释放，捌和開触拍生效'
       : profile.id === 'striker' ? '角色技能 · 发球后选招，触拍前可改选' : '角色技能'
     dialog.querySelector('.character-details > div').scrollTop = 0
     $('characterIndex').textContent = String(players.indexOf(profile) + 1).padStart(2, '0')
@@ -465,11 +465,9 @@ export function skillHud(game, set, gojoHud, shotHud) {
     set('skillStatus', cooldown ? '冷却 ' + cooldown + ' 回合' : skill.status ?? '')
     return
   }
-  const pvp = game.isPvp
   const status = game.skillCooldown ? '冷却 ' + game.skillCooldown + ' 回合'
-    : game.skillActive && pvp && game.launch?.neutralized ? (game.launch.neutralizedBy === 'drive' ? '已被「捌」化解' : '已被长胶化解')
-    : game.skillActive && pvp ? (game.rally ? '触拍弹飞已发动' : '触拍弹飞已就绪')
-    : game.skillActive ? (game.kind === 2 ? '本分已生效' : game.phase === 'ready' ? '切换勾手' : '未用勾手')
-    : ready ? (pvp ? '抛球前发动 · 触拍弹飞' : '抛球前发动 · 勾手发球') : '等待发球'
+    : game.skillActive && game.launch?.neutralized ? (game.launch.neutralizedBy === 'drive' ? '已被「捌」化解' : '已被长胶化解')
+    : game.skillActive ? (game.launch?.deflected ? '触拍弹飞已发动' : '触拍弹飞已就绪')
+    : ready ? '抛球前发动 · 触拍弹飞' : '等待发球'
   set('skillStatus', status)
 }

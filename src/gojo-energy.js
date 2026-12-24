@@ -3,6 +3,7 @@ import { arc, fade, fract, glint, halo, kanji, paint, particles, speedInk, tau }
 const palette = {
   blue: { deep: '#0016cb', main: '#006fff', ice: '#46faff', name: '蒼', label: '術式順転', dir: -1 },
   red: { deep: '#a5002a', main: '#ff002b', ice: '#ff8d67', name: '赫', label: '術式反転', dir: 1 },
+  fire: { deep: '#9b0620', main: '#ff5408', ice: '#ffdf70', name: '開', label: '竈', dir: 1 },
 }
 
 export function sixEyes(c, x, y, r, t, rate = 1) {
@@ -97,8 +98,16 @@ export function force(c, field, w, h, x, y, r, mine, reduced) {
   const t = reduced ? 0.23 : age
   c.save()
   c.globalAlpha = reduced ? 0.73 : fade(age, 0, 0.045) * fade(age, duration, duration - 0.13)
+  if (kind === 'fire') {
+    const rim = c.createRadialGradient(x, y, 0, x, y, Math.hypot(w,h)*.72)
+    rim.addColorStop(0, '#ff420000')
+    rim.addColorStop(.45, '#ff761429')
+    rim.addColorStop(1, '#b10a09be')
+    c.fillStyle = rim
+    c.fillRect(0, 0, w, h)
+  }
   if (!reduced) speedInk(c, w, h, x, y, t * 15, palette[kind].ice + '60', 0.27)
-  vortex(c, kind, t, x, y, Math.min(s * 0.11, Math.max(s * 0.059, r * 4.5)))
+  if (r > 0) vortex(c, kind, t, x, y, Math.min(s * 0.11, Math.max(s * 0.059, r * 4.5)))
   const dx = s * (0.147 + 0.2 * fade(t, 0.13, 0.01))
   const inkX = mine ? w - dx : dx
   const overlap = Math.abs(inkX - x) < 0.235 * s && Math.abs(h * 0.396 - y) < 0.235 * s

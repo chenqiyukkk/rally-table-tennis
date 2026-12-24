@@ -4,6 +4,10 @@ import { deceptiveHook } from './characters.js'
 export const replayTiming = { contact: 1.65, verdict: 2.25, end: 3.65, appeal: 3 }
 const seat = side => side === 1 ? 0 : 1
 
+// Review allowances belong to the challenger, based on the opponent they face.
+export const reviewLimit = (opponentId, career) =>
+  !career && opponentId === 'captain' ? deceptiveHook.opponentReviews : 2
+
 export function canReview(g, side = 1) {
   if (!g.hookRules || !g.credits[seat(side)] || g.challenged || g.reviewQueued || g.timeout) return false
   if (g.review) return g.review.stage === 'call' && side === g.server
@@ -13,11 +17,11 @@ export function canReview(g, side = 1) {
 function replay(g, appeal) {
   g.challenged = true
   g.held = g.queue = null
-  // A grazing overlap may be too small to establish a fault from the
-  // receiver's eye. Keep the full contact measurement for the return.
-  const { hidden, captainHook, coverage } = g.launch
-  const marginal = !appeal && captainHook && coverage < deceptiveHook.reviewThreshold
-  g.review = { stage: 'replay', age: 0, appeal, hidden: !!hidden && !marginal }
+  // Roll once on the simulation host, after contact, for either challenge
+  // timing. Never change the recorded sightline or the live return effect.
+  const { hidden, captainHook } = g.launch
+  const passed = !appeal && captainHook && hidden && Math.random() < deceptiveHook.passChance
+  g.review = { stage: 'replay', age: 0, appeal, hidden: !!hidden && !passed }
 }
 
 export function challenge(g, side = 1) {

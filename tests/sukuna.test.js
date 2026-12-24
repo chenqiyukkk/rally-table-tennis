@@ -2,7 +2,10 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { athletes, playableId, skillsOf } from '../src/characters.js'
 import { pointReaction } from '../src/celebration.js'
-import { armShot, boostReturn, canArm } from '../src/striker.js'
+import { armShot, canArm, voidShots } from '../src/striker.js'
+import { conditionProfile, exert, form, spendStroke } from '../src/condition.js'
+import { criticalDrive, criticalSpin, criticalServe } from '../src/manong.js'
+import { advance, dt, placeServe } from '../src/physics.js'
 import { Game } from '../src/game.js'
 import { normalizeEquipment } from '../src/equipment.js'
 import { blank } from '../src/physics.js'
@@ -20,7 +23,7 @@ test('Sukuna is selectable in both game modes without exposing the trial profile
 })
 
 test('both seats receive only the final committed technique, under the correct character ID', () => {
-  for (const seat of [0, 1]) for (const [key, name, turns] of [['slice','解',3],['drive','捌',2],['fire','開',5]]) {
+  for (const seat of [0, 1]) for (const [key, name, turns] of [['drive','捌',2],['fire','開',5]]) {
     const match = new Match(['sukuna','sukuna'], seat)
     const g = match.current
     const ball = { ...blank(.404,1.21,1.7), vz: 4 }
@@ -89,7 +92,7 @@ test('捌 counters hidden serves and 藏锋, including both together, only when 
       const g = match.current
       feed(g,1,-110,73,{kind:2,hidden,captainServe})
       if (skill) {
-        match.input(seat,{op:'armShot',v:'drive'})
+        if (skill !== 'slice') match.input(seat,{op:'armShot',v:'drive'})
         match.input(seat,{op:'armShot',v:skill})
       }
       g.tryReturn()
@@ -124,22 +127,124 @@ test('捌 cooldown counts two subsequent scored points and skips lets', () => {
   }
 })
 
-test('诅咒之王 reaches +40% on hit ten and resets only at the end of the point', () => {
+test('诅咒之王 scales all six ratings, restores morale and saves stamina at five stacks', () => {
   const g=new Game()
   g.athleteId='sukuna'
-  for (let i=1;i<=12;i++) {
+  const c = g.conditions[0], base = conditionProfile(c)
+  const normal = form(c).cost
+  for (let i=1;i<=6;i++) {
     feed(g,1,0,0,null,i+1)
-    const out={top:-100,side:50}
-    const multiplier=1+.04*Math.min(10,i)
-    assert.equal(boostReturn(g.striker,out,1),1/multiplier)
-    assert.deepEqual(out,{top:-100*multiplier,side:50*multiplier})
     g.tryReturn()
-    assert.equal(g.striker.stacks,Math.min(10,i))
+    assert.equal(g.striker.stacks,Math.min(5,i))
+    for (const stat of ['speed','power','forehand','backhand','stamina','morale'])
+      assert.equal(conditionProfile(c)[stat],base[stat]*(1+.05*Math.min(5,i)))
+    assert.equal(form(c).cost, normal*(i >= 5 ? .3 : 1))
   }
-  for (const kind of ['drive','fire']) {
-    armShot(g,kind)
-    assert.equal(boostReturn(g.striker,{top:5,side:2},1),1/1.4)
-  }
+  c.morale=40
+  exert(c,.5,0,form(c).cost,1)
+  assert.equal(c.morale,48)
+  assert.ok(spendStroke(c,'摆短',0,1)<.2)
   g.point(1,'得分')
   assert.equal(g.striker.stacks,0)
+  assert.equal(conditionProfile(c),base)
+  assert.equal(form(c).cost,normal)
+})
+
+test('解 is immediate and independent, lasts 1.5 real seconds and follows the caster through both views', () => {
+  for (const seat of [0,1]) {
+    const m = new Match(['sukuna','sukuna'],seat)
+    const receiver = 1-seat, s = m.games[receiver].striker
+    for (const kind of ['slice','drive']) {
+      assert.equal(m.input(seat,{op:'armShot',v:kind}),false)
+      assert.ok(m.input(receiver,{op:'armShot',v:kind}))
+    }
+    assert.equal(s.veil,1.5)
+    assert.equal(s.armed,'drive')
+    assert.equal(s.slice,3)
+    assert.equal(m.state(seat).rivalStriker.veil,1.5)
+    for (const i of [0,1]) assert.equal(m.state(i).events.find(e=>e[0]==='skillCast')[1].mine,i===receiver)
+    for (let i=0;i<14;i++) m.update(.1)
+    assert.ok(s.veil>0 && s.veil<.12)
+    m.update(.1)
+    m.update(.01)
+    assert.equal(s.veil,0)
+    assert.equal(m.input(receiver,{op:'armShot',v:'slice'}),false)
+  }
+})
+
+test('開 during serve spends morale only on contact, keeps both bounces and kicks off the far half', () => {
+  for (let kind=0;kind<4;kind++) {
+    const g = new Game()
+    g.athleteId='sukuna'
+    g.kind=kind
+    g.server=1
+    g.ready()
+    assert.ok(armShot(g,'fire'))
+    g.start(.5)
+    assert.ok(armShot(g,'fire'))
+    assert.ok(!armShot(g,'slice') && !armShot(g,'drive'))
+    const c=g.conditions[0], mood=c.morale
+    assert.equal(mood,60)
+    g.ball.y=1.13
+    g.launchServe(.75)
+    assert.equal(c.morale,0)
+    assert.equal(g.striker.fire,5)
+    assert.equal(g.human.swing.critical,true)
+    assert.equal(g.ball.top,criticalSpin)
+    assert.equal(g.ball.attack,'fire')
+    const ball={...g.ball}, bounces=[]
+    for(let i=0;i<240 && bounces.length<2;i++) {
+      const e=advance(ball,dt)
+      if(e) bounces.push([e, Math.sign(ball.z)])
+    }
+    assert.deepEqual(bounces,[['table',1],['table',-1]])
+    assert.ok(Math.hypot(ball.vx,ball.vz)>19)
+    voidShots(g)
+    assert.equal(c.morale,mood)
+    assert.equal(g.striker.fire,0)
+  }
+})
+
+test('wide critical serves still land on both halves from either corner', () => {
+  for (const x of [-.85,.85]) for (const y of [1.035,1.135,1.355]) {
+    const stroke = criticalServe({aim:x},x)
+    const b = placeServe(blank(x,y,1.4),stroke.aim,stroke)
+    const events=[]
+    for(let i=0;i<300 && events.length<2;i++) {
+      const e=advance(b,dt)
+      if(e) events.push([e,Math.sign(b.z)])
+    }
+    assert.deepEqual(events,[['table',1],['table',-1]])
+  }
+})
+
+test('開 mirrors the critical solver and a legal counter shocks only the receiver next point', () => {
+  const m=new Match(['sukuna','ma']), g=m.current
+  feed(g,1,0,0,null,2)
+  const desired=criticalDrive(g.ball,0,1)
+  armShot(g,'fire')
+  g.tryReturn()
+  for(const key of ['vx','vy','vz','top','side']) assert.equal(g.ball[key],desired[key])
+  assert.equal(g.conditions[0].morale,0)
+  assert.ok(g.conditions[0].stamina>55)
+  m.settle()
+  const p=m.current
+  feed(p,1,0,0,null,3)
+  Object.assign(p.ball,{critical:true,attack:'fire'})
+  p.tryReturn()
+  assert.equal(p.ball.fireReply,undefined)
+  assert.ok(p.ball.criticalReply)
+  m.settle()
+  Object.assign(g.ball,{x:0,y:.781,z:.7,vz:4,vy:-2})
+  g.tick(dt)
+  assert.ok(g.striker.shockNext)
+  g.point(1,'测试')
+  m.settle()
+  assert.ok(m.input(0,{op:'armShot',v:'drive'}))
+  m.ready()
+  assert.equal(m.state(0).striker.armed,'drive')
+  assert.ok(m.state(1).rivalStriker.shock)
+  m.current.point(1,'测试')
+  m.settle()
+  assert.ok(!m.state(1).rivalStriker.shock)
 })

@@ -1,5 +1,5 @@
 import { Vector3 } from 'three'
-import { rallySkill, strikerShots, techniques } from './characters.js'
+import { curseSkill, rallySkill, strikerShots, techniques } from './characters.js'
 import { bindingVersion, bindingLabel } from './keybindings.js'
 import { skillColor, skillIcon } from './skill-icons.js'
 import { canArm } from './striker.js'
@@ -53,14 +53,17 @@ export function shotView(select, touch, reduced) {
     if (dock.hidden === show) dock.hidden = !show
     const me = game.striker, them = game.rivalStriker
     if ((me || them) && game.phase === 'ready' && (game.athleteId === 'sukuna' || game.rivalId === 'sukuna')) prepareShrine()
-    if ((!me && !them) || game.training || game.phase !== 'play' || game.review) {
+    const casting = me?.curse && (me.armed || me.veil) || them?.curse && (them.armed || them.veil)
+    if ((!me && !them) || game.training || game.phase === 'over' || (game.phase !== 'play' && !casting) || game.review) {
       if (!info.hidden) info.hidden = true
     } else {
       const own = me ? '连击 ' + me.stacks + '/' + me.maxStacks + (me.armed ? ' · ' + label(game.athleteId,me.armed) + '待发' : '') : ''
       const rival = them ? '对方 ' + them.stacks + '/' + them.maxStacks + (them.armed ? ' · ' + label(game.rivalId,them.armed) : '') : ''
       const cut = game.ball.slash
       const hint = cut ? (cut > 0 ? '　落台后 →' : '　← 落台后') : ''
-      const text = own + (own && rival ? '　' : '') + rival + hint
+      const status = me?.veil ? ' · 解已发动' : them?.veil ? ' · 解遮蔽' : them?.shock ? ' · 震荡' :
+        me?.curse && me.stacks === me.maxStacks ? ' · 回气减耗' : ''
+      const text = own + (own && rival ? '　' : '') + rival + hint + status
       if (info.hidden) info.hidden = false
       if (message !== text) info.textContent = message = text
     }
@@ -69,8 +72,8 @@ export function shotView(select, touch, reduced) {
       count = me.stacks
       // The crest has three prongs. Reserve the fully lit version for max stacks.
       stack.src = shotIcons['p' + (count === me.maxStacks ? 3 : count ? (count >= me.maxStacks / 2 ? 2 : 1) : 0)]
-      badge.title = '连击 ' + count + ' 层 · 球速与旋转 +' + (count * 4) + '%'
-      badge.dataset.rate = '+' + count * 4 + '%'
+      badge.dataset.rate = '+' + count * (me.curse ? curseSkill.step * 100 : 4) + '%'
+      badge.title = '连击 ' + count + ' 层 · ' + (me.curse ? '全属性 ' : '球速与旋转 ') + badge.dataset.rate
       badge.classList.toggle('lit', count > 0)
     }
     for (const { button, shot, key, turns, caption, index } of buttons) {
@@ -82,7 +85,7 @@ export function shotView(select, touch, reduced) {
         button.title = skill.name + (touch ? '' : ' · ' + key.textContent)
         button.setAttribute('aria-label', button.title)
       }
-      const active = me.armed === kind
+      const active = me.armed === kind || (kind === 'slice' && me.veil > 0)
       const ready = canArm(game, me, kind)
       if (button.disabled === ready) button.disabled = !ready
       if (button.ariaPressed !== String(active)) {

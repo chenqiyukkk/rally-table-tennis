@@ -97,6 +97,7 @@ try {
   await host.click('[data-profile="captain"]')
   assert.deepEqual(await host.locator('#skillList .passive b').allTextContents(), ['天生的左手将', '真假难辨'])
   assert.match(await host.innerText('#skillList'), /勾手发球.*不会直接判罚/)
+  assert.match(await host.innerText('#skillList'), /5 次鹰眼质疑/)
   assert.match(await host.innerText('#skillList'), /联机.*触拍后向随机方向弹出.*人机.*80%/)
   await host.click('#rotateRight')
   await host.click('#useCharacter')
@@ -134,6 +135,8 @@ try {
   await host.waitForFunction(()=>document.getElementById('opponent').textContent==='球员1')
   await guest.waitForFunction(() => document.getElementById('theirAthlete').textContent === '队长')
   assert.equal(await host.innerText('#theirAthlete'), '小橙')
+  assert.match(await host.innerText('#serveCards'), /我方 2.*对方 5/)
+  assert.match(await guest.innerText('#serveCards'), /我方 5.*对方 2/)
   const stats = async (p, prefix) =>
     (await p.locator('#' + prefix + 'Resources b').allTextContents()).map(Number)
   assert.deepEqual(await stats(host, 'my'), [80, 65])
@@ -160,6 +163,7 @@ try {
     await guest.waitForSelector('#challengeServe')
   }
   await serve()
+  assert.equal(await guest.innerText('#reviewLeft'), '5 / 5')
   assert.equal(await guest.locator('#closeup').count(), 0)
   assert.equal(await guest.innerText('#challengeServe kbd'), '空格')
   await guest.keyboard.press('Space')
@@ -177,7 +181,8 @@ try {
     await host.waitForFunction(() => document.getElementById('them').textContent === '1')
     await guest.waitForFunction(() => document.getElementById('me').textContent === '1')
   } else {
-    assert.equal(await guest.innerText('#reviewTitle'), '未见遮挡')
+    assert.equal(await guest.innerText('#reviewTitle'), '未判遮挡')
+    assert.match(await guest.innerText('#reviewDetail'), /剩余 4 次/)
     await guest.waitForSelector('#serveCall')
     assert.equal(await guest.innerText('#callTitle'), '继续比赛')
     await guest.waitForFunction(() => document.getElementById('them').textContent === '1')

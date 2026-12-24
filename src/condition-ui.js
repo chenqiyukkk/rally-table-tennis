@@ -121,7 +121,7 @@ function createMeters(prefix) {
         const result = g.winner === (seat === 0 ? 1 : -1) ? '得分' : '失分'
         detail.textContent = [
           shoutMorale && '哟西！' + bonus(shoutMorale),
-          fireMorale && '接「開」 ' + bonus(fireMorale),
+          fireMorale && (c.id === 'sukuna' ? '「開」 ' : '接「開」 ') + bonus(fireMorale),
           rallyMorale && rally + ' ' + bonus(rallyMorale),
           result + ' ' + bonus(c.moraleDelta),
         ].filter(Boolean).join('　·　')

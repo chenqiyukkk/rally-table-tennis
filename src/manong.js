@@ -11,11 +11,20 @@ export function newManong() {
 // a smash, the flight solver can add just enough time to clear the net.
 export const criticalSpeed = 20
 export const criticalSpin = 360
-export function criticalDrive(ball, aimX) {
+export function criticalDrive(ball, aimX, side = -1) {
   const x = clamp(aimX, -0.57, 0.57)
-  const z = 1.18
+  const z = -side * 1.18
   const duration = Math.hypot(x - ball.x, z - ball.z) / criticalSpeed
   return drive(ball, x, z, duration, criticalSpin, 0, 0.024)
+}
+
+// Preserve the two legal service bounces. The final kick accelerates off
+// the receiving half, identically for live physics and the prediction path.
+export function criticalServe(stroke, originX) {
+  // From beyond the sideline a drive down the same line can miss the
+  // server's own half. Bring that first bounce back inside the table.
+  const aim = Math.abs(originX) > .68 && originX * stroke.aim > 0 ? 0 : clamp(stroke.aim, -.57, .57)
+  return { ...stroke, aim, depth: 1.18, power: 1, top: criticalSpin, side: 0 }
 }
 
 // Apply after the normal rest and morale award. Fold the actual changes

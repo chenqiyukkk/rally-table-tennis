@@ -8,7 +8,7 @@ import { canTakeTimeout, takeTimeout, settlePoint } from '../src/condition.js'
 import { shoutSkill } from '../src/characters.js'
 import { advanceActions, canEmote, normalizeWheel } from '../src/emotes.js'
 import { advanceGojo } from '../src/gojo.js'
-import { armShot } from '../src/striker.js'
+import { armShot, tickCurse } from '../src/striker.js'
 
 // Only the server or current receiver advances the ball. Rotate the court
 // 180 degrees at each stroke so both seats use the same court-relative controls.
@@ -46,6 +46,8 @@ export class Match {
     // Both local views hold the same seat objects in reverse order. Moving
     // the ball to the receiver must never transfer the striker's resources.
     const [a, b] = this.games
+    a.resetReviews(b.athleteId)
+    b.resetReviews(a.athleteId)
     for (const g of this.games) g.resetConditions()
     a.conditions[1] = b.conditions[0]
     b.conditions[1] = a.conditions[0]
@@ -55,6 +57,7 @@ export class Match {
     b.rivalStriker = a.striker
   }
   ready() {
+    const keepShots = this.current?.phase === 'point'
     this.pointSettled = false
     this.receiveHand = null
     const total = this.score[0] + this.score[1]
@@ -64,7 +67,7 @@ export class Match {
       g.level = 0
       g.server = this.active === i ? 1 : -1
       g.stopInput()
-      g.ready()
+      g.ready(keepShots)
       g.event = (name, value, contact) => {
         const sound = { ...contact, seq: ++this.audioSeq }
         this.events.push([name, value, i, sound])
@@ -132,6 +135,7 @@ export class Match {
   input(i, msg) {
     const { op, v, m, yaw } = msg
     const p = this.games[i]
+    if (op === 'armShot' && p.striker?.curse) return armShot(this.current, v, p.striker, p)
     // Inspect the shared phase here. The inactive seat can still be in the
     // previous shot's phase, including when a point has just been awarded.
     if (op === 'skill' && p.skill === shoutSkill && this.current.phase !== 'over') {
@@ -170,10 +174,7 @@ export class Match {
         this.score = [0, 0]
         this.votes.fill(false)
         this.first = 1 - this.first
-        for (const game of this.games) {
-          game.resetAbilities()
-          game.credits = [2, 2]
-        }
+        for (const game of this.games) game.resetAbilities()
         this.resetConditions()
         this.ready()
       }
@@ -239,6 +240,7 @@ export class Match {
   update(seconds) {
     for (const game of this.games) advanceActions(game.human, seconds)
     if (this.timeout) {
+      tickCurse(this.current, seconds)
       this.timeout.remaining -= seconds
       if (this.timeout.remaining <= 0) this.timeout = null
       return
@@ -259,10 +261,12 @@ export class Match {
         continue
       }
       if (g.diveCut != null) {
+        tickCurse(g, dt / g.rate)
         g.advanceDiveCut(dt / g.rate)
         continue
       }
       if (g.phase === 'point') {
+        tickCurse(g, dt / g.rate)
         g.clock += dt
         // Both players' pose clocks must continue through the point break.
         for (const player of this.games) player.time += dt

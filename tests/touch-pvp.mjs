@@ -164,7 +164,11 @@ try {
     await host.page.tap('#arm-slice')
     await guest.page.tap('#arm-drive')
     await guest.page.tap('#arm-fire')
-    await waitFor(() => serverPlayer.striker.armed === 'slice' && receiver.striker.armed === 'fire')
+    await waitFor(() => (sukuna ? serverPlayer.striker.veil > 0 : serverPlayer.striker.armed === 'slice') && receiver.striker.armed === 'fire')
+    if (sukuna) {
+      await guest.page.waitForSelector('#curseVeil:visible')
+      assert.ok(await host.page.isHidden('#curseVeil'))
+    }
     await host.page.waitForFunction(name => document.querySelector('#shotInfo').textContent.includes(name), sukuna ? '開' : '焰击')
     await guest.page.waitForFunction(name => document.querySelector('#shotInfo').textContent.includes(name), sukuna ? '解' : '侧切')
     assert.equal(shots.length, presses, 'skill touches must not issue extra swings')
@@ -208,7 +212,10 @@ try {
     await waitFor(() => game.active === 0)
     assert.equal(game.current.ball.attack, 'fire')
     if (sukuna) {
+      assert.equal(receiver.conditions[0].morale,0)
+      assert.ok(game.current.ball.critical)
       await Promise.all([[host,'rival'],[guest,'mine']].map(async ([phone,side])=>{
+        await phone.page.waitForSelector('#gojoFx[data-technique=fire]:visible')
         const popup=phone.page.locator('#skillCasts .skill-cast[data-side='+side+']')
         assert.equal(await popup.locator('b').textContent(),'開')
         assert.equal(await popup.locator('strong').textContent(),(side==='mine'?'我方':'对手')+'两面宿傩')
@@ -223,14 +230,19 @@ try {
     await host.page.tap('#touchForehand')
     await waitFor(() => game.active === 1)
     await host.page.waitForSelector('#arm-slice.cooling')
-    await guest.page.waitForFunction(() => document.querySelector('#shotInfo').textContent.includes('←'))
-    assert.equal(game.current.ball.slash, -1)
-    assert.equal(game.current.ball.fireReply, true)
+    if (!sukuna) await guest.page.waitForFunction(() => document.querySelector('#shotInfo').textContent.includes('←'))
+    assert.equal(game.current.ball.slash, sukuna ? undefined : -1)
+    assert.equal(game.current.ball.fireReply, sukuna ? undefined : true)
     Object.assign(game.current.ball, { x: 0, y: .781, z: .72, vy: -2, vz: 4 })
     lobby.tick(.02, 0)
     assert.equal(game.current.ball.slash, undefined)
-    assert.equal(serverPlayer.conditions[0].fireMorale, -10)
-    assert.ok(before - serverPlayer.conditions[0].stamina > 9.75)
+    if (sukuna) {
+      assert.equal(serverPlayer.conditions[0].fireMorale,undefined)
+      assert.ok(receiver.striker.shockNext)
+    } else {
+      assert.equal(serverPlayer.conditions[0].fireMorale, -10)
+      assert.ok(before - serverPlayer.conditions[0].stamina > 9.75)
+    }
     await guest.page.waitForFunction(() => !document.querySelector('#shotInfo').textContent.includes('←'))
     // Each client's meter interpolates independently for up to 750 ms.
     // Both must converge on the server values, even at different frame rates.

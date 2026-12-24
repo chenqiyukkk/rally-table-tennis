@@ -2,8 +2,8 @@
 // at its character-specific maximum. Morale can rise above its opening value.
 export const captainSkill = { name: '藏锋', cooldown: 2, challengeFactor: 0.2 }
 export const deceptiveHook = {
-  name: '真假难辨', passive: true, status: '勾手发球时生效', reviewThreshold: 0.12,
-  description: '勾手发球时，两种动作几乎一样，直到触球前才有细微差别。裁判不会直接判罚。对手仍可申请鹰眼复核。',
+  name: '真假难辨', passive: true, status: '勾手发球时生效', passChance: 0.5, opponentReviews: 5,
+  description: '勾手发球时，两种动作几乎一样，直到触球前才有细微差别。裁判不会直接判罚。对手每场有 5 次鹰眼质疑机会，失败才扣次数。',
 }
 export const rallySkill = {
   name: '连击', passive: true, status: '每分最多 3 层',
@@ -18,21 +18,22 @@ export const strikerShots = [
     description: '下一拍总提速 35%，消耗自身上限 15% 的体力。对方成功回球再扣其体力上限的 15% 和 10 点士气。' },
 ]
 export const curseSkill = {
-  ...rallySkill, name: '诅咒之王', maxStacks: 10, status: '每分最多 10 层',
-  description: '每次成功回球叠一层，当拍起球速和旋转各加 4%，最多加 40%。每分清零。',
+  ...rallySkill, name: '诅咒之王', maxStacks: 5, step: .05, regen: 8, costScale: .3, status: '每分最多 5 层',
+  description: '每次回球全属性 +5%，最多 +25%。满层每秒回复 8 点士气，体力消耗降低 70%。每分清零。',
 }
 export const techniques = strikerShots.map((shot, i) => {
   const name = ['解', '捌', '開'][i]
   const skill = { ...shot, name, label: name }
   if (shot.kind === 'drive') return {
     ...skill, cooldown: 2, castDetail: '无视来旋 · 免疫弹飞',
-    description: '触拍时无视来球旋转，可化解遮挡发球和「藏锋」的弹飞。球速额外提高 20%，与被动合计最多提速 35%，被动更高时保留被动加成。',
+    description: '下一拍无视来球旋转，化解遮挡发球和「藏锋」的弹飞。额外提速 20%，与被动合计最多提速 35%。',
   }
   if (shot.kind === 'fire') return {
-    ...skill, castDetail: '火焰强攻 · 消耗体力',
-    description: '下一拍总提速至少 35%，消耗自身上限 15% 的体力。对方成功反打落台后扣其体力上限的 15% 和 10 点士气。',
+    ...skill, castDetail: '燃尽士气 · 会心一击',
+    description: '随时可选，含自己发球。下一次击球耗尽全部士气，打出会心一击。若对手成功接回，下一分其视野震荡。',
   }
-  return { ...skill, castDetail: '落台变线' }
+  return { ...skill, duration: 1.5, castDetail: '斩击遮蔽 · 1.5 秒',
+    description: '立即以斩击遮挡对手视线 1.5 秒。对电脑使用时干扰追球和判断，不影响已选的下一拍。' }
 })
 export const resilienceSkill = { name: '高额韧性', passive: true, recoveryScale: 0.35 }
 export const heartSkill = { name: '大心脏', passive: true }
@@ -136,7 +137,7 @@ export const athletes = {
   },
   sukuna: {
     id: 'sukuna', name: '两面宿傩', track: 1, color: '#ff5361', style: '限定 · 伏魔御厨子 · 连续强攻',
-    type: '强攻型', trait: '连续回球叠加球速与旋转，满 10 层各加 40%。发球离拍后可为下一拍选一种术式，触拍前可改选。',
+    type: '强攻型', trait: '回球叠加全属性，满层回士气并节省体力。自己发球时可选「開」，其余阶段三招均可用。',
     forehand: 85, backhand: 80, power: 90, speed: 70, stamina: 65, morale: 60,
     cost: 1.08, decay: .65, sensitivity: 1, limited: true, skill: curseSkill, additionalSkills: techniques,
   },

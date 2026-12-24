@@ -61,7 +61,7 @@ try {
   if (checkShots) {
     await host.waitForSelector('#shotDock')
     assert.ok(await guest.isHidden('#shotDock'))
-    assert.ok(await host.isDisabled('#arm-fire'))
+    assert.equal(await host.isDisabled('#arm-fire'), !sukuna)
     assert.deepEqual(await host.locator('#shotDock kbd').allTextContents(), ['Q', 'E', 'C'])
   }
   // Let a toss fall without striking. The point must reach both scoreboards.

@@ -44,6 +44,8 @@ import { windCamera } from './wind-victory.js'
 import { shotView } from './shot-view.js'
 import { domainCamera, setupShowcase } from './gojo-showcase.js'
 import { criticalFlight, criticalTrail, drawManong } from './manong-view.js'
+import { criticalServe } from './manong.js'
+import { curseView } from './curse-view.js'
 import { courtPointer } from './pointer.js'
 import { actionFor, bindingHint, bindingLabel } from './keybindings.js'
 import { setupTouch, touchEnabled } from './touch.js'
@@ -104,6 +106,7 @@ scene.add(shotEffects)
 const impact = contactEffect(shotEffects)
 const drawEffects = playerEffects(scene)
 const fireTrail = criticalTrail(scene)
+const drawCurse = curseView(scene)
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)')
 const skillEffects = skillView(scene, reduceMotion)
 let reaction = null
@@ -174,6 +177,16 @@ function resetMatchEffects() {
 }
 function event(name, val, contact) {
   if (name === 'reset') sounds?.reset()
+  else if (name === 'skillCast' && val.athleteId === 'sukuna' && val.skill === '解') {
+    // An instant cast has no matching bat event. Reuse the court mixer and
+    // leave any in-flight attack on its existing audio timeline.
+    if (sounds && !paused && !muted && !document.hidden) {
+      const source = val.mine ? game.human : game.ai
+      sounds.play('slash', source, 1, 0, 'rally')
+      sounds.play('slash.short', source, .78, .14, 'rally')
+      sounds.play('ja.sukuna.slice', source, .95, .16, 'rally')
+    }
+  }
   else if (sounds && !paused && !muted && !document.hidden) sounds.event(name, val, contact, game)
   if (name === 'skillCast' && val.athleteId !== 'striker') skillEffects.cast(val, game)
   if (name === 'shout') {
@@ -363,6 +376,7 @@ const net = multiplayer({
     $('lessonPanel').hidden = true
     pointer.leave()
     game = next || configuredSolo()
+    document.body.classList.toggle('in-menu', !next)
     document.body.classList.toggle('pvp', game.isPvp)
     $('pingMs').textContent = game.isPvp ? '测速中' : ''
     $('online').title = game.isPvp ? '服务器往返延迟 · 点击打开联机设置' : '联机对战'
@@ -421,7 +435,7 @@ function control(op, v, motion) {
   if (result.open || game.spectating) return
   if (op === 'armShot' && !canArm(game, game.striker, v)) return
   const chant = op === 'skill' && game.skill === shoutSkill
-  if (!chant && (game.timeout || game.diveCut != null || (game.review && op !== 'challenge'))) return
+  if (!chant && op !== 'armShot' && (game.timeout || game.diveCut != null || (game.review && op !== 'challenge'))) return
   if (op === 'skill' || op === 'gojo' || op === 'armShot' || op === 'press' || op === 'charge') wheel.cancel()
   if (game.phase === 'over' && !game.training) {
     if (op === 'charge' || op === 'press') {
@@ -447,7 +461,7 @@ function control(op, v, motion) {
 }
 $('online').onclick = () => (game.online || game.localRank || game.career ? menu() : net.open())
 function previewServe(g, y = zone.ideal) {
-  return equippedServe(g.equipment, serviceStroke(
+  const stroke = equippedServe(g.equipment, serviceStroke(
     g.launch?.kind ?? g.kind,
     g.power,
     g.launch?.height ?? g.plannedTossHeight(),
@@ -456,6 +470,7 @@ function previewServe(g, y = zone.ideal) {
     g.pendingServe?.hand ?? g.held?.hand,
     g.direction,
   ))
+  return g.striker?.curse && g.striker.armed === 'fire' ? criticalServe(stroke, g.ball.x) : stroke
 }
 function emoteCaption(id, player) {
   const line = $(id)
@@ -545,7 +560,7 @@ function hud(elapsed = 0) {
     $('cursor').style.left = 100 * (charging ? g.tossPower : clamp((g.ball.y - floor) / range, 0, 1)) + '%'
     set(
       'brush',
-      g.online && !g.ranked && g.skill === captainSkill && g.skillActive
+      g.skill === captainSkill && g.skillActive
         ? '藏锋 · 长胶可防弹飞'
         : g.hookRules && g.kind === 2 && g.hideServe
           ? '部分遮挡也会弹飞 · 长胶可防'
@@ -802,6 +817,7 @@ function draw(elapsed = 0) {
   const hideEffects = !!domain || fusion || cut || reviewing || reduceMotion.matches
   drawEffects(g, cheer, elapsed, first, hideEffects, shoutAges)
   skillEffects.draw(g, elapsed, first, hideEffects)
+  drawCurse(g, first, domain || fusion || reviewing || cut, reduceMotion.matches || shots.simple)
   const camp = g instanceof Camp
   const feeding = g.training && g.server === -1
   if (camp) drawCamp ??= makeCampView(scene)
@@ -1044,7 +1060,7 @@ function frame(now) {
       if (game.review || game.diveCut != null) continue
       if (game.phase === 'play') spinBall(ball, game.ball, dt * (game.ballRate ?? 1))
       if (criticalFlight(game)) {
-        fireTrail.sample(game.ball, game.ai.swing)
+        fireTrail.sample(game.ball, (game.receiver === -1 ? game.human : game.ai).swing)
         trail.clear()
         continue
       }
@@ -1202,6 +1218,11 @@ function desktopDown(e, code) {
   e.preventDefault()
   if (code === 'KeyC' && game.skill === shoutSkill) {
     if (!e.repeat && game.canUseSkill) control('skill')
+    return
+  }
+  if (game.striker?.curse && !game.training && (code === 'KeyC' ||
+      (['KeyQ','KeyE'].includes(code) && !(game.server === 1 && ['ready','toss'].includes(game.phase))))) {
+    if (!e.repeat) control('armShot', code === 'KeyC' ? 'fire' : code === 'KeyQ' ? 'slice' : 'drive')
     return
   }
   if (code === 'Space' && (receivingChallenge() || game.review)) {
@@ -1419,6 +1440,7 @@ function freezeForScreen() {
   pointer.leave()
 }
 function openHome() {
+  document.body.classList.add('in-menu')
   resetMatchEffects()
   result.close()
   $('campMenu').close()
@@ -1441,6 +1463,7 @@ function openHome() {
   if (!home.open) home.showModal()
 }
 function beginMode() {
+  document.body.classList.remove('in-menu')
   resetMatchEffects()
   if (!game.localRank && !game.career) game.athleteId = selectedId
   if (game.career) set('restart', '返回赛季')

@@ -49,7 +49,9 @@ try {
     const choose = async (key, kind) => {
       if (touch) await page.tap('#arm-' + kind)
       else await page.keyboard.press(key)
-      assert.equal(await page.evaluate(() => window.testGame().striker.armed), kind)
+      const instant = sukuna && kind === 'slice'
+      if (instant) assert.equal(await page.evaluate(() => window.testGame().striker.veil),1.5)
+      else assert.equal(await page.evaluate(() => window.testGame().striker.armed), kind)
       await page.evaluate(() => window.paint())
       assert.equal(await page.getAttribute('#arm-' + kind, 'aria-pressed'), 'true')
     }
@@ -79,7 +81,11 @@ try {
     await step()
     assert.equal(await page.innerText('#myAthlete'), name)
     assert.ok(await page.isHidden('#skillButton'))
-    assert.ok(await page.isDisabled('#arm-fire'))
+    assert.equal(await page.isDisabled('#arm-fire'),!sukuna)
+    if (sukuna) {
+      assert.ok(await page.isDisabled('#arm-slice'))
+      await choose('c','fire')
+    }
     assert.ok(await page.isHidden('#gojoDock'))
     await capture(page,'serve',touch)
     if (!touch) {
@@ -96,7 +102,7 @@ try {
       await page.keyboard.press('c')
       await step()
       assert.equal(await page.innerText('#kind'), service)
-      assert.equal(await page.evaluate(() => window.testGame().striker.armed), null)
+      assert.equal(await page.evaluate(() => window.testGame().striker.armed), sukuna ? 'fire' : null)
     }
     await feed()
     if (touch) {
@@ -112,11 +118,34 @@ try {
     for (const [key, kind, turns, cue] of [['c','fire',5,'c-trail'],['e','drive',sukuna?2:4,'e-grid'],['q','slice',3,'q-cut']]) {
       await feed()
       if (kind === 'fire') {
-        await choose('q', 'slice')
+        if (!sukuna) await choose('q', 'slice')
         await choose('e', 'drive')
       }
       await choose(key, kind)
       assert.ok(await page.evaluate(() => !window.testGame().held && !window.testGame().queue))
+      if (sukuna && kind === 'slice') {
+        assert.equal(await page.textContent('#arm-slice small'),'3')
+        assert.equal(await page.textContent('#skillCasts b'),'解')
+        assert.ok(await page.isHidden('#curseVeil'))
+        await page.evaluate(()=>window.paint(.26))
+        await page.waitForTimeout(210)
+        await capture(page,kind,touch)
+        await page.evaluate(()=>{
+          const g=window.testGame()
+          document.querySelector('#skillCasts').replaceChildren()
+          g.rivalId='sukuna'
+          g.rivalStriker={...g.striker,veil:1.15}
+          g.striker.veil=g.striker.slice=0
+          g.event('skillCast',{mine:false,athleteId:'sukuna',skill:'解'})
+          window.paint()
+        })
+        assert.ok(await page.isVisible('#curseVeil'))
+        await page.waitForTimeout(210)
+        await capture(page,'veil',touch)
+        await page.evaluate(()=>{ window.testGame().rivalId='fan' })
+        await feed()
+        continue
+      }
       const result = await page.evaluate(() => {
         const g = window.testGame(), time = g.time, rate = g.rate
         g.queue = { hand: 1, power: .69 }
@@ -128,7 +157,7 @@ try {
       assert.equal(await page.textContent('#arm-' + kind + ' small'), String(turns))
       assert.equal(await page.locator('#shotDock button.cooling').count(), 1)
       assert.ok(await page.isDisabled('#arm-' + kind))
-      assert.match(await page.textContent('#shotInfo'), sukuna ? /连击 1\/10/ : /连击 1\/3/)
+      assert.match(await page.textContent('#shotInfo'), sukuna ? /连击 1\/5/ : /连击 1\/3/)
       if (sukuna) {
         const popup = page.locator('#skillCasts .skill-cast[data-side=mine]')
         assert.equal(await popup.count(),1)
@@ -138,6 +167,10 @@ try {
         assert.ok(await popup.locator('img.skill-icon').evaluate(el=>el.naturalWidth>0 && getComputedStyle(el).position!=='absolute'))
         assert.equal(await page.locator('#arm-'+kind).evaluate(el=>el.style.getPropertyValue('--remaining')),'100%')
         await page.evaluate(()=>window.paint(.26))
+        if (kind === 'fire') {
+          assert.ok(await page.isVisible('#gojoFx[data-technique=fire]'))
+          assert.equal(await page.evaluate(()=>window.testGame().conditions[0].morale),0)
+        }
         await page.waitForTimeout(210)
       }
       const effect = page.locator('[data-cue="' + cue + '"]')
@@ -176,11 +209,21 @@ try {
       }
     }
     if (sukuna) {
-      for (const layers of [4,7,9,10]) {
-        await page.evaluate(n=>{window.testGame().striker.stacks=n;window.paint()},layers)
-        assert.match(await page.innerText('#shotInfo'),new RegExp('连击 '+layers+'/10'))
-        assert.equal(await page.getAttribute('#shotDock > span','data-rate'),'+'+layers*4+'%')
+      assert.ok(await page.isHidden('#curseVeil'))
+      await page.evaluate(()=>window.paint(1.3))
+      if (process.env.CAPTURE) await page.waitForSelector('#skillCasts .skill-cast',{state:'detached'})
+      for (const layers of [1,2,3,4,5]) {
+        await page.evaluate(n=>{
+          const g=window.testGame()
+          Object.assign(g, {rally:n*2, receiver:1, remaining:0, elapsed:.1, samples:[], queue:{hand:1,power:.5}})
+          g.ball={x:.404,y:1.21,z:1.7,vz:4,vx:0,vy:0,top:0,side:0}
+          g.tryReturn()
+          window.paint(.016)
+        },layers)
+        assert.match(await page.innerText('#shotInfo'),new RegExp('连击 '+layers+'/5'))
+        assert.equal(await page.getAttribute('#shotDock > span','data-rate'),'+'+layers*5+'%')
         await page.locator('#shotDock > span img').evaluate(img=>img.decode())
+        await capture(page,'layer-'+layers,touch)
       }
       await capture(page,'full-stack',touch)
     }

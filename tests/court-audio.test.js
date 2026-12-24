@@ -52,17 +52,17 @@ async function fixture(t) {
   g.event = (key, value, hit) => engine.event(key, value, hit, g)
   return { engine, g, levels, starts, keys: () => starts.map((s) => s.name), ctx }
 }
-test('Sukuna charges once at ten stacks, resets per point and never leaks to the trial profile', async (t) => {
+test('Sukuna charges once at five stacks, resets per point and never leaks to the trial profile', async (t) => {
   const { engine, g, keys } = await fixture(t)
   const hit = () => g.event('bat', 5, { x: 0, z: 1.5, label: '正手攻球' })
   const charges = () => keys().filter((key) => key === 'curse.charge').length
   g.athleteId = 'sukuna'
   g.striker = newStriker('sukuna')
-  assert.equal(g.striker.maxStacks, 10)
-  for (let i = 1; i <= 10; i++) {
+  assert.equal(g.striker.maxStacks, 5)
+  for (let i = 1; i <= 5; i++) {
     g.striker.stacks = i
     hit()
-    assert.equal(charges(), Number(i === 10))
+    assert.equal(charges(), Number(i === 5))
   }
   hit()
   assert.equal(charges(), 1)
@@ -102,7 +102,7 @@ test('skill audio requires confirmed identity and a real return, in both PvP vie
   Object.assign(p, { phase: 'play', rally: 2, receiver: 1, remaining: 0, elapsed: 0.1, samples: [] })
   Object.assign(p.human, { x: 0, z: 2.04 })
   Object.assign(p.ball, { x: 0.404, y: 1.21, z: 1.7, vz: 4, vy: 0 })
-  assert.ok(armShot(p, 'slice'))
+  assert.ok(armShot(p, 'fire'))
   assert.ok(armShot(p, 'drive'))
   assert.equal(match.events.length, 0)
   p.queue = { hand: 1, power: 0.69 }

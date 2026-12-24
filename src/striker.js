@@ -1,5 +1,5 @@
 import { curseSkill, strikerShots, techniques } from './characters.js'
-import { conditionProfile, shiftMorale } from './condition.js'
+import { conditionProfile, setCurse, shiftMorale } from './condition.js'
 
 // Only the game that owns the ball may commit a hit. Both PvP views address
 // the same seat objects, so a handoff cannot spend an ability twice.
@@ -8,7 +8,8 @@ const losses = new WeakMap()
 
 export function newStriker(id) {
   return id === 'striker' || id === 'sukuna'
-    ? { stacks: 0, maxStacks: id === 'sukuna' ? curseSkill.maxStacks : 3, armed: null, slice: 0, drive: 0, fire: 0, used: 0 }
+    ? { stacks: 0, maxStacks: id === 'sukuna' ? curseSkill.maxStacks : 3, armed: null, slice: 0, drive: 0, fire: 0, used: 0,
+        ...(id === 'sukuna' && { curse: true, veil: 0, flare: 0, shock: false, shockNext: false }) }
     : null
 }
 
@@ -20,15 +21,36 @@ export function cleavesSpin(game, side = 1) {
 }
 
 export function canArm(game, state, kind) {
-  return !!state && shots.has(kind) && !state[kind] && !game.training &&
-    game.phase === 'play' && !game.review && !game.timeout && game.diveCut == null &&
-    !game.waiting && !game.spectating
+  if (!state || !shots.has(kind) || state[kind] || game.training || game.waiting || game.spectating) return false
+  if (!state.curse) return game.phase === 'play' && !game.review && !game.timeout && game.diveCut == null
+  const serving = (game.phase === 'ready' || game.phase === 'toss') &&
+    game.server === (state === game.striker ? 1 : -1)
+  return ['ready','toss','play','point'].includes(game.phase) && (!serving || kind === 'fire')
 }
 
-export function armShot(game, kind, state = game.striker) {
+export function armShot(game, kind, state = game.striker, caster = game) {
   if (!canArm(game, state, kind)) return false
-  state.armed = kind
+  if (state.curse && kind === 'slice') {
+    const skill = techniques.find(s => s.kind === kind)
+    state.veil = skill.duration
+    state.slice = skill.cooldown
+    state.used |= skill.bit
+    caster.emitSkillCast(skill)
+  } else state.armed = kind
   return true
+}
+
+export function tickCurse(g, seconds) {
+  for (const state of [g.striker, g.rivalStriker]) {
+    if (!state?.curse) continue
+    if (state.veil) state.veil = Math.max(0, state.veil - seconds)
+    if (state.flare) state.flare = Math.max(0, state.flare - seconds)
+  }
+}
+
+export function stackCurse(state, c) {
+  state.stacks = Math.min(state.maxStacks, state.stacks + 1)
+  setCurse(c, state.stacks)
 }
 
 // These debits are provisional until a point is awarded. Keep the accounting
@@ -50,6 +72,12 @@ function debit(condition, counter) {
 
 export function finishShots(state, condition, scored) {
   if (state) {
+    if (state.curse) {
+      setCurse(condition, 0)
+      if (scored) state.shock = state.shockNext
+      state.shockNext = false
+      if (!scored) state.veil = state.flare = 0
+    }
     for (const { kind, bit } of strikerShots) {
       if (state.used & bit) {
         if (!scored) state[kind] = 0
@@ -80,12 +108,11 @@ export function voidShots(g) {
 // Modify the target pace before the existing net-clearance solver. No
 // changes to time scale, contact eligibility, aim, or the other seat's input.
 export function boostReturn(state, outgoing, time) {
-  const bonus = 0.04 * Math.min(state.maxStacks, state.stacks + 1)
+  const bonus = state.curse ? curseSkill.step * state.stacks : 0.04 * Math.min(state.maxStacks, state.stacks + 1)
   const active = state.armed === 'fire' ? 0.35 : state.armed === 'drive' ? 0.2 : 0
   outgoing.top *= 1 + bonus
   outgoing.side *= 1 + bonus
-  // Keep the old combined skill cap, but never reduce a stronger passive.
-  return time / (1 + Math.max(bonus, Math.min(0.35, bonus + active)))
+  return time / (1 + Math.min(0.35, bonus + active))
 }
 
 export function commitReturn(g, side, hand, incoming) {
@@ -94,10 +121,13 @@ export function commitReturn(g, side, hand, incoming) {
   delete ball.slash
   delete ball.attack
   delete ball.fireReply
-  if (incoming?.attack === 'fire') ball.fireReply = true
+  delete ball.critical
+  delete ball.criticalReply
+  if (incoming?.critical) ball.criticalReply = true
+  else if (incoming?.attack === 'fire') ball.fireReply = true
   const state = side === 1 ? g.striker : g.rivalStriker
   if (!state) return
-  state.stacks = Math.min(state.maxStacks, state.stacks + 1)
+  if (!state.curse) state.stacks = Math.min(state.maxStacks, state.stacks + 1)
   const id = side === 1 ? g.athleteId : g.rivalId
   const skill = id === 'sukuna' ? techniques.find(s => s.kind === state.armed) : shots.get(state.armed)
   if (!skill) return
@@ -107,7 +137,19 @@ export function commitReturn(g, side, hand, incoming) {
   state.used |= bit
   ball.attack = kind
   if (kind === 'slice') ball.slash = side * hand
-  if (kind === 'fire') debit(g.conditions[side === 1 ? 0 : 1], false)
+  if (kind === 'fire') {
+    const c = g.conditions[side === 1 ? 0 : 1]
+    if (state.curse) {
+      const morale = Math.max(0, c.morale - (c.curseMood || 0))
+      c.morale = c.curseMood = 0
+      c.fireCost = 0
+      c.fireMorale = -Math.round(morale)
+      c.rallyMorale += c.fireMorale
+      losses.set(c, { stamina: 0, morale })
+      ball.critical = true
+      state.flare = .9
+    } else debit(c, false)
+  }
   g.emitSkillCast(skill, side === 1)
 }
 

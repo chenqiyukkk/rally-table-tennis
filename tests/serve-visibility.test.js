@@ -67,10 +67,10 @@ test('standard hooks vary continuously, including full, half and edge cover for 
   }
 })
 
-test('captain shares the wind-up and the same stroke produces different verdicts solely through parallax', t => {
+test('captain shares the wind-up, parallax determines actual cover and only hidden hooks roll once', t => {
   const rng = t.mock.method(Math, 'random', () => 0.5)
   let original
-  for (const [x, hidden, fault] of [[-1, true, true], [0, true, true], [0.18, true, false], [0.5, false, false]]) {
+  for (const [x, hidden] of [[-1, true], [0, true], [0.18, true], [0.5, false]]) {
     const m = new Match(['captain', 'ma'])
     const send = (op, v) => m.input(0, { op, v })
     send('cycle', 1)
@@ -95,8 +95,9 @@ test('captain shares the wind-up and the same stroke produces different verdicts
     assert.equal(g.review, null)
     const before = rng.mock.callCount()
     m.input(1, { op: 'challenge' })
-    assert.equal(rng.mock.callCount(), before)
-    assert.equal(g.review.hidden, fault)
+    m.input(1, { op: 'challenge' })
+    assert.equal(rng.mock.callCount(), before + Number(hidden))
+    assert.equal(g.review.hidden, hidden) // Exactly 0.5 is on the fault side of the boundary.
     assert.equal(g.launch.hidden, hidden)
     assert.deepEqual(m.state(0).review, m.state(1).review)
   }

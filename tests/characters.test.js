@@ -2,6 +2,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { Game } from '../src/game.js'
 import { Match } from '../server/match.js'
+import { RankedGame } from '../server/ranked.js'
+import { normalizeEquipment } from '../src/equipment.js'
 import { Camp } from '../src/camp.js'
 import { Tutorial } from '../src/tutorial.js'
 import { dt } from '../src/physics.js'
@@ -43,13 +45,49 @@ test('only the captain may arm a skill, and only before a match serve', () => {
   assert.equal(g.useSkill(), true)
   assert.equal(g.useSkill(), false)
   g.releaseToss()
+  assert.equal(g.launch.captainServe, true)
   assert.equal(g.launch.challengeFactor, undefined)
   g.point(-1, 'missed')
   g.ready()
-  assert.equal(g.skillCooldown, 0)
+  assert.equal(g.skillCooldown, 2)
   assert.equal(g.skillActive, false)
   g.start()
   assert.equal(g.useSkill(), false)
+})
+
+test('藏锋 redirects all four CPU receives on all difficulties, except on the long-pips face', t => {
+  t.mock.method(Math, 'random', () => 0.66)
+  for (const level of [0, 1, 2, 3]) for (const kind of [0, 1, 2, 3]) for (const long of [false, true]) {
+    const g = captain()
+    g.level = level
+    g.kind = kind
+    if (long) g.rivalEquipment = normalizeEquipment({ blade: 'jpen', forehand: { type: 'long' } })
+    g.ready()
+    assert.equal(g.useSkill(), true)
+    g.start()
+    g.press(1)
+    g.release(1)
+    for (let i = 0; i < 240 && g.phase === 'toss'; i++) g.tick(dt)
+    assert.equal(g.rally, 1)
+    assert.equal(g.launch.captainServe, true)
+    assert.ok(!g.launch.hidden && !g.launch.deflected)
+    assert.equal(!!g.plan.misread, !long)
+    for (let i = 0; i < 600 && g.phase === 'play' && g.rally === 1; i++) g.tick(dt)
+    assert.equal(g.rally, 2)
+    assert.equal(!!g.launch.deflected, !long)
+    assert.equal(!!g.launch.neutralized, long)
+    g.point(1, 'out')
+    assert.equal(g.skillCooldown, 2)
+  }
+})
+
+test('ranked solo applies 藏锋 on a normal serve and sends the CPU five reviews', t => {
+  t.mock.method(Math, 'random', () => 0.66)
+  const rank = new RankedGame(2, 'Player', {}, 'captain')
+  assert.deepEqual(rank.state().credits, [2, 5])
+  for (const op of ['skill', 'charge', 'toss', 'press', 'release']) rank.input({ op, v: 1 })
+  for (let i = 0; i < 100 && rank.g.rally < 2; i++) rank.update(0.02)
+  assert.equal(rank.state().launch.deflected, true)
 })
 
 test('captain bypasses the official but the CPU can challenge, less often with 藏锋', (t) => {
@@ -61,15 +99,18 @@ test('captain bypasses the official but the CPU can challenge, less often with �
   assert.equal(normal.review.stage, 'replay')
   assert.equal(normal.review.appeal, false)
   assert.equal(normal.launch.hidden, true)
-  assert.equal(normal.review.hidden, true)
+  assert.equal(normal.review.hidden, false)
   assert.equal(guarded.review, null)
   assert.equal(guarded.launch.challengeFactor, 0.2)
   assert.deepEqual(normal.ball, guarded.ball)
   assert.equal(normal.launch.headGap, guarded.launch.headGap)
   normal.tick(4)
-  assert.deepEqual(normal.score, [0, 1])
-  assert.deepEqual(normal.credits, [2, 2])
+  assert.equal(normal.review.stage, 'resume')
+  assert.deepEqual(normal.score, [0, 0])
+  assert.deepEqual(normal.credits, [2, 4])
   assert.equal(normal.launch.hidden, true)
+  for (let i = 0; i < 700 && normal.rally === 1; i++) normal.tick(dt)
+  assert.equal(normal.launch.deflected, true)
 
   const ordinary = new Game()
   hook(ordinary)
@@ -109,7 +150,7 @@ test('confirmed captain hook costs a point and starts the active skill cooldown'
   assert.equal(g.challenge(-1), true)
   g.tick(4)
   assert.deepEqual(g.score, [0, 1])
-  assert.deepEqual(g.credits, [2, 2])
+  assert.deepEqual(g.credits, [2, 5])
   assert.equal(g.skillActive, false)
   for (const remaining of [2, 1]) {
     g.ready()
@@ -126,7 +167,7 @@ test('confirmed captain hook costs a point and starts the active skill cooldown'
   g.reset()
   assert.equal(g.athleteId, 'captain')
   assert.equal(g.skillActive, false)
-  assert.deepEqual(g.credits, [2, 2])
+  assert.deepEqual(g.credits, [2, 5])
   assert.equal(g.canUseSkill, true)
 })
 
@@ -249,6 +290,35 @@ function receiveServe(m, seat, hand = -1, motion = {}) {
   return m.state(receiver)
 }
 
+test('five failed challenges against captain exhaust only the receiver across service changes', t => {
+  t.mock.method(Math, 'random', () => 0.65)
+  for (const captainSeat of [0, 1]) {
+    const other = 1 - captainSeat
+    const m = new Match(captainSeat ? ['ma', 'captain'] : ['captain', 'ma'], captainSeat)
+    for (let left = 5; left >= 0; left--) {
+      while (m.active === other) {
+        serve(m, other)
+        advanceTo(m, 'ready')
+      }
+      assert.deepEqual(m.state(other).credits, [left, 2])
+      assert.deepEqual(m.state(captainSeat).credits, [2, left])
+      serve(m, captainSeat)
+      send(m, other, 'challenge')
+      if (left === 0) {
+        assert.equal(m.current.review, null)
+        assert.equal(m.current.canChallengeServe, false)
+      } else {
+        assert.equal(m.current.review.stage, 'replay')
+        advanceTo(m, 'ready')
+      }
+    }
+    m.current.phase = 'over'
+    for (const seat of [0, 1]) send(m, seat, 'charge')
+    assert.deepEqual(m.state(other).credits, [5, 2])
+    assert.deepEqual(m.state(captainSeat).credits, [2, 5])
+  }
+})
+
 test('真假难辨 protects only the serving captain, including a close but visible hook', t => {
   t.mock.method(Math, 'random', () => 0)
   for (const concealed of [true, false]) for (const server of [0, 1]) {
@@ -264,16 +334,17 @@ test('真假难辨 protects only the serving captain, including a close but visi
     }
     assert.equal(m.current.review, null)
     send(m, 1, 'challenge')
-    assert.equal(m.current.review.hidden, concealed)
+    assert.equal(m.current.review.hidden, false)
   }
 })
 
-test('a grazing hook resumes from the saved eye and deflects after either seat challenges', t => {
-  t.mock.method(Math, 'random', () => 0.5)
+test('a passed hidden hook resumes from the saved eye and deflects after either seat challenges', t => {
+  t.mock.method(Math, 'random', () => 0.49999)
   for (const server of [0, 1]) for (const queued of [true, false]) {
     const receiver = 1 - server
     const m = new Match(server ? ['ma', 'captain'] : ['captain', 'ma'], server)
-    m.games[receiver].human.x = 0.18
+    const x = queued ? -1 : 0.18
+    m.games[receiver].human.x = x
     send(m, server, 'cycle', 1)
     send(m, server, 'cycle', 1)
     send(m, server, 'conceal', true)
@@ -289,8 +360,8 @@ test('a grazing hook resumes from the saved eye and deflects after either seat c
     const g = m.current
     const frozen = { ...g.ball }
     assert.equal(g.launch.hidden, true)
-    assert.ok(g.launch.coverage > 0 && g.launch.coverage < 0.12)
-    assert.equal(g.launch.eye.x, -0.18)
+    assert.ok(queued ? g.launch.coverage === 1 : g.launch.coverage > 0 && g.launch.coverage < 0.12)
+    assert.equal(g.launch.eye.x, -x)
     assert.equal(g.launch.captainServe, undefined)
     assert.equal(g.review.hidden, false)
     send(m, receiver, 'challenge')
@@ -298,7 +369,8 @@ test('a grazing hook resumes from the saved eye and deflects after either seat c
     for (let i = 0; i < 1200 && g.review; i++) m.update(dt)
     assert.equal(g.review, null)
     assert.deepEqual(m.score, [0, 0])
-    assert.deepEqual(g.credits, [1, 2])
+    assert.deepEqual(g.credits, [4, 2])
+    assert.deepEqual(m.state(server).credits, [2, 4])
     assert.deepEqual(g.ball, frozen)
     assert.equal(g.launch.deflected, undefined)
     const { launch } = receiveServe(m, server)
@@ -364,7 +436,7 @@ test('deflection can skid, pop high or land legally even after a failed challeng
     assert.equal(m.current.review, null)
     assert.equal(m.current.launch.deflected, undefined)
     assert.equal(m.current.hideServeSpin, true)
-    assert.deepEqual(m.current.credits, [1, 2])
+    assert.deepEqual(m.current.credits, [4, 2])
     assert.equal(m.current.rally, 1)
     assert.deepEqual(m.current.ball, incoming)
     draw = value
@@ -440,7 +512,7 @@ test('PvP skills follow the server through ball handoff and cannot be retried or
   m.current.phase = 'over'
   for (const i of [0, 1]) send(m, i, 'charge')
   for (const i of [0, 1]) {
-    assert.deepEqual(m.state(i).credits, [2, 2])
+    assert.deepEqual(m.state(i).credits, [5, 5])
     assert.equal(m.state(i).skillCooldown, 0)
     assert.equal(m.state(i).hideServe, false)
     assert.equal(m.state(i).athleteId, 'captain')

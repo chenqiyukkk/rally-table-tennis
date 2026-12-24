@@ -2,7 +2,7 @@ import { Vector3, MathUtils } from 'three'
 import { clamp, mix } from './physics.js'
 import { crouchTiming, serveHoldY } from './motion.js'
 import { handedness } from './characters.js'
-import { replayTiming } from './review.js'
+import { replayTiming, reviewLimit } from './review.js'
 
 const $ = id => document.getElementById(id)
 const projected = new Vector3()
@@ -14,7 +14,7 @@ export function reviewHud(g, set) {
   button.toggleAttribute('hidden', !g.canChallengeServe)
   if (!button.hidden) {
     set('challengeAction', r ? '提出异议' : '质疑发球遮挡')
-    set('reviewLeft', g.credits[0] + ' / 2')
+    set('reviewLeft', g.credits[0] + ' / ' + reviewLimit(g.rivalId, g.career))
   }
   $('serveCards').toggleAttribute('hidden', !g.hookRules || !!g.timeout || !(live || g.phase === 'ready') || !button.hidden)
   if (!$('serveCards').hidden) {
@@ -42,7 +42,8 @@ export function reviewHud(g, set) {
   const remaining = g.credits[mine ? 0 : 1] - (success ? 0 : 1)
   set('reviewBy', (mine ? '我方' : '对方') + (r.appeal ? '申诉' : '质疑'))
   set('reviewAngle', r.age < 1 && !g.launch.captainHook ? '侧面慢放' : r.age < contact ? '接发视角' : '触球定格')
-  const verdictText = !r.hidden ? '未见遮挡' : g.launch.coverage < 1 ? '确认遮挡 · 部分球体' : '确认遮挡'
+  const verdictText = !r.hidden ? (g.launch.captainHook ? '未判遮挡' : '未见遮挡')
+    : g.launch.coverage < 1 ? '确认遮挡 · 部分球体' : '确认遮挡'
   set('reviewTitle', result ? verdictText : '发球可见性复核')
   set('reviewDetail', result ?
     (r.hidden ? (r.appeal ? '维持原判' : '接发方得分') : (r.appeal ? '撤销判罚 · 重发' : '继续接发')) +

@@ -1,5 +1,5 @@
 import { clamp } from './physics.js'
-import { athlete, chopSkill, heartSkill, reachSkill, shoutSkill } from './characters.js'
+import { athlete, chopSkill, curseSkill, heartSkill, reachSkill, shoutSkill } from './characters.js'
 
 export const breakSeconds = 6
 export const longRally = 6
@@ -33,7 +33,31 @@ export function freshCondition(profile) {
   }
 }
 
-export const conditionProfile = (c) => c.ratings ?? athlete(c.id, c)
+const curseProfiles = Array.from({ length: curseSkill.maxStacks + 1 }, (_, n) => {
+  const profile = { ...athlete('sukuna') }
+  for (const key of ['forehand', 'backhand', 'power', 'speed', 'stamina', 'morale'])
+    profile[key] *= 1 + n * curseSkill.step
+  return profile
+})
+export const conditionProfile = c => c.curse ? curseProfiles[c.curse] : c.ratings ?? athlete(c.id, c)
+
+// Temporary resource bonuses must disappear before the normal point award.
+// Fire consumes the temporary morale too, so it cannot be deducted twice.
+export function setCurse(c, n) {
+  if (c.id !== 'sukuna' || n === (c.curse || 0)) return
+  const before = conditionProfile(c), next = curseProfiles[n]
+  c.stamina = clamp(c.stamina + next.stamina - before.stamina, 0, next.stamina)
+  if (n) {
+    const gain = Math.min(100 - c.morale, next.morale - before.morale)
+    c.morale += gain
+    c.curseMood = (c.curseMood || 0) + gain
+    c.curse = n
+  } else {
+    c.morale = Math.max(0, c.morale - c.curseMood)
+    delete c.curseMood
+    delete c.curse
+  }
+}
 
 const neutral = { speed: 1, response: 1, spread: 1, strength: 1, quality: 0, cost: 1 }
 export function form(c, power = 0) {
@@ -56,7 +80,7 @@ export function form(c, power = 0) {
     spread: 1 - 0.36 * control,
     strength: (1 - 0.21 * fatigue) * (1 + 0.12 * drive + 0.105 * burst),
     quality: 0.075 * drive - 0.18 * fatigue,
-    cost: a.cost * (1 - 0.18 * drive),
+    cost: a.cost * (1 - 0.18 * drive) * (c.curse === curseSkill.maxStacks ? curseSkill.costScale : 1),
   }
 }
 
@@ -80,7 +104,7 @@ export function returnForm(c, hand, power, label) {
 
 // Only live play advances the resource clock. Aiming before a toss and
 // delaying the next serve cannot farm stamina or exhaust the other player.
-export function exert(c, dt, speed, cost) {
+export function exert(c, dt, speed, cost, seconds = dt) {
   const a = conditionProfile(c)
   const missing = 1 - c.stamina / a.stamina
   const recovery = (0.32 + 3.6 * missing ** 1.6) * clamp(1 - speed / 2.2, 0, 1)
@@ -92,7 +116,8 @@ export function exert(c, dt, speed, cost) {
   const paid = Math.min(before, running * dt)
   c.spent += paid
   c.recovered += Math.max(0, c.stamina - before + paid)
-  c.morale = Math.max(0, c.morale - a.decay * dt)
+  if (c.curse === curseSkill.maxStacks) shiftMorale(c, curseSkill.regen * seconds)
+  else c.morale = Math.max(0, c.morale - a.decay * dt)
 }
 
 export const nextLoopSurcharge = (c) => 0.22 * c.loops
@@ -173,6 +198,7 @@ function pointContext(score, winner, shots, streak) {
 // Settle once when the score changes. Read both players before mutating
 // either one, including when the server's active PvP seat changes.
 export function settlePoint(conditions, winner, shots, finished, score) {
+  for (const c of conditions) if (c.curse) setCurse(c, 0)
   const swing = shots >= longRally ? Math.min(24, 13 + 2 * (shots - longRally)) : shots >= 4 ? 7 : 4
   const won = conditions[winner],
     lost = conditions[1 - winner]

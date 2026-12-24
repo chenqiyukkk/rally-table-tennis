@@ -67,6 +67,12 @@ export function advance(b, t) {
       b.x = px
       b.z = pz
       bounce(b)
+      if (b.serveKick && pz * b.vz > 0) {
+        const scale = b.serveKick / Math.max(.01, Math.hypot(b.vx, b.vz))
+        b.vx *= scale
+        b.vz *= scale
+        delete b.serveKick
+      }
       // The same one-shot impulse drives live physics, prediction and playback.
       // Leave the longitudinal velocity intact. Never teleport the ball.
       if (b.slash && pz * b.vz > 0) {

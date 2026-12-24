@@ -3,7 +3,8 @@ import { athletes, skillsOf, swapSkill } from './characters.js'
 import { skillColor, skillIcon } from './skill-icons.js'
 
 export const criticalFlight = g =>
-  g.hell && g.phase === 'play' && g.receiver === 1 && !!g.ai.swing?.critical
+  g.phase === 'play' && (g.ball?.critical || g.hell && g.receiver === 1) &&
+    !!(g.receiver === -1 ? g.human : g.ai).swing?.critical
 
 // Sample the real ball at physics frequency. The two tapered ribbons keep
 // the kink at the bounce, even if several ticks pass between rendered frames.
@@ -66,25 +67,15 @@ const $ = id => document.getElementById(id)
 export function drawManong(g, camera, reduced, set) {
   const state = g.hell && g.manong
   const status = $('hellStatus')
-  if (!state && status.hidden) return
+  if (!state && status.hidden && !g.rivalStriker?.shock && $('shockShade').hidden) return
   const inversion = $('inversion')
   const shade = $('shockShade')
   status.toggleAttribute('hidden', !state)
   const swapping = state?.swapFrom && g.phase === 'point'
   inversion.toggleAttribute('hidden', !swapping)
   const live = g.phase === 'toss' || g.phase === 'play'
-  const shaking = state?.shock && live && !g.review && !g.timeout && g.diveCut == null
+  const shaking = (state?.shock || g.rivalStriker?.shock) && live && !g.review && !g.timeout && g.diveCut == null
   shade.toggleAttribute('hidden', !shaking)
-  if (!state) return
-  const icons = $('hellIcons')
-  if (!icons.childElementCount) {
-    for (const skill of skillsOf(athletes.manong)) {
-      const icon = skillIcon(skill)
-      icon.style.color = skillColor(skill)
-      icons.append(icon)
-    }
-    inversion.querySelector('strong').prepend(skillIcon(swapSkill))
-  }
   if (swapping) {
     set('scoreBefore', state.swapFrom.join(' ∶ '))
     set('scoreAfter', g.score.join(' ∶ '))
@@ -97,7 +88,17 @@ export function drawManong(g, camera, reduced, set) {
     camera.rotateY(0.004 * Math.sin(41 * t))
     camera.rotateX(0.005 * Math.sin(32 * t))
   }
-  const hit = criticalFlight(g)
+  if (!state) return
+  const icons = $('hellIcons')
+  if (!icons.childElementCount) {
+    for (const skill of skillsOf(athletes.manong)) {
+      const icon = skillIcon(skill)
+      icon.style.color = skillColor(skill)
+      icons.append(icon)
+    }
+    inversion.querySelector('strong').prepend(skillIcon(swapSkill))
+  }
+  const hit = g.receiver === 1 && criticalFlight(g)
   const pending = state.shockNext || (state.shock && g.phase === 'point' && !g.warning)
   const drain = state.drain
   const normal = '泣血 · ' + (2 - (g.score[0] + g.score[1]) % 2) + ' 分后'
