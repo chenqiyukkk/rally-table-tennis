@@ -21,9 +21,16 @@ try {
   const page=await browser.newPage({viewport:{width,height}})
   const errors=[];page.on('pageerror',e=>errors.push(e.message))
   let attempts=0
-  if(!live)await page.routeWebSocket(/\/pvp$/,ws=>{
+  const logins=[]
+  // Exercise the shared session without logging into anyone's real account.
+  await page.routeWebSocket(/\/pvp$/,ws=>{
    ws.onMessage(data=>{
     const m=JSON.parse(data)
+    if(m.op==='login'){
+     logins.push(m.v)
+     ws.send(JSON.stringify({profile:{name:m.v,likes:0,rating:1500}}))
+     return
+    }
     if(m.op==='rank-list'){
      assert.ok([2,3].includes(m.v))
      const ranks=m.v===2?[{name:'正手练习A',mine:11,cpu:3,diff:8},{name:'训练昵称很长也要完整显示',mine:8,cpu:11,diff:-3}]:[]
@@ -75,12 +82,25 @@ try {
       button=>button.scrollWidth<=button.clientWidth+1 && button.scrollHeight<=button.clientHeight+1)))
   }
   if(process.env.RALLY_CAPTURE)await page.screenshot({path:'.deploy/rank-'+width+'.png'})
-  const input=page.locator('#rankName')
-  const box=await input.boundingBox()
-  assert.ok(box.width>(width<500?220:420),'Nickname input is too narrow: '+box.width)
+  const account=page.locator('#rankAccount')
+  const input=page.locator('#playerName')
+  const box=await account.boundingBox()
+  assert.ok(box.width>(width<500?220:420),'Account button is too narrow: '+box.width)
   assert.ok(box.height>=40)
-  await input.fill('测试昵称')
-  await input.press('Enter')
+  assert.equal(await page.locator('#rankForm input').count(),0)
+  assert.match(await page.innerText('#rankName'),/登录/)
+  async function login(name) {
+   await input.fill(name)
+   await input.press('Enter')
+   await page.locator('#lobby').waitFor({state:'hidden'})
+   assert.equal(await page.textContent('#rankName'),name)
+  }
+  await page.click('#rankPlay')
+  await input.waitFor()
+  assert.equal(await page.locator('#soloMenu').isVisible(),true)
+  assert.equal(await page.locator('#roomOptions').isVisible(),false)
+  await login('测试昵称')
+  assert.deepEqual(logins,['测试昵称'])
   assert.equal(await page.locator('#lobby').isVisible(),false)
   assert.equal(await page.locator('#soloMenu').isVisible(),false)
   assert.equal(await page.locator('#opponent').innerText(),'电脑')
@@ -92,6 +112,7 @@ try {
   await page.keyboard.press('Escape')
   await page.locator('#backHomeFromPause').click()
   await page.locator('#homeMenu[open]').waitFor()
+  assert.equal(await page.innerText('#accountName'),'测试昵称')
   if (!live) {
    await page.reload()
    await dismissUpdate(page)
@@ -101,13 +122,23 @@ try {
   await page.locator('#homeSolo').click()
   await page.locator('#soloLevels [data-level="3"]').click()
   if (!live) {
+   // Reload remembers the last name but does not start a second session.
+   assert.match(await page.innerText('#rankName'),/登录/)
+   await account.click()
+   assert.equal(await input.inputValue(),'测试昵称')
+   await login('测试昵称')
    assert.equal(await page.innerText('#rankPlayer'),'柳哥')
    assert.match(await page.innerText('#rankKit'),/日直.*生胶/)
    assert.equal(await page.locator('#rankFront').evaluate(el=>el.style.backgroundColor),'rgb(34, 51, 68)')
-   await input.fill('另一个昵称')
+   await account.click()
+   await page.click('#signOut')
+   await login('另一个昵称')
    assert.equal(await page.innerText('#rankPlayer'),'小蓝')
    assert.match(await page.innerText('#rankKit'),/横板/)
-   await input.fill('测试昵称')
+   await account.click()
+   await page.click('#signOut')
+   await login('测试昵称')
+   assert.deepEqual(logins,['测试昵称','测试昵称','另一个昵称','测试昵称'])
    assert.equal(await page.innerText('#rankPlayer'),'柳哥')
    await page.click('#rankCharacter')
    await page.click('[data-profile=fan]')
@@ -130,8 +161,8 @@ try {
   await page.keyboard.up('Alt')
   await page.locator('#homeMenu[open]').waitFor()
   assert.deepEqual(errors,[])
-  if(!live)assert.equal(attempts,0)
+  assert.equal(attempts,0)
   await page.close()
  }
- console.log(live?'LIVE: rank actually started, nickname width, pause and direct menu return passed':'LOCAL: narrow and wide nickname width, ranked starts locally, both home paths passed')
+ console.log('Shared account login, ranked loadouts, local gameplay and both home paths passed with mock WebSockets.')
 }finally{await browser.close();if(web)await new Promise(ok=>web.close(ok))}

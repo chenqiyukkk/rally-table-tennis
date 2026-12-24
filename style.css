@@ -826,7 +826,10 @@ dd {
 #rankRows{max-height:11rem;overflow:auto;padding-left:2rem}
 #rankForm{display:grid;grid-template-columns:minmax(0,1fr);gap:.55rem;align-items:start}
 #rankForm label{font-size:.95rem;color:#dce7ff}
-#rankForm #rankName{box-sizing:border-box;display:block;font-size:1rem;width:100%;max-width:none;min-width:0;min-height:2.8rem;padding:.55rem .75rem}
+#rankForm #rankAccount{display:flex;justify-content:space-between;grid-column:1/-1;gap:10px;font-size:1rem;width:100%;min-width:0;min-height:2.8rem;padding:.55rem .75rem;background:#08182c;border:1px solid #557094}
+#rankForm #rankAccount:hover{border-color:var(--lime)}
+#rankAccount small{margin:0;white-space:nowrap;color:var(--lime)}
+#rankName{min-width:0;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
 #rankForm button{justify-self:start;min-height:2.55rem}
 #homeButton{white-space:nowrap;flex-shrink:0;font-size:.875rem;padding:.48rem .65rem;border:1px solid #758aaa}
 #backHomeFromPause{margin:.2rem 0 .7rem;padding:.52rem .75rem;border:1px solid #758aaa}
@@ -1076,7 +1079,6 @@ dialog button{background:#ffffff0d;border:1px solid var(--line)}
 #rankBoard{margin-top:.65rem}
 #rankBoard summary{font-size:1rem;font-weight:700}
 #rankTable{font-size:.9rem}
-#rankName{height:43px}
 #soloMenu #soloMenuStatus:empty{display:none}
 @media(max-width:760px){.solo-grid{grid-template-columns:1fr}}
 @media(max-width:480px){
@@ -1356,6 +1358,16 @@ nav button{border-color:var(--line);background:var(--glass)}
 }
 .setup-tile b { font-size:clamp(13px,min(4.9cqi,2.7vh),28px); letter-spacing:.025em }
 .setup-tile i { font-size:clamp(12px,4.3cqi,26px) }
+.setup-tile span { min-width:0 }
+.setup-tile small { overflow:hidden; text-overflow:ellipsis; font-size:clamp(10px,3.7cqi,14px) }
+#homeHall:not(.featured):not(:hover) {
+  background:linear-gradient(105deg,#1a4b55,#122e44df); border-left-color:#64dec2;
+}
+#homeHall:not(.featured):not(:hover) svg, #homeAccount.signed-in:not(.featured):not(:hover) small { color:#82f0d1 }
+@container (max-width: 340px) {
+  .mode-tile.setup-tile { grid-template-columns:26% minmax(0,1fr); gap:7% }
+  .mode-tile.setup-tile i { display:none }
+}
 .setup-tile svg, #homePortrait { width:min(100%,6dvh,60px); height:auto; aspect-ratio:1; object-fit:contain; justify-self:center }
 #homePortrait { scale:1.33 }
 .mode-tile.setup-tile:is(.featured,:focus-visible,:hover) { transform:translateX(4px); border-color:white }
@@ -1990,6 +2002,11 @@ html body #techniqueList button[aria-pressed=true] {
 #identity { margin:15px 0 0; padding:10px 0; border-block:1px solid var(--line); gap:9px; justify-content:flex-start }
 #identity > :not(#profileName) { flex-shrink:0 }
 #identity #profileLikes { color:#c0d4ec }
+#lobby[data-screen=profile] #identity { flex-wrap:wrap }
+#lobby[data-screen=profile] #profileName { flex:1 1 75%; max-width:none; white-space:normal; overflow-wrap:anywhere }
+#profileActions { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin-top:16px }
+#profileActions button { min-height:44px }
+#profileHall { color:#091a2b; background:var(--lime); font-weight:800 }
 #profileRating { color:var(--lime); font-size:14px; font-weight:800; font-variant-numeric:tabular-nums }
 #ratedRules { color:#ffd681; font-size:13px; margin:0 0 10px }
 #lobby:has(#ratedRules:not([hidden])) #roomStatus { margin-bottom:3px }
@@ -3652,23 +3669,24 @@ html.touch-play {
 
 /* A two-column launcher leaves enough vertical room for thumb-sized targets. */
 @media (orientation: landscape) and (max-height: 560px) {
-  .touch-play .mode-list {
+  .touch-play #homeMenu .mode-list {
     margin-left: max(var(--menu-x), 5vw);
     width: clamp(290px, 49vw, 448px);
     margin-block: var(--menu-top) var(--menu-bottom);
   }
   .touch-play #homeHeading { width: min(70%, 46dvh); margin-bottom: 3dvh }
   .touch-play .modes { width: 100%; gap: 2dvh 8px }
-  .touch-play .modes .mode-tile {
+  .touch-play #homeMenu .modes .mode-tile {
     grid-column: auto; grid-template-columns: 20% minmax(0,1fr) auto;
     padding: 0 8% 0 5%; gap: 5%;
-    height: clamp(40px, calc((var(--menu-height) - 114px) / 4), 76px);
+    height: clamp(34px, calc((var(--menu-height) - 168px) / 4.45), 68px);
     background-color: #102744d9;
   }
+  .touch-play #homeMenu .modes .mode-tile small { display: none }
   .touch-play .modes .mode-tile b { font-size: clamp(14px, 4.6cqi, 21px); white-space: nowrap }
   .touch-play .modes .mode-tile i { font-size: clamp(12px, 4cqi, 18px) }
   .touch-play .modes .mode-tile svg, .touch-play #homePortrait { width: min(100%, 8dvh) }
-  .touch-play .modes .mode-tile:is(.featured, :active) { background: var(--lime); color: var(--ink) }
+  .touch-play #homeMenu .modes .mode-tile:is(.featured, :active, :hover) { background: var(--lime); color: var(--ink) }
   .touch-play .home-foot { padding-top: 4px }
   .touch-play .home-rail button span { display: none }
   .touch-play .home-rail button { padding-inline: 10px }
@@ -3677,9 +3695,9 @@ html.touch-play {
   .touch-play #updateTitle { font-size: 22px; margin-top: 4px }
   .touch-play .update-actions { padding-block: 5px }
 }
-@media (orientation: landscape) and (max-height: 345px) {
-  .touch-play #homeHeading { display: none }
-  .touch-play .modes .mode-tile { height: clamp(36px, calc((var(--menu-height) - 111px) / 3), 57px) }
+@media (orientation: landscape) and (max-height: 390px) {
+  .touch-play #homeMenu #homeHeading { display: none }
+  .touch-play #homeMenu .modes .mode-tile { height: clamp(34px, calc((var(--menu-height) - 120px) / 4), 54px) }
 }
 
 @media (min-width: 540px) and (max-height: 560px) {
@@ -4108,3 +4126,249 @@ html:not(.touch-play) #spin button { width: auto; min-width: 34px; padding-inlin
   .touch-play .home-foot a { gap: 4px; font-size: 12px }
   .touch-play #homeSupport { padding-inline: 7px; font-size: 12px }
 }
+
+
+/* Public hall and live spectators */
+/* Public lobby and spectator controls */
+#hallDialog {
+  --hall-gutter: clamp(12px, 2vw, 24px);
+  width: min(1024px, 95vw);
+  height: min(658px, 90dvh);
+  max-width: none;
+  max-height: none;
+  padding: var(--hall-gutter);
+  border-radius: 10px;
+  background:
+    repeating-linear-gradient(114deg, transparent 0 95px, #bbd6ff08 95px 96px),
+    radial-gradient(ellipse at 85% -15%, #234a7d, transparent 64%), #0a172a;
+  overflow: hidden;
+}
+#hallDialog[open] { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto }
+.hall-bar, .hall-account, .hall-columns h2, #hallOnline, .hall-enter, #hallForm, .watch-tools, .seat-key {
+  display: flex; align-items: center; gap: 10px;
+}
+.hall-bar { margin-bottom: var(--hall-gutter); white-space: nowrap }
+.hall-brand { margin-right: 8px }
+.hall-brand span { letter-spacing: .19em; color: var(--lime); font: italic 900 11px Arial }
+.hall-brand h1 { font-size: clamp(24px, 3vw, 32px); font-weight: 950; font-style: italic }
+#hallOnline { font-size: 13px; font-weight: 700; gap: 7px; color: #dfefff }
+#hallOnline::before, #watchStatus::before {
+  content: ''; display: inline-block; width: 7px; height: 7px; background: var(--lime);
+  box-shadow: 0 0 10px #d2fc4780; border-radius: 50%;
+}
+.hall-account { margin-left: auto; margin-right: 10px; min-width: 0 }
+#hallName, #hallChat b, #hallMatches b, .watch-strip b {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+#hallLogout {
+  font-size: 13px; padding-inline: 2px; color: #b3c9e4; background: none; border: none;
+}
+#hallLogout:hover { color: white; text-decoration: underline }
+#hallBack { padding: 0; width: 42px; font: 25px/1 Arial; flex: none }
+#hallPlay, #hallSend, #watchSeats { background: var(--lime); border: 0; color: var(--ink); font-weight: 900 }
+#hallPlay:hover, #hallSend:enabled:hover, #watchSeats:hover { background: #e5ff91 }
+#hallPlay svg { width: 17px; height: 17px; stroke-width: 2.5 }
+.hall-columns { min-height: 0; display: grid; grid-template-columns: 46fr 54fr; gap: 16px }
+.hall-live, .hall-talk {
+  position: relative; display: grid; grid-template-rows: auto minmax(0, 1fr);
+  min-width: 0; min-height: 0; border: 1px solid var(--line); border-radius: 8px;
+  background: #071529cb; overflow: hidden;
+}
+.hall-talk { grid-template-rows: auto minmax(0, 1fr) auto }
+.hall-columns h2 {
+  height: 54px; padding: 0 18px; font-size: 18px; font-weight: 850;
+  margin: 0; border-bottom: 1px solid var(--line); background: #acdbff09;
+}
+.hall-columns h2 svg { color: var(--lime) }
+.hall-columns h2 span { margin-left: auto; font-size: 12px; font-weight: 500; color: #a9c1df }
+#hallMatches, #hallChat, .hall-empty { grid-area: 2 / 1; min-width: 0; min-height: 0 }
+.hall-empty {
+  display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 6px;
+  text-align: center; padding-inline: 12px; font-size: 13px; color: #9db3ce;
+  overflow: hidden; pointer-events: none;
+}
+.hall-empty b { font-size: 16px; color: #ecf5ff }
+.hall-empty svg { width: 150px; height: 90px; margin-bottom: 9px }
+#hallMatches, #hallChat {
+  overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
+  scrollbar-color: #406084 transparent;
+}
+#hallMatches { padding: 12px }
+#hallMatches button {
+  padding: 12px 15px; width: 100%; display: grid; height: auto; gap: 6px 14px;
+  grid-template-columns: minmax(0, 1fr) auto auto; text-align: left;
+  background: linear-gradient(118deg, #1a3557, #0f2038); border: 1px solid #91b6f32e;
+}
+#hallMatches button + button { margin-top: 10px }
+#hallMatches button:hover, #hallMatches button:focus-visible { border-color: var(--lime) }
+.hall-type, .hall-viewers { font-size: 12px; font-weight: 600; color: #b1cff4 }
+.hall-viewers { grid-column: 2 / 4; text-align: right }
+#hallMatches b {
+  font-size: 16px; line-height: 1.2; padding-left: 9px; border-left: 3px solid #5dbeff;
+}
+#hallMatches b + strong + b { border-color: #ff9168 }
+#hallMatches strong { text-align: right; font: 800 20px/1.3 'Segoe UI', sans-serif }
+.hall-enter {
+  grid-area: 2 / 3 / 4 / 4; gap: 2px; padding: 9px 7px 9px 12px; color: var(--lime);
+  font-size: 14px; font-weight: 800; border-radius: 4px; background: #d2fc4713;
+}
+.hall-enter svg { width: 16px; height: 16px }
+#hallMatches button:hover .hall-enter { background: var(--lime); color: var(--ink) }
+#hallChat { padding: 14px 18px; user-select: text; -webkit-user-select: text }
+#hallChat > div {
+  display: grid; gap: 3px 10px; grid-template-columns: 34px minmax(0, 1fr) auto;
+  align-items: center;
+}
+#hallChat > div + div { margin-top: 16px }
+#hallChat span {
+  grid-row: span 2; align-self: start; width: 34px; height: 34px; border-radius: 50%;
+  background: hsl(var(--hue) 50% 25%); color: hsl(var(--hue) 85% 87%);
+  font-weight: 900; line-height: 34px; text-align: center;
+}
+#hallChat b { font-size: 13px; color: #b4d2f7 }
+#hallChat .hall-mine b { color: var(--lime) }
+#hallChat .hall-mine span { background: #364724; color: var(--lime) }
+#hallChat time { font-size: 12px; color: #9eb2cc; font-variant-numeric: tabular-nums }
+#hallChat p { grid-column: 2 / 4; margin: 0; line-height: 1.55; overflow-wrap: anywhere; white-space: pre-wrap }
+#hallForm { padding: 12px; border-top: 1px solid var(--line) }
+#hallNew {
+  grid-area: 2 / 1; align-self: end; justify-self: center; z-index: 1; height: 32px;
+  margin-bottom: 6px; background: #20416a; border-radius: 20px; font-size: 13px;
+}
+#hallText {
+  min-width: 0; flex: 1; width: 100%; height: 43px; padding: 0 12px; border: 1px solid #446186;
+  border-radius: 5px; font: inherit; font-size: 16px; color: white; background: #040f20;
+  cursor: text; user-select: text; -webkit-user-select: text;
+}
+#hallText::placeholder { color: #91a8c5; font-size: 14px }
+#hallText:focus { outline: 2px solid var(--lime); outline-offset: 1px }
+#hallSend { min-width: 74px }
+#hallSend:disabled { color: #a1b5d1; background: #203752; transform: none; cursor: default }
+#hallNotice:not(:empty), #watchNotice:not(:empty) {
+  text-align: center; font-size: 14px; color: #ffe298; margin-top: 8px;
+}
+
+body.watching > :is(header, footer, #touchControls, #reticle, #toast, #timing, #waiting, #timeoutPanel,
+  #readServe, #closeup, #smashCue, #challengeServe, #serveCall, #lessonPanel, #emoteWheel) { display: none !important }
+body.watching #court { cursor: default }
+#watchPanel {
+  position: fixed; inset: 0; z-index: 15; pointer-events: none;
+  display: flex; flex-direction: column; align-items: center;
+  padding: max(12px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right), env(safe-area-inset-left)) max(14px, env(safe-area-inset-bottom));
+}
+.watch-strip, .watch-tools, #seatMap, #watchNotice:not(:empty) {
+  color: white; background: #071529ed; border: 1px solid #bddeff33;
+  border-radius: 7px; box-shadow: 0 4px 20px #03091759;
+}
+.watch-strip {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center; width: min(100%, 500px); text-align: center; overflow: hidden;
+}
+.watch-strip b { padding: 0 9px; font-size: 16px }
+.watch-strip .serving::before {
+  content: ''; display:inline-block; width:8px; height:8px; margin-right:6px; vertical-align:middle;
+  border-radius:50%; background:#ffe366; box-shadow:0 0 8px #ffde6ca8;
+}
+#watchPlayers span {
+  position:fixed; left:0; top:0; max-width:min(30vw,165px); padding:3px 8px;
+  font-size:clamp(11px,1.2vw,14px); color:#f5faff; background:#051427d9;
+  font-weight:bold; border-left:3px solid #5dbeff; border-radius:3px;
+  white-space:nowrap; text-overflow:ellipsis; overflow:hidden;
+}
+#watchPlayers span:last-child { border-color:#ff9168 }
+@media (max-height:410px) { #watchPlayers { display:none } }
+#watchScore {
+  font: 900 24px/1.8 'Segoe UI', sans-serif; min-width: 96px; padding-inline: 9px;
+  background: #132945; border-inline: 4px solid #5dbeff; border-right-color: #ff9168;
+}
+#watchStatus { color: white; background: #071529d9; padding: 4px 14px; border-radius: 0 0 6px 6px; font-size: 12px }
+#watchStatus::before { margin-right: 7px }
+.watch-dock { display: grid; gap: 8px; justify-items: center; margin-top: auto; max-width: 100% }
+.watch-tools { padding: 6px; pointer-events: auto; max-width: 100%; white-space: nowrap; gap: 6px }
+#watchCount { margin-inline: 10px 3px; color: #bed4ef; font-size: 13px }
+#watchView { padding-inline: 10px; font-size: 14px; border-left: 1px solid #9ab2d660 }
+#watchPanel button { pointer-events: auto; height: 40px }
+#watchPanel button:not(#watchSeats):hover:enabled { background: #35577c }
+#watchNotice:not(:empty) { padding: 6px 14px }
+#seatMap { width: min(100%, 372px); padding: 14px; pointer-events: auto }
+.seat-key { margin-bottom: 10px; justify-content: space-between; font-size: 14px }
+.seat-key span { font-size: 12px; color: #bed4ef }
+#seatGrid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 7px }
+#seatGrid button { padding: 0 4px; font-size: 13px; border: 1px solid #6590bd; background: #1a3557 }
+#seatGrid button:disabled { color: #97a7bc; background: #192736; border-color: #35485c; cursor: default; transform: none }
+#seatGrid [aria-pressed=true]:disabled { color: var(--lime); border-color: var(--lime) }
+
+@media (max-width: 850px), (max-height: 580px) {
+  #hallDialog { --hall-gutter: 12px; width: 97vw; height: 96dvh }
+  .hall-bar, .hall-account, #hallForm, .hall-columns h2 { gap: 7px }
+  .hall-brand, .hall-account { margin-right: 0 }
+  #hallPlay { padding-inline: 12px }
+  #hallPlay svg { display: none }
+  .hall-columns { gap: 10px }
+  .hall-columns h2 { height: 42px; font-size: 16px; padding-inline: 12px }
+  #hallForm, #hallMatches { padding: 8px }
+  #hallMatches button { padding: 9px; gap: 5px 7px }
+  #hallMatches b { font-size: 14px; padding-left: 5px }
+  #hallMatches strong { font-size: 17px }
+  .hall-enter { padding: 9px 2px 9px 7px; font-size: 13px }
+  .hall-empty { font-size: 12px }
+  .hall-empty b { font-size: 14px }
+  .hall-empty svg { height: 55px; margin-bottom: 0 }
+  #hallChat { padding: 10px }
+  #hallChat > div + div { margin-top: 10px }
+  #hallSend { min-width: 0; padding-inline: 13px }
+}
+@media (max-width: 670px) and (orientation: portrait) {
+  .hall-bar { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 7px 12px }
+  .hall-brand span { display: none }
+  #hallBack { grid-area: 1 / 3; width: 37px; height: 36px; justify-self: end }
+  .hall-account { grid-area: 2 / 1 / 3 / 3; margin: 0 }
+  #hallLogout { height: 36px }
+  #hallPlay { height: 37px; grid-area: 2 / 3 }
+  .hall-columns { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 41fr) minmax(0, 59fr) }
+  .hall-columns h2 { height: 38px }
+  #hallMatches { scroll-snap-type: y proximity; scroll-padding: 8px }
+  #hallMatches button { scroll-snap-align: start }
+}
+@media (max-height: 440px), (max-width: 670px) and (orientation: landscape) {
+  #hallDialog { --hall-gutter: 8px }
+  .hall-brand span, .hall-empty svg, .hall-columns h2 span:not(#hallCount) { display: none }
+  .hall-brand h1 { font-size: 20px }
+  #hallPlay, #hallBack, #hallLogout { height: 34px; font-size: 13px }
+  #hallBack { width: 34px; font-size: 23px }
+  #hallName, #hallOnline, #hallLogout { font-size: 12px }
+  .hall-columns h2 { height: 33px; font-size: 14px }
+  .hall-columns h2 svg { width: 17px; height: 17px }
+  #hallSend, #hallText { height: 36px }
+  #hallChat p { font-size: 14px }
+}
+@media (max-width: 540px), (max-height: 440px) {
+  #watchPanel { padding-block: max(5px, env(safe-area-inset-top)) max(7px, env(safe-area-inset-bottom)) }
+  #watchScore { min-width: 76px; font-size: 20px }
+  .watch-strip { width: min(100%, 386px) }
+  .watch-strip b { font-size: 14px }
+  .watch-tools { padding: 4px; gap: 4px }
+  #watchPanel button { padding-inline: 9px; font-size: 13px }
+  #watchCount { margin-inline: 4px 1px; font-size: 12px }
+  #watchView { font-size: 12px; padding-inline: 5px }
+  #seatMap { padding: 9px }
+  #seatGrid button { padding: 0 }
+}
+@media (max-width: 510px) and (orientation: landscape) {
+  .hall-account { display: none }
+  #hallPlay { margin-left: auto }
+}
+@media (max-width: 410px) and (orientation: landscape) {
+  #hallDialog:not(.hall-typing) .hall-columns {
+    grid-template-columns: minmax(0, 1fr); grid-template-rows: 155px 195px;
+    overflow-y: auto;
+  }
+}
+body #hallDialog.hall-typing[open] {
+  --hall-gutter: 6px; inset-block: var(--keyboard-top) auto; margin-block: 0;
+  height: var(--keyboard-height); max-height: var(--keyboard-height);
+}
+.hall-typing :is(.hall-bar, .hall-live, .hall-talk h2) { display: none }
+.hall-typing .hall-columns { grid-area: 2 / 1; display: block }
+.hall-typing .hall-talk { height: 100%; grid-template-rows: 0 minmax(0, 1fr) auto }
+.hall-typing #hallForm { grid-row: 3; padding: 6px }

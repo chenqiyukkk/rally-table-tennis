@@ -10,7 +10,7 @@ const tau = Math.PI * 2
 const smooth = T.MathUtils.smoothstep
 const { sin, cos } = Math
 const ink = 0x100f22
-const palette = { blue: 0x258cff, red: 0xff214a, purple: 0xad53ff, domain: 0x41eaff, portrait: 0x69ceff }
+const palette = { blue: 0x258cff, red: 0xff214a, domain: 0x41eaff, portrait: 0x69ceff }
 
 // Cel shading keeps the face readable under both stadium lights and the near-black
 // backgrounds of the technique cut-ins. The edge light follows the active spell.
@@ -22,21 +22,15 @@ function cel(part = 'hand') {
       tint: { value: new T.Color(0x74d7ff) },
       power: { value: 0 },
       clock: { value: 0 },
-      split: { value: 0 },
-      unmasked: { value: false },
     },
     vertexShader: `
       uniform float clock, power;
       varying vec3 vNormal, vColor, view;
       varying vec2 paint;
-      #ifdef HEAD
-      varying vec3 local;
-      #endif
       void main() {
         vec3 pos = position;
         paint = uv;
         #ifdef HEAD
-        local = pos;
         float bend = smoothstep(.088,.23,pos.y);
         pos.x += bend * (.004 + power * .004) * sin(3.7*clock + pos.z * 18.);
         pos.z += bend * (.007 * cos(clock*2.6+pos.x*14.) + .012*power);
@@ -51,41 +45,7 @@ function cel(part = 'hand') {
       varying vec3 vNormal, vColor, view;
       varying vec2 paint;
       uniform vec3 tint;
-      uniform float power, split;
-      #ifdef HEAD
-      varying vec3 local;
-      uniform float clock;
-      uniform bool unmasked;
-      // Inked lids, a dark limbal ring and a radial iris, projected in
-      // face space so the expression follows the head through the push.
-      vec3 eyes(vec3 skin) {
-        vec2 p = vec2(abs(local.x)-.036, local.y+.012)*1000.;
-        float x=p.x/21.5;
-        float a=1.-x*x, slope=p.y-5.9*x;
-        float aa=clamp(fwidth(slope)*.68,.38,1.9);
-        float upper=6.3*a-slope, lower=7.6*a+slope;
-        float d=min(upper,lower);
-        float openEye=smoothstep(-aa,aa,d);
-        vec3 c=mix(skin,mix(vec3(.43,.38,.68),vec3(1.,.92,1.),smoothstep(.6,5.,upper)),openEye);
-        vec2 uv=p-vec2(-1.7,3.1);
-        float r=length(uv), phi=atan(uv.y,uv.x);
-        float streaks=pow(.5+.5*sin(phi*27.+1.4*sin(phi*11.)+r*.28),3.);
-        vec3 iris=mix(vec3(.018,.055,.28),vec3(.01,.92,1.35),smoothstep(-1.,6.,-uv.y)+streaks*.24);
-        iris+=vec3(.05,.73,1.1)*exp(-pow(abs(r-4.6),2.)*.8);
-        iris=mix(iris,vec3(.006,.013,.1),smoothstep(7.6,9.2,r));
-        iris*=.045+.955*smoothstep(2.,3.4,r);
-        iris+=vec3(2.)*exp(-dot(uv-vec2(4.4,.4),uv-vec2(4.4,.4))*.36);
-        iris+=vec3(.85,1.,1.)*exp(-dot(uv+vec2(4.7,4.6),uv+vec2(4.7,4.6))*.9);
-        c=mix(c,iris,(1.-smoothstep(9.,9.9,r))*openEye);
-        float pen=(1.-smoothstep(1.25,1.73+aa,abs(upper+1.4)))*(1.-smoothstep(.88,1.18,abs(x)));
-        float lash=(1.-smoothstep(.28,.95+aa,abs(lower)))*(1.-smoothstep(.74,1.02,abs(x)));
-        float liner=1.-smoothstep(.25,.74+aa,abs(upper+5.7));
-        c=mix(c,vec3(.035,.013,.085),max(max(pen,lash*.92),liner*.6*max(0.,a)));
-        float brow=(1.-smoothstep(.91,2.58+aa,abs(slope-13.4-4.*a-3.2*x)))*max(0.,1.-x*x*.49);
-        c=mix(c,vec3(.22,.11,.34),brow);
-        return c+vec3(.006,.29,.48)*exp(-.14*r);
-      }
-      #endif
+      uniform float power;
 
       #ifdef CLOTH
       // Signed distance from a fold in garment space. A tapered highlight
@@ -109,11 +69,6 @@ function cel(part = 'hand') {
           vec3 frost = mix(vec3(.29,.34,.53),vec3(.66,.73,.91),smoothstep(.09,.33,v));
           outColor = mix(frost,vec3(.982,.989,1.),smoothstep(.36,.45,v));
           outColor += .04*smoothstep(.70,.80,v);
-          if(unmasked){
-            float light = paint.y*.57 - .08*n.x + .05*key - .5*local.x;
-            vec3 violet = mix(vec3(.093,.036,.186),vec3(.47,.28,.776),smoothstep(.08,.206,light));
-            outColor = mix(violet,vec3(1.06,.97,1.21),smoothstep(.305,.41,light));
-          }
         } else if (paint.x > 2.5) {
           float sheen = smoothstep(.49,.87,paint.y) * (.47+.53*smoothstep(-.25,.62,key));
           outColor = vec3(.002,.002,.006) + vec3(.033,.029,.057)*sheen;
@@ -121,15 +76,6 @@ function cel(part = 'hand') {
         } else if (paint.x > 1.5) {
           outColor = vColor * mix(vec3(.61,.51,.60),vec3(.99,.98,.97),smoothstep(-.08,-.04,key));
           outColor.gb *= paint.y;
-          if (unmasked) {
-            vec3 mm=local*1000.;
-            float light=smoothstep(-1.,1., -mm.x-14.-.16*mm.y+12.*sin(.072*mm.y));
-            float cheek=smoothstep(-1.,1.,-mm.y-24.+.21*abs(mm.x));
-            float shock=max(light*.93,cheek*.33);
-            float fringe=smoothstep(6.,9.,mm.y-7.*sin(.105*mm.x)-.35*abs(mm.x));
-            outColor=mix(vec3(.255,.095,.293),vec3(1.15,.805,.91),shock*(1.-.86*fringe));
-            if(local.z < -.052) outColor=eyes(outColor);
-          }
         }
         #endif
         #ifdef CLOTH
@@ -155,9 +101,8 @@ function cel(part = 'hand') {
         outColor = vColor * max(.13,band+min(fold,0.));
         outColor += vec3(.067,.049,.114)*max(fold,0.)*(.34+.66*lit);
         #endif
-        vec3 rim = mix(tint, mix(vec3(1.,.012,.084),vec3(.009,.28,1.),smoothstep(-.22,.22,n.x)),split);
-        outColor += rim * (.031 + .23*power + .58*split) * pow(1.-edge,2.65);
-        outColor += rim * (.055 + .45*power) * (1.-smoothstep(.12,.16,edge)) * (.66+n.y*.34);
+        outColor += tint * (.031 + .23*power) * pow(1.-edge,2.65);
+        outColor += tint * (.055 + .45*power) * (1.-smoothstep(.12,.16,edge)) * (.66+n.y*.34);
         outColor *= .12 + .88*smoothstep(.02,.088,edge);
         gl_FragColor = vec4(outColor, 1.);
         #include <colorspace_fragment>
@@ -210,59 +155,15 @@ function spark(root, color) {
 
 export function gojoPortrait() {
   const head = new T.Group()
-  const normal = headGeometry(false),
-    loose = headGeometry(true)
-  const face = mesh(normal, cel('head'), head)
+  const face = mesh(headGeometry(), cel('head'), head)
   face.scale.setScalar(0.94)
-  head.animate = (t, power, color, split, unmasked) => {
+  head.animate = (t, power, color) => {
     const { uniforms } = face.material
-    face.geometry = unmasked ? loose : normal
-    uniforms.unmasked.value = unmasked
     uniforms.clock.value = t
     uniforms.power.value = power
-    uniforms.split.value = split
     uniforms.tint.value.copy(color)
   }
   return head
-}
-
-// Turn from the hip, bring the left hand above the collar, then extend
-// the elbow through the snap. Keep the racket down by the right thigh.
-function purplePose(t, duration) {
-  const raise = smooth(t, 0, 0.41)
-  const extend = smooth(t, 0.87, 1.13)
-  const recoil = smooth(t, 1.1, 1.33) * (1 - smooth(t, 1.37, 1.78))
-  const drop = smooth(t, 1.57, 2.28)
-  const aim = 0.184 * extend - 0.063 * recoil
-  return {
-    weight: smooth(t, 0, 0.115) * (1 - smooth(t, duration - 0.37, duration)),
-    shift: 0.02 - 0.06 * extend,
-    lean: -0.12 + 0.1 * raise - 0.14 * extend + 0.16 * recoil,
-    twist: -0.23 - 0.31 * raise + 0.29 * extend,
-    tilt: 0.08 - 0.14 * extend + 0.06 * recoil,
-    lift: 0.074 + 0.017 * raise,
-    hips: -0.24,
-    head: [
-      -0.085 + 0.105 * raise + 0.03 * extend,
-      -0.014 + 0.14 * raise - 0.11 * extend,
-      -0.19 + 0.16 * extend,
-    ],
-    free: [
-      -0.06 + 0.023 * raise + 0.074 * extend - 0.112 * smooth(t, 0.41, 0.89),
-      -0.068 + 0.203 * raise - 0.022 * extend - 0.23 * drop,
-      -0.2 - 0.105 * raise - aim + 0.18 * drop,
-    ],
-    palm: [
-      1.24 + 0.21 * raise - 0.35 * extend,
-      0.78 + 0.14 * raise - 0.58 * extend,
-      0.58 - 0.22 * raise - 0.68 * extend,
-    ],
-    freePole: [-0.57, -1, 0.11],
-    grip: [0.045, -0.49, -0.01],
-    gripPole: [0.8, -0.6, 0.36],
-    blade: [0.06, 0.44, -2.76],
-    seal: true,
-  }
 }
 
 // Use the free hand for quick casts. Only the portrait and already dead
@@ -270,7 +171,6 @@ function purplePose(t, duration) {
 export function gojoPose(cast, t) {
   if (!cast) return null
   const { kind, age, duration } = cast
-  if (kind === 'purple') return purplePose(age, duration)
   const portrait = kind === 'portrait'
   if (!portrait && kind !== 'domain') return null
   const w = portrait ? 1 : smooth(age, 0, 0.47) * (1 - smooth(age, duration - 0.45, duration))
@@ -333,10 +233,7 @@ function sealLight(seal) {
     return arc
   })
   const white = new T.Color(0xffffff)
-  return (t, energy, color, visible) => {
-    glow.visible = visible
-    for (const path of paths) path.visible = visible
-    if (!visible) return
+  return (t, energy, color) => {
     line.color.copy(color).lerp(white, 0.31)
     line.opacity = 0.56 + 0.34 * energy
     glow.material.color.copy(color)
@@ -548,8 +445,6 @@ export function gojoUniform(root, limbs, face) {
   const high = cloth(suit, silk, collar, 36, 0x211f37, 'HighCollar')
   const seal = sealHand(limbs[0].hand, cel)
   const light = sealLight(seal)
-  const pinch = new T.Object3D()
-  seal.add(pinch)
   const parts = limbs.map((limb) => {
     const arm = new T.Group()
     outfit.add(arm)
@@ -587,18 +482,11 @@ export function gojoUniform(root, limbs, face) {
           : smooth(cast.age, 0, 0.12) * (1 - smooth(cast.age, cast.duration * 0.69, cast.duration))
       tint.value.setHex(palette[kind] ?? 0x74d7ff)
       power.value = energy
-      const split = kind === 'purple' ? energy * 0.29 * (1 - smooth(cast.age, 0.22, 0.53)) : 0
-      silk.uniforms.split.value = split
-      const purple = kind === 'purple'
-      face.animate(t, energy, tint.value, split, purple && cast.age >= 0.116 && cast.age < 1.99)
-      pinch.name = purple && showSeal ? 'PurplePinch' : ''
+      face.animate(t, energy, tint.value)
       seal.visible = showSeal
       if (showSeal) {
-        seal.sign(cast?.gojo ? null : kind, tint.value, energy, split, cast.age)
-        if (purple) {
-          pinch.position.copy(seal.userData.pinch)
-        }
-        light(t, energy, tint.value, !purple)
+        seal.sign(cast?.gojo ? null : kind, tint.value, energy)
+        light(t, energy, tint.value)
       }
       suit.visible = !first
       if (!first) {

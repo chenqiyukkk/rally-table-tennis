@@ -1,6 +1,6 @@
 {
   "name": "rally-table-tennis",
-  "version": "1.3.0",
+  "version": "1.6.1",
   "private": true,
   "type": "module",
   "scripts": {
@@ -16,6 +16,7 @@
     "test:updates": "node tests/updates.mjs",
     "test:equipment": "node tests/equipment-ui.mjs && node tests/equipment-grip.mjs && node tests/equipment-online.mjs",
     "test:duel": "node tests/duel.mjs",
+    "test:hall": "node tests/hall.mjs",
     "test:file-duel": "node tests/file-duel.mjs",
     "test:emotes": "node tests/emote-ui.mjs && node tests/emotes-online.mjs",
     "test:characters": "node tests/characters.mjs",

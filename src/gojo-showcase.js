@@ -20,27 +20,6 @@ export function domainCamera(camera, player, side, age) {
   camera.fov = 34 + portrait * 15
 }
 
-// The point is already void when Purple fires. Both seats can cut to the
-// caster's side without changing any live-ball aim or movement.
-export function purpleCamera(camera, player, side, age) {
-  const orbit = T.MathUtils.smootherstep(age, 0, 0.72)
-  const strike = T.MathUtils.smootherstep(age, 0.88, 1.21)
-  const pull = T.MathUtils.smootherstep(age, 1.16, 1.92)
-  const portrait = Math.max(0, 1 - camera.aspect)
-  const distance = 1.29 - 0.35 * orbit + 0.39 * strike + 1.21 * pull + 0.69 * portrait
-  camera.position.set(
-    player.x + side * (0.53 - 0.56 * orbit + 0.16 * strike),
-    1.85 - 0.31 * orbit - 0.14 * strike,
-    player.z - side * distance,
-  )
-  camera.lookAt(
-    player.x - side * (0.056 + 0.02 * orbit),
-    1.595 + 0.035 * orbit - 0.08 * strike - 0.32 * pull,
-    player.z - side * 0.088,
-  )
-  camera.fov = 30 + portrait * 25 + strike * 7 + pull * 10
-}
-
 const sequence = [
   { kind: 'sixEyes', label: '六眼', skill: sixEyesSkill, length: 2 },
   { ...blueSkill, skill: blueSkill, length: 1.55 },
@@ -171,7 +150,6 @@ export function setupShowcase(reduceMotion, unlock, audio) {
       camera.lookAt(0.025, 1.26, 1.82)
       camera.fov = 39 + narrow * 14
       if (domain && !reduceMotion.matches) domainCamera(camera, player, 1, age)
-      if (kind === 'purple' && !reduceMotion.matches) purpleCamera(camera, player, 1, age)
       if (cheer && !reduceMotion.matches) gojoCheerCamera(camera, player, cheer)
       if (kind === 'sixEyes') {
         const phone = T.MathUtils.smoothstep(narrow, 0, 0.84)
@@ -212,10 +190,10 @@ export function setupShowcase(reduceMotion, unlock, audio) {
         cheer,
         kit,
         null,
-        spell,
+        kind === 'purple' ? null : spell,
       )
-      renderer.render(scene, camera)
-      effects.draw(g, camera, dt, reaction, scene)
+      const covered = effects.draw(g, camera, dt, reaction)
+      if (!covered) renderer.render(scene, camera)
       strip.style.setProperty('--progress', u)
       return true
     },

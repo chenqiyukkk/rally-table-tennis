@@ -9,7 +9,7 @@
       rel="icon"
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='15' fill='%230d262c'/%3E%3Ccircle cx='16' cy='16' r='13' fill='white'/%3E%3Cpath d='M5.61 23.81A13 13 0 0 0 26.39 8.19Z' fill='%23ffda36'/%3E%3C/svg%3E"
     />
-    <link rel="stylesheet" href="style.css?v=1.3.0" />
+    <link rel="stylesheet" href="style.css?v=1.6.1" />
   </head>
   <body>
     <main id="court" aria-label="乒乓球比赛场地"></main>
@@ -112,17 +112,25 @@
           <svg viewBox="0 0 32 32"><path d="M14 24c7 3 16-6 15-13S20 0 13 5C7 9 5 14 7 19l-5 6 4 4 6-6zM8 12l12 12"/><circle cx="25" cy="26" r="3"/></svg>
           <span><b>人机对战</b><small>自由练习　/　排位挑战</small></span><i>02</i>
         </button>
-        <button id="homePvp" class="mode-tile">
+        <button id="homePvp" class="mode-tile setup-tile">
           <svg viewBox="0 0 32 32"><circle cx="11" cy="10" r="5"/><path d="M2 27v-2a9 7 0 0 1 18 0v2M20 5a5 5 0 1 1 0 10M22 18q8 1 8 9"/></svg>
-          <span><b>联机对战</b><small id="roomCaption">排位赛　/　随机匹配　/　好友约战</small></span><i>03</i>
+          <span><b>联机对战</b><small id="roomCaption">匹配 / 约战</small></span><i>03</i>
         </button>
-        <button id="homeCamp" class="mode-tile">
+        <button id="homeHall" class="mode-tile setup-tile" aria-haspopup="dialog">
+          <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M5 4h22a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H15l-8 6v-6H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z"/><path d="M8 13q8-10 16 0-8 10-16 0Z"/><circle cx="16" cy="13" r="1.9"/></svg>
+          <span><b>游戏大厅</b><small>聊天 / 观战</small></span><i>04</i>
+        </button>
+        <button id="homeCamp" class="mode-tile setup-tile">
           <svg viewBox="0 0 32 32"><circle cx="15" cy="17" r="12"/><circle cx="15" cy="17" r="7"/><path d="M15 17 28 4m-5 5V4l5-2v3h3l-3 5z"/><circle cx="15" cy="17" r="1.5"/></svg>
-          <span><b>训练营</b><small>发球机　/　发球练习</small></span><i>04</i>
+          <span><b>训练营</b><small>发球 / 接发</small></span><i>05</i>
+        </button>
+        <button id="homeAccount" class="mode-tile setup-tile" aria-haspopup="dialog" aria-controls="lobby">
+          <svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="10" r="6"/><path d="M5 28v-2a11 8 0 0 1 22 0v2Z"/></svg>
+          <span><b id="accountTitle">球员登录</b><small id="accountName">登录 / 注册</small></span><i>06</i>
         </button>
         <button id="homeCharacters" class="mode-tile setup-tile" aria-haspopup="dialog" aria-controls="characters">
           <img id="homePortrait" alt="" />
-          <span><b>角色选择</b><small id="homeCharacterName"></small></span><i>05</i>
+          <span><b>角色选择</b><small id="homeCharacterName"></small></span><i>07</i>
         </button>
         <button type="button" id="homeEquipment" class="mode-tile setup-tile" aria-haspopup="dialog" aria-controls="equipmentMenu">
           <svg id="shakeIcon" viewBox="0 0 28 28" aria-hidden="true">
@@ -135,7 +143,7 @@
               <path d="M6 15V5Q6 1 14 1T22 5V15Z" fill="var(--rubber)" stroke="#f0f6ff" stroke-width="1.4"/>
             </g>
           </svg>
-          <span><b>球拍装备</b><small id="homeBlade"></small></span><i>06</i>
+          <span><b>球拍装备</b><small id="homeBlade"></small></span><i>08</i>
         </button>
       </div>
     </section>
@@ -273,6 +281,7 @@
     </div>
   </div>
 </dialog>
+
 <dialog id="characters" class="rally-menu" aria-labelledby="characterHeading">
   <div class="roster-head">
     <div id="rosterTitle"><p class="menu-eyebrow">05　/　ROSTER</p><h1 id="characterHeading">选择角色</h1></div>
@@ -454,8 +463,8 @@
   </div>
   <button id="soloPractice" class="menu-choice"><b>自由练习</b><small id="formatHint">单局 · 11 分制，成绩不入榜</small></button>
     </section><section class="rank-side"><fieldset id="rankControls"><legend id="rankLabel">排位挑战</legend>
-    <form id="rankForm"><label for="rankName">排行榜昵称</label>
-      <input id="rankName" maxlength="16" autocomplete="off" placeholder="输入昵称（最多 16 字）" required />
+    <form id="rankForm"><label for="rankAccount">球员账号</label>
+      <button id="rankAccount" type="button" aria-haspopup="dialog"><span id="rankName">登录后参加排位</span><small>账号 ›</small></button>
       <div class="rank-picks" role="group" aria-label="排位出场配置">
         <button id="rankCharacter" type="button" aria-haspopup="dialog" aria-controls="characters" title="更换排位角色">
           <img id="rankPortrait" alt="" /><span id="rankPlayer"></span>
@@ -472,7 +481,7 @@
   <details id="rankBoard" open><summary>净得分排行榜</summary>
     <p>净得分 = 你的得分 − 人机得分。每个难度单独排名。</p>
     <div class="menu-row"><button data-board="2">高级榜</button><button data-board="3">地狱榜</button></div>
-    <p id="rankBoardStatus" role="status"></p><div class="rank-table-wrap"><table id="rankTable" aria-label="净得分排行榜"><thead><tr><th scope="col">名次</th><th scope="col">昵称</th><th scope="col">比分</th><th scope="col">净得分</th></tr></thead><tbody id="rankRows"></tbody></table></div>
+    <p id="rankBoardStatus" role="status"></p><div class="rank-table-wrap"><table id="rankTable" aria-label="净得分排行榜"><thead><tr><th scope="col">名次</th><th scope="col">用户名</th><th scope="col">比分</th><th scope="col">净得分</th></tr></thead><tbody id="rankRows"></tbody></table></div>
   </details>
   <p id="soloMenuStatus" role="status"></p>
   </section></div>
@@ -692,6 +701,10 @@
         <span class="online-light"></span><strong id="profileName"></strong>
         <span id="profileRating"></span><span id="profileLikes"></span><button id="signOut">退出登录</button>
       </section>
+      <div id="profileActions" hidden>
+        <button id="profileHall" type="button">进入大厅</button>
+        <button id="profilePlay" type="button">联机对战</button>
+      </div>
       <p id="roomStatus" role="status"></p>
       <section id="localDuel" hidden>
         <button type="button" id="secondSeat">打开第二个窗口 ↗</button>
@@ -705,7 +718,7 @@
           <button type="submit" value="login" id="login">登录</button>
           <button type="submit" value="register" id="register">创建账号</button>
         </div>
-        <small>只凭用户名登录，其他人也能使用你的名字。请用昵称，勿填真实个人信息。</small>
+        <small>大厅、联机和人机排位共用此账号。只凭用户名登录，其他人也能使用你的名字。请勿填写真实个人信息。</small>
       </form>
       <section id="roomOptions" hidden>
         <div id="ratedChoices">
@@ -882,7 +895,7 @@
           <dt>发球与接发</dt>
           <dd>
             Q / E
-            选侧身、反手、勾手或砍式。按住空格，持拍手引拍，另一手托球。松开空格抛球。默认可提前点击或按住鼠标，球下降到位就会击出。专业模式或关闭发球辅助时，在绿色区间松开。站姿只影响准备动作。左键正手发，右键反手发。蓄力中按下另一键可切换正反手。提前点按后仍可在触球时微调旋转。对方发球时按空格准备。每两分换发，10
+            选侧身、反手、勾手或砍式。按住空格引拍，松开空格抛球。想抛得更高，可以按住 Shift 下蹲，先松开 Shift，起身到一半时再松开空格。默认可提前点击或按住鼠标，球下降到位就会击出。专业模式或关闭发球辅助时，在绿色区间松开。左键正手发，右键反手发。蓄力中按下另一键可切换正反手。提前点按后仍可在触球时微调旋转。对方发球时按空格准备。每两分换发，10
             平后每分换发，先到 11 分且领先两分获胜。联机时可在对手抛球后提前按住左键或右键准备接发，发球触拍后才开始蓄力，触拍前松开可取消。
           </dd>
           <dt>体力与士气</dt>
@@ -953,6 +966,6 @@
       </details>
       <div id="actions"><button id="restart">重新开局</button><button id="resume">继续比赛</button></div>
     </dialog>
-  <script src="rally.js?v=1.3.0"></script>
+  <script src="rally.js?v=1.6.1"></script>
   </body>
 </html>

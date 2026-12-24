@@ -2,6 +2,7 @@ import { advance, clamp, dt } from './physics.js'
 import { diveTiming } from './motion.js'
 import { advanceActions, emotes } from './emotes.js'
 import { sixEyesRate } from './gojo.js'
+import { bufferBrush, rallyChargeSeconds } from './game.js'
 
 const seats = ['human', 'ai']
 
@@ -31,6 +32,63 @@ export class Playback {
     g.human = { ...g.human, emote: null }
     this.snapshot = { ...this.snapshot, human: { ...this.snapshot.human, emote: null } }
   }
+  // Predict only the locally controlled racket. The server alone changes
+  // the ball, declares contact and emits sounds and scoring events.
+  previewInput(g, op, hand, motion, now) {
+    const s = this.snapshot
+    if (!s?.gojo || s.receiver !== 1 || s.phase !== 'play' || g.spectating || g.waiting ||
+        g.timeout || g.review || g.diveCut != null || g.recovering || g.shouting) return
+    const pending = this.preview ?? s
+    const until = now + clamp((g.pingMs ?? 100) + 100, 180, 350)
+    if (op === 'cancel' || op === 'pause') {
+      this.preview = { until, held: null, queue: null }
+    } else if (op === 'press') {
+      const queue = pending.queue ?? s.queue
+      if (pending.held || (queue && (!g.sixEyes || queue.hand !== hand))) return
+      const old = s.queue?.start ?? s.held?.start
+      this.preview = { until, old, down: now, held: { hand, start: g.time }, queue: null }
+    } else if (op === 'release' && pending.held?.hand === hand) {
+      const down = pending.down ?? now - 1000 * (g.time - pending.held.start) / g.rate
+      const power = clamp((now - down) * g.rate / (1000 * rallyChargeSeconds * g.pace), 0, 1)
+      const queue = { ...pending.held, power, preview: true }
+      bufferBrush(queue, motion)
+      this.preview = { until, old: pending.old, down, held: null, queue }
+    }
+  }
+  drawPreview(g, now, elapsed) {
+    const s = this.snapshot, p = this.preview
+    // Restore the authoritative inputs even if no new packet has arrived.
+    g.held = s.held
+    g.queue = s.queue
+    if (now >= p.until || g.spectating || g.recovering || g.shouting) {
+      this.preview = null
+      return
+    }
+    const input = p.held ?? p.queue
+    if (!input) {
+      g.held = null
+      if (!s.queue) g.human.wind = 0
+      return
+    }
+    const ack = p.held ? s.held : s.queue
+    if (ack && ack.start !== p.old) {
+      if (input.preview) delete input.preview
+      // A late echo would otherwise pull the wrist back to its first frame.
+      input.start += elapsed * g.rate * 0.4
+      if (ack.hand !== input.hand || input.start >= ack.start || g.time - ack.start >= 0.12 * g.rate) {
+        this.preview = null
+        return
+      }
+    } else {
+      input.start = g.time - Math.max(0, now - p.down) * g.rate / 1000
+    }
+    if (p.queue) bufferBrush(input, g.motion)
+    else if (g.sixEyes && !g.remaining) bufferBrush(input, g.motion, g.elapsed)
+    g.held = p.held
+    g.queue = p.queue
+    g.human.grip = input.hand
+    g.human.wind = g.power
+  }
   accept(packet,received) {
     const prev=this.snapshot
     let next=packet.state || {...prev,...packet.patch}
@@ -42,6 +100,8 @@ export class Playback {
       prev.server===next.server && !next.review && !prev.review && !next.timeout && !prev.timeout && prev.diveCut==null && next.diveCut==null && next.time>=prev.time &&
       (received-this.received)<180
     if(!continuous) this.shown=null
+    if (this.preview && (!continuous || next.receiver !== 1 || !next.gojo || next.waiting)) this.preview = null
+    if(next.phase!=='point' || prev?.phase!=='point' || next.time<prev.time) this.purpleClock=null
     this.received=received
     this.snapshot=next
     return next
@@ -81,7 +141,21 @@ export class Playback {
     // without writing extrapolated time back into the delta baseline.
     for (const key of ['gojo', 'rivalGojo']) {
       const state = s[key], field = state?.field
-      if (field) g[key] = { ...state, field: { ...field, age: Math.min(field.duration, field.age + age) } }
+      if (!field) continue
+      let progress = field.age + age
+      // A late snapshot can otherwise rewind the hand through the snap.
+      // Ease the visual clock only. The server still decides when to serve.
+      if (field.kind === 'purple') {
+        const clock = this.purpleClock
+        if (clock && clock.key === key) {
+          const delta = Math.max(0, (now - clock.now) / 1000)
+          const next = clock.age + delta
+          const error = progress - next
+          if (error < 0.18) progress = next + clamp(error * 0.25, -0.2 * delta, 0.2 * delta)
+        }
+        this.purpleClock = { key, age: progress, now }
+      }
+      g[key] = { ...state, field: { ...field, age: Math.min(field.duration, progress) } }
     }
     const target=s.time+age*rate
     // The frame interval can straddle a serve or hit. Only extrapolate
@@ -112,6 +186,7 @@ export class Playback {
         advance(g.ball,flight)
         g.elapsed+=flight
       }
+      if (this.preview) this.drawPreview(g, now, elapsed)
     }else if(s.phase==='toss'){
       g.ball.y+=t*(g.ball.vy-4.905*t)
       g.ball.vy-=9.81*t

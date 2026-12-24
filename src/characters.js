@@ -21,7 +21,7 @@ export const blueSkill = {
 }
 export const redSkill = {
   name: '术式反转「赫」', kind: 'red', label: '赫', cooldown: 4, duration: 0.85, radius: 3.25,
-  description: '球会推开 3.25 米内的双方球员，持续 0.85 秒。等球逼近对手再出手，打乱他的站位。',
+  description: '按下立即推开球周围 3.25 米内的双方球员，持续 0.85 秒。瞄准两侧，球过网时发动，能把对手推离球路。',
 }
 export const purpleSkill = {
   name: '虚式「茈」', kind: 'purple', label: '茈', window: 0.18, duration: 2.35, status: '苍、赫同时进入冷却',

@@ -1,8 +1,8 @@
 import { applyCycle } from './cycles.js'
 import { bananaFlickPath, rallyPath, shortAndDefensivePath } from './strokes.js'
 import { diveTiming, swingAge } from './motion.js'
-import { overTable, rallyChargeSeconds, technique } from './game.js'
-import { airDepth, airShot, jumpAge, jumpTiming, shortContact } from './tactics.js'
+import { overTable, rallyChargeSeconds, returnDepth, technique } from './game.js'
+import { airShot, jumpAge, jumpTiming } from './tactics.js'
 import { athlete, opponentOf, handedness, extraReach } from './characters.js'
 import { penBackhand } from './equipment.js'
 import { penPath, penSpecial } from './penhold.js'
@@ -17,15 +17,27 @@ const vec = (row, i) => new T.Vector3().fromArray(row, i).multiplyScalar(0.001)
 
 // The HUD needs a future sample. The windup also follows the contact point
 // for a few frames after it passes. Both use the same reach as Game.tryReturn.
-export function predictedContact(game, player, extra, after = -Infinity) {
+export function predictedContact(game, player, extra, after = -Infinity, previewRelease = false) {
   const last = game.samples?.at(-1)
   if (!last) return null
   const s = game.receiver
   const short = last.z * s < 1.45
   const jumping = jumpAge(player, game.time) < jumpTiming.land
-  const depth = short ? shortContact + extra : jumping ? airDepth : s === -1 ? 0.49 : game.held ? 0.375 : 0.585
-  return game.samples.find(k => k.t > after &&
-    ((player.z - k.z) * s <= depth || k.y <= 0.65 || (short && k.vy < -0.75))) ?? last
+  const depth = returnDepth(game, short, jumping, extra, previewRelease)
+  const i = game.samples.findIndex(k => k.t > after &&
+    ((player.z - k.z) * s <= depth || k.y <= 0.65 || (short && k.vy < -0.75)))
+  const next = game.samples[i] ?? last
+  if (i <= 0 || !game.sixEyes) return next
+  // At 0.25x, rounding a moving contact plane to the next prediction
+  // sample can skip a tenth of a second of animation. Never extrapolate
+  // before the first legal bounce or through a low/short-ball exception.
+  const prev = game.samples[i - 1]
+  const plane = player.z - s * depth
+  if ((plane - prev.z) * s <= 0 || (next.z - plane) * s < 0) return next
+  const u = (plane - prev.z) / (next.z - prev.z)
+  const t = mix(prev.t, next.t, u)
+  if (t <= after) return next
+  return { ...next, t, z: plane, x: mix(prev.x, next.x, u), y: mix(prev.y, next.y, u) }
 }
 
 // This never chooses or schedules a hit. A player can leave the ball alone.
@@ -39,31 +51,60 @@ export function prepareStroke(game) {
   // but do not contain the solo AI plan. Use only that visible windup.
   const remote = cpu && game.online
   const input = remote
-    ? (player.wind > .04 ? {hand:player.grip,power:player.wind} : null)
+    ? player.windup ?? (player.wind > .04 ? {hand:player.grip,power:player.wind} : null)
     : cpu ? game.plan : game.held || game.queue
   if (cpu && !remote && (!input || game.elapsed < input.delay)) return null
   const equipment = cpu ? game.rivalEquipment : game.equipment
   const profile = cpu ? opponentOf(game) : athlete(game.athleteId, equipment)
   const id = profile.id
   const extra = extraReach(id)
-  const contact = predictedContact(game, player, extra)
-  const age = -timeToSample(game, contact)
-  if (age < -0.32 || age > 0.055) return null
+  let contact = predictedContact(game, player, extra)
+  let age = -timeToSample(game, contact)
+  // A remote confirmation may still be in flight after the ball has crossed
+  // the release plane. Keep the blade behind the live ball until it arrives.
+  if (game.sixEyes && !game.remaining && (!input || input.preview) && age >= 0 &&
+      (player.z - game.ball.z) * s > 0) {
+    contact = { ...game.ball, t: game.elapsed }
+    age = -0.006
+  }
+  // Load immediately on the player's clock, even when the slowed ball is
+  // still a long way from contact. Only the forward swing waits for it.
+  let poseAge = age
+  const loading = game.sixEyes && (remote ? input && !input.released : !cpu && game.held)
+  if ((cpu ? game.rivalGojo : game.gojo) && Number.isFinite(input?.start)) {
+    const held = (game.time - input.start) / game.rate
+    poseAge = Math.max(age, mix(-0.32, -0.16, smooth(held, 0, 0.12)))
+    if (loading) {
+      // The player may release sooner than the held-shot trigger. Get the
+      // bat just behind that first legal contact, then follow the ball into
+      // the body while the button stays down. Only Game can strike the ball.
+      const front = predictedContact(game, player, extra, -Infinity, true)
+      if (front.t < contact.t) {
+        const u = clamp((game.elapsed - front.t) / (contact.t - front.t), 0, 1)
+        const wait = Math.max(0, timeToSample(game, front))
+        // Ease into the tracking motion instead of braking in one frame.
+        const lead = 0.012 * (1 - u) + 0.84 * wait * wait / (wait + 0.026)
+        poseAge = Math.max(poseAge, -lead)
+        contact = u > 0 && !game.remaining ? { ...game.ball, t: game.elapsed } : front
+      }
+    }
+  }
+  if (poseAge < -0.32 || age > 0.055) return null
   const lateral = (contact.x - player.x) * s * handedness(id)
   if (Math.abs(lateral) > 0.94 + extra || Math.abs(contact.z - player.z) > 1.04) return null
   // Read the line of the ball while waiting. Without a button press the
   // hand stays back, never advancing the stroke to its contact frame.
   const hand = input?.hand ?? (lateral > 0.1 ? 1 : -1)
   if (!input && player.swing && swingAge(player.swing, game.time) < 0.31) return null
-  const motion = cpu ? game.plan?.motion : game.motion
+  const motion = cpu ? game.plan?.motion : game.strokeMotion ?? game.motion
   const charge = cpu && !remote ? input.charge ?? 0.55 : input?.power ?? game.power ?? 0
   const power = clamp(charge + (motion?.speed ?? 0) * 0.38, 0, 1)
-  // Give the short flick and the penhold drive time to wind up before
-  // crossing their thresholds. A released input has fixed power.
+  // Anticipate the held technique. Switching from a block to a drive
+  // halfway through a long windup makes the hand jump across the body.
   const over = overTable(contact, s)
   const penAttack = penBackhand(equipment, hand) && profile.jpenBackhandAttack
   const previewPower =
-    !cpu && game.held && hand < 0 && (over || penAttack) && age < 0
+    (loading || (!cpu && game.held && hand < 0 && (over || penAttack))) && age < 0
       ? clamp(power - age / (rallyChargeSeconds * (game.pace ?? 1)), 0, 1)
       : power
   let label = technique(
@@ -90,7 +131,7 @@ export function prepareStroke(game) {
     hand,
     power: air ? Math.max(power, 0.92) : power,
     tracking: !input,
-    age: Math.min(input ? 0 : -0.16, age),
+    age: Math.min(input ? 0 : -0.16, poseAge),
   }
 }
 

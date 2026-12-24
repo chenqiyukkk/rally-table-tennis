@@ -124,6 +124,8 @@ try{
   await a.waitForSelector('#shareCode')
   const code=await a.innerText('#shareCode')
   await b.goto(origin+'/index.html#room='+code)
+  await b.waitForSelector('#login')
+  assert.equal(await b.inputValue('#playerName'),'一拍即合')
   await b.click('#login')
   await b.waitForSelector('#roomOptions')
   assert.equal(await b.innerText('#profileLikes'),'获赞 2')
@@ -133,12 +135,13 @@ try{
   await finish()
   assert.ok(await b.isHidden('#nextRival'))
   for (const p of pages)await p.click('#resultHome')
-  // The same two profiles now play for points. Ordinary games and likes
-  // above must leave the ladder empty.
+  // Returning home preserves the signed-in session. Ordinary games and
+  // likes above must leave the ladder empty.
   for (const p of pages) {
     await p.click('#homePvp')
-    await p.click('#login')
     await p.waitForSelector('#findRated')
+    assert.ok(await p.isHidden('#login'))
+    assert.equal(await p.innerText('#profileName'),p===a?'星河':'一拍即合')
     assert.equal(await p.innerText('#profileRating'),'1500 分')
   }
   await a.click('#pvpBoard')
@@ -211,8 +214,9 @@ try{
   // Verify an active departure settles exactly once on both profiles, even
   // when the remaining client is looking at in-match settings.
   await loser.click('#homePvp')
-  await loser.click('#login')
   await loser.waitForSelector('#findRated')
+  assert.ok(await loser.isHidden('#login'))
+  assert.equal(await loser.innerText('#profileRating'),'1484 分')
   for (const page of [winner,loser]) await page.click('#findRated')
   await a.waitForSelector('#pickCharacter')
   assert.match(await a.innerText('#pickName'),/柳哥/)
@@ -246,6 +250,14 @@ try{
   await winner.waitForSelector('#standingsRows tr')
   assert.deepEqual(await winner.locator('#standingsRows td:last-child').allTextContents(),['1531','1469'])
   await shot(winner,'ladder-forfeit')
+  // A reload remembers the username only and requires a fresh login.
+  await dismissUpdate(loser)
+  await loser.click('#homePvp')
+  await loser.waitForSelector('#login')
+  assert.equal(await loser.inputValue('#playerName'),loser===a?'星河':'一拍即合')
+  await loser.click('#login')
+  await loser.waitForSelector('#findRated')
+  assert.equal(await loser.innerText('#profileRating'),'1469 分')
   assert.deepEqual(errors,[])
   console.log('Two clients: register, queue/cancel, intro, lock, toss, likes, rematch, switch, invitation, Elo, standings, rated requeue and forfeit OK')
 } catch(e) {

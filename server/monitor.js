@@ -28,7 +28,12 @@ export function createPresence() {
         else clients.set(id, item.mode)
       }
       for (const ws of ranks.keys()) clients.set(ws.browserId || ws, 'rank')
-      for (const user of users) clients.set(user.browserId || user.id, 'pvp')
+      for (const user of users) {
+        const id = user.browserId || user.id
+        // A signed-in browser also keeps its socket during practice and solo play.
+        if (user.status === '在线' && clients.has(id)) continue
+        clients.set(id, user.status === '在线' ? 'menu' : 'pvp')
+      }
       const breakdown = Object.fromEntries(modes.map((key) => [key, 0]))
       for (const key of clients.values()) breakdown[key]++
       return { online: clients.size, breakdown }

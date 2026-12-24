@@ -1,4 +1,7 @@
 import * as T from 'three'
+import { Match } from '../server/match.js'
+import { Game } from '../src/game.js'
+import { prepareStroke } from '../src/capture.js'
 import { diveTiming, styles, tossHeight } from '../src/motion.js'
 import { emoteCamera } from '../src/emote-pose.js'
 import { emotes } from '../src/emotes.js'
@@ -7,7 +10,7 @@ import { bladeCenter, wristOffset } from '../src/details.js'
 import { athletes, handedness } from '../src/characters.js'
 import { normalizeEquipment } from '../src/equipment.js'
 import { trainingBall } from '../src/feedback.js'
-import { visualRadius } from '../src/physics.js'
+import { blank, drive, dt, predict, visualRadius } from '../src/physics.js'
 import { hookOffset, recordServeView } from '../src/serve-visibility.js'
 import { receiveEye } from '../src/receive-view.js'
 
@@ -19,6 +22,52 @@ const contactPoint = (bat, hand, blade) =>
 const scene = new T.Scene()
 const player = makeAthlete(scene, false)
 const cpu = makeAthlete(scene, true)
+
+// Replay a 60 Hz receive with a fresh network player object every frame.
+// A legal impact alone cannot detect a racket teleport on the preceding frame.
+window.verifySixEyesContact = () => {
+  const bat = scene.getObjectByName('Racket')
+  const results = []
+  for (const hand of [1, -1]) for (const mode of ['release', 'tap', 'hold']) {
+    const g = new Game()
+    g.online = true
+    g.athleteId = 'gojo'
+    g.reset()
+    const ball = drive(blank(-0.15, 1.1, -1.6), 0.4, 1.08, 0.41, 70)
+    Object.assign(g, { phase: 'play', receiver: 1, rally: 2, remaining: 1,
+      elapsed: 0, ball, samples: predict(ball, 1, 1).samples })
+    g.human.x = hand === 1 ? 0 : 0.62
+    const depth = () => g.human.z - g.ball.z
+    while (depth() > 1.96 && g.time < 1) g.tick(dt)
+    if (mode !== 'tap') g.press(hand)
+    let previous, acc = 0, peak = 0
+    for (let frame = 0; frame < 150; frame++) {
+      acc += g.rate / 60
+      while (acc >= dt && !g.human.swing) {
+        acc -= dt
+        g.tick(dt)
+      }
+      if (mode !== 'hold' && depth() <= 0.7) {
+        if (mode === 'tap') g.press(hand)
+        g.release(hand)
+      }
+      const hit = g.human.swing
+      player({ ...g.human }, ball, g.time, false, false, 0, g.kind, 0, null,
+        hit ? null : prepareStroke(g), { x: 0, y: 0 }, 1, 'gojo', null, g.equipment)
+      scene.updateMatrixWorld(true)
+      const centre = bat.localToWorld(v(0, bladeCenter, 0))
+      const travel = previous ? centre.distanceTo(previous) : 0
+      if (hit) {
+        const error = contactPoint(bat, hand).distanceTo(v(hit.x, hit.y, hit.z))
+        results.push({ hand, mode, travel, error, peak })
+        break
+      }
+      peak = Math.max(peak, travel)
+      previous = centre
+    }
+  }
+  return results
+}
 
 // Cast rays across the ball disc against the actual posed face and accessories.
 // This detects a mismatch between the lightweight judge and rendered contact.
@@ -177,6 +226,52 @@ window.verifyFlick = () => {
           prev = { elbow, wrist, q, center }
         }
         rows.push(row)
+      }
+    }
+  }
+  return rows
+}
+
+// Use the visible open hand, since the skeleton wrist sits 4 cm behind it
+// and the first-person view draws its own arm. Check both real seat snapshots.
+window.verifyServePalm = () => {
+  const roots = scene.children.filter(node => node.isGroup)
+  const palms = roots.slice(0, 2).map(root => {
+    // The free hand contains the open, relaxed and closed meshes in that order.
+    const hand = root.children.find(node => node.isGroup && node.children.length >= 3 &&
+      node.children.slice(0, 3).every(pose => pose.isGroup && pose.children[0]?.isMesh))
+    return hand.children[0]
+  })
+  const rows = []
+  for (const id of ['ma', 'fan', 'dazuo']) for (const kind of styles.keys()) {
+    for (const stance of ['standing', 'crouched', 'rising']) {
+      const match = new Match([id, 'ma'])
+      for (let i = 0; i < kind; i++) match.input(0, { op: 'cycle', v: 1 })
+      match.input(0, { op: 'charge' })
+      if (stance !== 'standing') match.input(0, { op: 'down', v: 'ShiftLeft' })
+      match.update(0.1)
+      match.update(0.1)
+      if (stance === 'rising') match.input(0, { op: 'up', v: 'ShiftLeft' })
+      match.update(0.1)
+      match.update(0.1)
+      const { crouch } = match.current.human
+      const heldY = match.current.ball.y
+      for (const phase of ['ready', 'toss']) {
+        if (phase === 'toss') match.input(0, { op: 'toss' })
+        for (const [seat, first] of [[0, false], [0, true], [1, false]]) {
+          const state = match.state(seat)
+          const { ball, launch, time } = state
+          const draw = seat ? cpu : player
+          const plan = { phase: state.phase, hook: launch?.hook }
+          draw(seat ? state.ai : state.human, ball, time, first, true, 0, kind,
+            launch?.charge ?? match.current.tossPower, plan, null, null, athletes[id].track, id)
+          const palm = palms[seat]
+          const center = palm.localToWorld(v(0, 0.041, 0))
+          rows.push({ id, kind, stance, crouch, phase, seat, first, heldY,
+            continuous: state.phase === phase && ball.y === heldY && (phase === 'ready' || launch.originY === heldY),
+            open: palm.visible && palm.parent.visible,
+            error: center.distanceTo(v(ball.x, ball.y, ball.z)) })
+        }
       }
     }
   }

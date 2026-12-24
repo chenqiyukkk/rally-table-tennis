@@ -14,9 +14,12 @@ import {
 } from './condition.js'
 import {
   brushThreshold,
+  brushWindow,
+  crouchTiming,
   diveTiming,
   styles,
   neutral,
+  serveBallY,
   serviceStroke,
   zone,
   tossHeight,
@@ -29,7 +32,6 @@ export const rallyChargeSeconds = 0.59
 const pvpPace = 0.55
 const closestStance = 1.47
 const sideStance = W + 0.38
-const crouchTiming = { lower: 0.075, rise: 0.215 }
 const dashHold = 0.12 // Wall seconds on the second press, regardless of rally speed.
 const touchCrossCost = 1.35
 const lowBall = 0.485
@@ -96,6 +98,42 @@ export function technique(depth, over, hand, power, high, incomingTop, up = 0, s
 }
 
 export const overTable = (b, s = 1) => b.z * s < L - 0.13 && Math.abs(b.x) < W
+
+// The windup and actual stroke use the same trigger inside the legal reach.
+// A release can meet a slowed drive out front. A held stroke still has
+// room to charge and moves forward only when it is nearly loaded.
+export function returnDepth(g, short, jumping, extra, previewRelease = false) {
+  if (short) return shortContact + extra
+  if (jumping) return airDepth
+  const remote = g.receiver === -1
+  const input = remote ? g.ai.windup : g.queue || g.held
+  const normal = remote ? 0.49 : g.held ? 0.375 : 0.585
+  if (!input || !g.sixEyes) return normal
+  const released = previewRelease || (remote ? input.released : !!g.queue)
+  const power = remote ? input.power : g.power
+  const base = released ? 0.585 : 0.375
+  const front = released ? 0.72 : base + 0.125 * clamp((power - 0.7) / 0.3, 0, 1)
+  // Don't turn a loop into a short-table flick by taking it earlier.
+  const z = remote ? -g.ai.z : g.human.z
+  const edge = z - (L - 0.13)
+  return edge >= base ? Math.min(front, edge) : front
+}
+
+// The pointer filter decays on the player's clock. Keep the end of a swipe
+// for one brush window on the flight clock while held, then commit it on
+// release. A new swipe can replace it and aim stays live throughout.
+export function bufferBrush(input, { speed, up, across }, elapsed) {
+  const strength = Math.max(speed, Math.abs(up), Math.abs(across))
+  if (elapsed != null && input.brush && elapsed - input.brushedAt > brushWindow) input.brush = null
+  const prior = input.brush
+  if (strength >= brushThreshold && (!prior || strength > input.lastStrength ||
+      up * prior.up < 0 || across * prior.across < 0)) {
+    // Network input mutates the motion object in place.
+    input.brush = { speed, up, across }
+    if (elapsed != null) input.brushedAt = elapsed
+  }
+  input.lastStrength = strength
+}
 
 export function contact(p, b, s, hand, lunging = false, lift = 0, id) {
   const extra = extraReach(id)
@@ -415,7 +453,7 @@ export class Game {
     const s = this.server,
       p = s === 1 ? this.human : this.ai
     const style = styles[this.launch?.kind ?? (s === 1 ? this.kind : this.cpuStyle)]
-    return blank(p.x + style.offset * s * (s === 1 ? this.direction : 1), 1.13, p.z - 0.46 * s)
+    return blank(p.x + style.offset * s * (s === 1 ? this.direction : 1), serveBallY(p.crouch), p.z - 0.46 * s)
   }
   get startX() {
     return styles[this.kind].start * this.direction
@@ -429,6 +467,9 @@ export class Game {
   }
   get tossPower() {
     return this.charging === null ? 0 : clamp((this.time - this.charging) / (0.95 * this.pace), 0, 1)
+  }
+  plannedTossHeight(charge = this.tossPower) {
+    return tossHeight(charge, this.server === 1 && !this.crouching ? this.human.crouch : 0)
   }
   get aiDraw() {
     // Start drawing as the opponent sets up. No extra wait before a toss.
@@ -468,9 +509,14 @@ export class Game {
   }
   get power() {
     if (this.pendingServe) return this.pendingServe.power
+    if (this.gojo && this.queue) return this.queue.power
     if (!this.held) return 0
     if (this.phase === 'toss') return clamp(this.held.duration / 0.49, 0, 1)
     return clamp((this.time - this.held.start) / (rallyChargeSeconds * this.pace), 0, 1)
+  }
+  get strokeMotion() {
+    const brush = this.queue?.brush ?? this.held?.brush
+    return brush ? { ...this.motion, ...brush } : this.motion
   }
   press(hand) {
     if (this.shouting || this.review || this.diveCut != null || this.recovering) return
@@ -481,6 +527,12 @@ export class Game {
       return
     }
     if (!serving && (this.phase !== 'play' || this.receiver !== 1)) return this.airSwing(hand)
+    // A buffered tap can wait over a second for a slowed drive. A fresh press
+    // on that same side replaces it, with its own charge and brush.
+    if (!serving && this.queue?.hand === hand && this.sixEyes) {
+      this.queue = null
+      this.note = ''
+    }
     const pending = this.held ?? this.queue
     if (pending) {
       if (serving || this.skill !== resilienceSkill || pending.hand === hand) return
@@ -516,12 +568,18 @@ export class Game {
       else this.point(-1, this.ball.vy >= 0 ? '出手过早 · 等球下落' : '触球过高')
       return
     }
-    const power = this.power
+    const power = this.power, held = this.held
     this.held = null
     if (this.receiver === 1) {
       const response = form(!this.training && this.conditions[0]).response
       const age = jumpAge(this.human, this.time)
       this.queue = { hand, power, until: this.time + Math.max(0.34 * response, jumpTiming.lastHit - age) }
+      if (this.gojo) {
+        this.queue.start = held.start
+        this.queue.brush = held.brush
+        this.queue.lastStrength = held.lastStrength
+        bufferBrush(this.queue, this.motion)
+      }
       this.tryReturn()
     }
   }
@@ -561,15 +619,21 @@ export class Game {
     const kind = ai ? this.cpuStyle : this.kind
     if (ai) charge = 0.21 + Math.random() * 0.73
     else this.human.vx = this.human.vz = 0
-    const height = tossHeight(charge)
-    this.launch = { charge, kind, height, velocity: Math.sqrt(19.62 * height) }
+    const height = this.plannedTossHeight(charge)
+    this.ball = this.origin()
+    const originY = this.ball.y
+    this.launch = { charge, kind, originY, height, velocity: Math.sqrt(19.62 * height) }
+    if (!ai && this.human.crouch) {
+      this.launch.crouch = this.human.crouch
+      this.launch.rising = !this.crouching
+      this.ball.originY = originY
+    }
     if (ai) this.launch.draw = draw
     if (!ai && this.skillActive && this.skill === captainSkill && (this.isPvp || kind === 2)) {
       if (this.isPvp) this.launch.captainServe = true
       else this.launch.penaltyFactor = this.skill.penaltyFactor
       this.skillUsed = true
     }
-    this.ball = this.origin()
     this.ball.vy = this.launch.velocity
     if (kind === 2 && this.hookRules) {
       const conceal = ai ? Math.random() < 0.32 : this.hideServe
@@ -623,6 +687,7 @@ export class Game {
     this.pendingServe = null
     // PvP has the receiver's actual stance only on the other seat.
     if (this.hookRules && !this.isPvp) recordServeView(this, s === 1 ? this.athleteId : opponentOf(this).id)
+    delete this.ball.originY
     this.ball = placeServe(this.ball, stroke.aim * s, stroke)
     this.phase = 'play'
     this.clock = 0
@@ -661,12 +726,13 @@ export class Game {
     p.airSwing = null
     if (label === '倒地爆冲') this.diveCut = 0
     const cost = this.training ? 0 : spendStroke(this.conditions[s === 1 ? 0 : 1], label, power, quality, service)
+    const brush = this.strokeMotion
     p.swing = {
       cost,
       label,
       power,
       impact: clamp(0.15 + 0.53 * power + Math.hypot(b.vx, b.vz) * 0.032, 0, 1),
-      brush: s === 1 ? { x: this.motion.across, y: this.motion.up } : null,
+      brush: s === 1 ? { x: brush.across, y: brush.up } : null,
       kind: service ? this.launch.kind : null,
       hook: service ? this.launch.hook : undefined,
       originX: p.x,
@@ -903,7 +969,7 @@ export class Game {
     // Let a queued stroke meet the ball in front of the torso. A short ball
     // may have to be taken much earlier, before it bounces twice.
     const short = this.samples.at(-1)?.z * s < 1.45
-    const contactDepth = short ? shortContact + extra : jumping ? airDepth : ai ? 0.49 : this.held ? 0.375 : 0.585
+    const contactDepth = returnDepth(this, short, jumping, extra)
     if (hit.dz > contactDepth && b.y > 0.65 && !(short && b.vy < -0.75)) return
     // Only wait for a smash if the rising ball will actually reach smash
     // height in front of the player. Flat drives can be met on the way up.
@@ -913,7 +979,7 @@ export class Game {
         k.t > this.elapsed && k.y >= smashHeight && (p.z - k.z) * s > 0.1 &&
         timeToSample(this, k) + age <= jumpTiming.lastHit)) return
     }
-    const motion = ai ? this.plan.motion ?? neutral : this.motion
+    const motion = ai ? this.plan.motion ?? neutral : this.strokeMotion
     const charge = ai
       ? input.charge ?? clamp(0.36 + 0.075 * this.level + rand() * 0.24, 0.12, 0.83)
       : this.held
@@ -1190,7 +1256,7 @@ export class Game {
         (this.pendingServe || this.held)
       )
         this.launchServe(this.power)
-      else if (this.ball.y < zone.min) this.point(-1, '错过击球时机')
+      else if (this.ball.vy < 0 && this.ball.y < zone.min) this.point(-1, '错过击球时机')
       return
     }
     // Slow flight, gravity and spin decay together. Movement, charge, field
@@ -1198,7 +1264,12 @@ export class Game {
     // contact window still covers the same portion of the incoming shot.
     const flight = t * this.ballRate
     this.elapsed += flight
-    if (this.queue) this.queue.until += t - flight
+    if (this.queue) {
+      this.queue.until += t - flight
+      if (this.gojo) bufferBrush(this.queue, this.motion)
+    }
+    if (this.held && flight < t && this.receiver === 1 && !this.remaining)
+      bufferBrush(this.held, this.motion, this.elapsed)
     const b = this.ball,
       s = this.receiver,
       event = advance(b, flight)

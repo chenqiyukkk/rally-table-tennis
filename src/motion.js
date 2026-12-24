@@ -1,5 +1,7 @@
 import { clamp, mix } from './physics.js'
 
+export const brushWindow = 0.105
+
 // Keep the contact frames at real speed. Only the follow-through and
 // recovery use the shorter clock, including on the other player's screen.
 export function swingAge(swing, now) {
@@ -72,10 +74,10 @@ export class ViewMotion {
     for (let i = this.segments.length - 1; i >= 0; i--) {
       const m = this.segments[i]
       const age = Math.max(0, now - m.t)
-      if (age > 0.105) break
+      if (age > brushWindow) break
       if (!m.dy) continue
       if (delta * m.dy < 0 && Math.abs(delta) > 0.008) break
-      const span = Math.min(m.duration, 0.105 - age)
+      const span = Math.min(m.duration, brushWindow - age)
       const w = (Math.exp(-age / 0.052) * 0.052 * (1 - Math.exp(-span / 0.052))) / m.duration
       delta += m.dy * w
     }
@@ -184,7 +186,27 @@ export const styles = [
   { name: '勾手发球', hand: 1, offset: 0.255, yaw: -Math.PI / 2, start: -0.56 },
   { name: '砍式发球', hand: 1, offset: 0.31, yaw: -0.78, start: -0.57 },
 ]
-export const tossHeight = (charge) => 0.22 + 1.42 * charge ** 1.45
+// The service stance already flexes the knees. Use the same fraction of the
+// normal dip for the palm, the ball centre and the first-person camera.
+export const crouchTiming = { lower: 0.075, rise: 0.215 }
+export const handDrop = 0.31
+export const serveHoldY = 1.13
+export const palmGap = 0.041
+const serveDip = 0.46
+export function serveCrouch(depth = 0, toss = 0, vy = 0) {
+  if (vy < 0) return 0
+  const u = clamp(toss / 0.72, 0, 1)
+  return serveDip * depth * depth * (3 - 2 * depth) * (1 - u * u * (3 - 2 * u))
+}
+export const serveBallY = depth => serveHoldY - handDrop * serveCrouch(depth)
+
+// Differentiate the smoothed palm height along the rising part of the
+// stance. Only momentum at release transfers to the ball, once.
+export function tossHeight(charge, risingDepth = 0) {
+  const height = 0.22 + 1.42 * charge ** 1.45
+  const speed = handDrop * serveDip * 6 * risingDepth * (1 - risingDepth) / crouchTiming.rise
+  return speed ? (Math.sqrt(19.62 * height) + speed) ** 2 / 19.62 : height
+}
 export const zone = { min: 1.035, max: 1.355, ideal: 1.135 }
 
 export const brushThreshold = 0.14

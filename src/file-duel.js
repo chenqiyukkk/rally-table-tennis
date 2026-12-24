@@ -1,6 +1,7 @@
 import { createLobbyEngine } from '../server/lobby-engine.js'
 import { encodeSnapshot } from '../server/snapshots.js'
 import { createProfiles } from './player-profiles.js'
+import { localSoloBoard } from './solo-board.js'
 
 // Files opened in the same browser can share a court without a server.
 // A Web Lock gives exactly one tab ownership of simulation and scoring.
@@ -15,12 +16,13 @@ export function fileProfiles() {
 
 function startHost() {
   const store = fileProfiles()
+  store.legacyName = value => localSoloBoard().legacyName(value)
   const channel = new BroadcastChannel(channelKey)
   const peers = new Map()
   const send = (ws, data) => channel.postMessage({ to: ws.id, data })
   const lobby = createLobbyEngine(store,
     (ws, message) => send(ws, JSON.stringify(message)),
-    (ws, game, seat, start) => send(ws, encodeSnapshot(ws, game, seat, start)), {
+    (ws, game, seat, start, frame) => send(ws, encodeSnapshot(ws, game, seat, start, frame)), {
       randomInt: max => Math.floor(Math.random() * max),
       randomUUID: () => crypto.randomUUID(),
     })

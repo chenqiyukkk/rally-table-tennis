@@ -29,6 +29,13 @@ try {
   assert.ok(report.footError < 0.0001)
   assert.ok(report.maxArmLength < 0.59)
   assert.ok(report.readyError < 0.01)
+  const receives = await page.evaluate(() => window.verifySixEyesContact())
+  assert.equal(receives.length, 6)
+  for (const frame of receives) {
+    assert.ok(frame.error < 0.0001 && frame.travel < 0.12 && frame.peak < 0.19, JSON.stringify(frame))
+  }
+  console.log('Gojo forehand/backhand release, tap and hold. Contact-frame travel (mm)',
+    receives.map(f => Math.round(f.travel * 1000)))
   const characters = await page.evaluate(() => window.verifyNewPlayers())
   for (const pose of characters) {
     assert.equal(pose.uniform, pose.id === 'gojo', JSON.stringify(pose))
@@ -77,6 +84,15 @@ try {
     assert.ok(f.jump < 0.09 && f.turn < 0.29, JSON.stringify(f))
   }
   console.log('Backhand flicks checked:', flicks.length)
+  const palms = await page.evaluate(() => window.verifyServePalm())
+  assert.equal(palms.length, 216)
+  for (const p of palms) {
+    assert.ok(p.open && p.continuous && p.error < 0.0001, JSON.stringify(p))
+    if (p.stance === 'standing') assert.ok(p.crouch === 0 && p.heldY === 1.13, JSON.stringify(p))
+    if (p.stance === 'crouched') assert.ok(p.crouch === 1 && p.heldY < 1.03, JSON.stringify(p))
+    if (p.stance === 'rising') assert.ok(p.crouch > 0 && p.crouch < 1 && p.heldY < 1.13, JSON.stringify(p))
+  }
+  console.log('Ball on open palm at setup and release in both seats and first person:', palms.length)
   const draws = await page.evaluate(() => window.verifyDraw())
   assert.equal(draws.length, 36)
   for (const d of draws) {

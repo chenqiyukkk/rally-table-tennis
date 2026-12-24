@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { H, L, W, NET } from './physics.js'
+import { makeCourtside } from './stands.js'
 
 export const PI = Math.PI
 export const material = (color, basic = false) =>
@@ -592,7 +593,9 @@ export function makeArena(scene) {
   makeTable(scene, solid, lights)
   surrounds(scene, solid, lights)
   stands(scene, solid, lights)
+  const courtside = makeCourtside(scene, solid, lights, { box, mesh, batch })
   canopy(scene, solid, lights)
   batch(solid)
   batch(lights, new T.MeshBasicMaterial({ vertexColors: true }))
+  return courtside
 }

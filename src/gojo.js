@@ -56,7 +56,7 @@ export function endGojoRally(state, scored) {
 export function canCast(g, kind, mine = true) {
   const s = mine ? g.gojo : g.rivalGojo
   if (!s || g.training || g.phase !== 'play' || g.review || g.timeout || g.diveCut != null) return false
-  if (kind === 'purple') return !s.blue && !s.red
+  if (kind === 'purple') return !s.blue && (!s.red || s.pending?.kind === 'red')
   return (kind === 'blue' || kind === 'red') && !s[kind] && s.pending?.kind !== kind
 }
 
@@ -100,24 +100,26 @@ function voidRally(g, mine) {
 function cast(g, s, kind, mine) {
   const purple = kind === 'purple'
   const skill = purple ? purpleSkill : kind === 'blue' ? blueSkill : redSkill
+  // A fast return can reach the racket before the chord window closes.
+  // Start red and spend it now, even if this point ends inside the window.
+  // Only its single-cast event waits to see if the player adds blue.
+  const chord = kind === 'red' && !s.blue
   for (const component of [blueSkill, redSkill]) {
-    if (!purple && kind !== component.kind) continue
+    if (s[component.kind] || (!purple && kind !== component.kind)) continue
     s[component.kind] = component.cooldown
     s.used.push(component.kind)
   }
-  s.pending = null
+  s.pending = chord ? { kind, age: 0 } : null
   s.field = { kind, age: 0, duration: skill.duration }
   if (purple) s.field.losses = voidRally(g, mine)
-  g.event('gojo', { mine, kind })
+  if (!chord) g.event('gojo', { mine, kind })
 }
 
 export function requestCast(g, kind, mine = true) {
   if (!canCast(g, kind, mine)) return false
   const s = mine ? g.gojo : g.rivalGojo
-  // Only buffer a single key when the other key could still form a pair.
-  // A simultaneous touch has the same rules and costs as two key presses.
   if (kind === 'purple' || s.pending) cast(g, s, 'purple', mine)
-  else if (s.blue || s.red) cast(g, s, kind, mine)
+  else if (kind === 'red' || s.red) cast(g, s, kind, mine)
   else s.pending = { kind, age: 0 }
   return true
 }
@@ -133,7 +135,13 @@ export function advanceGojo(g, seconds) {
     }
     if (s.pending) {
       s.pending.age += seconds
-      if (s.pending.age >= purpleSkill.window) cast(g, s, s.pending.kind, s === g.gojo)
+      if (s.pending.age >= purpleSkill.window) {
+        if (s.pending.kind === 'blue') cast(g, s, 'blue', s === g.gojo)
+        else {
+          s.pending = null
+          g.event('gojo', { mine: s === g.gojo, kind: 'red' })
+        }
+      }
     }
   }
 }
@@ -144,8 +152,9 @@ function intensity(field, distance) {
   const radius = pull ? blueSkill.radius : redSkill.radius
   const near = clamp((radius - distance) / (radius - 1.05), 0, 1)
   const falloff = near * near * (3 - 2 * near)
-  const envelope = Math.min(1, field.age / 0.035, (field.duration - field.age) / 0.11)
-  return (pull ? 3.8 : -4.2) * falloff * envelope
+  const envelope = Math.min(1, field.age / (pull ? 0.035 : 0.012), (field.duration - field.age) / 0.11)
+  const speed = pull ? 3.8 : -4.95 - 1.25 * Math.max(0, 1 - field.age / 0.14)
+  return speed * falloff * envelope
 }
 
 // Feed a radial velocity into the same response filter as footwork. This
@@ -155,11 +164,17 @@ function intensity(field, distance) {
 export function fieldForce(g, p, response, mirror = 1) {
   if (!g.gojo?.field && !g.rivalGojo?.field) return
   const dx = mirror * g.ball.x - p.x, dz = mirror * g.ball.z - p.z
-  const distance = Math.hypot(dx, dz, Math.max(0, g.ball.y - 1.8))
+  const height = Math.max(0, g.ball.y - 1.8)
+  const distance = Math.hypot(dx, dz, height)
   const speed = intensity(g.gojo?.field, distance) + intensity(g.rivalGojo?.field, distance)
   if (!speed) return
-  const impulse = clamp(speed, -5.1, 5.1) * response / Math.max(distance, 0.35)
-  p.vx += dx * impulse
+  // A straight retreat can line up the next contact farther down the same
+  // path. Bias red away from the side of the ball without inventing a
+  // direction on centre shots, or changing the radius or speed limit.
+  const lateral = speed < 0 ? dx * 1.6 : dx
+  const length = speed < 0 ? Math.hypot(lateral, dz, height) : distance
+  const impulse = clamp(speed, -6.2, 5.1) * response / Math.max(length, 0.35)
+  p.vx += lateral * impulse
   p.vz += dz * impulse
   const velocity = Math.hypot(p.vx, p.vz)
   if (velocity > 5.8) {

@@ -63,7 +63,7 @@ export function duelUI({send,login,logout,roster,equipmentEditor,selectedAthlete
   const picks=$('picks')
   if (fromDisk) {
     lobby.querySelector('.arena-bar small').textContent = 'RALLY　 /　 LOCAL'
-    $('accountForm').querySelector('small').textContent = '本机账号和积分只保存在当前浏览器。与异地好友比赛，请选择「前往公网对战」。'
+    $('accountForm').querySelector('small').textContent = '本机账号和成绩只保存在当前浏览器。多个窗口可用不同的用户名对战、聊天和观战。'
     $('invite').querySelector('small').textContent = '在第二个窗口用另一昵称登录，输入房间码即可加入。'
     text('standingsTitle', '本机排位积分榜')
     $('secondSeat').onclick = () => {
@@ -72,7 +72,7 @@ export function duelUI({send,login,logout,roster,equipmentEditor,selectedAthlete
       window.open(link.href, '_blank', 'noopener,popup,width=1080,height=720')
     }
   }
-  try { $('playerName').value=localStorage.getItem(storageKey)||'' } catch {}
+  try { $('playerName').value=localStorage.getItem(storageKey) || localStorage.getItem('rally.rankNickname') || '' } catch {}
   const status = message=>text('roomStatus',message)
   function screen(name,message) {
     clearInterval(timer)
@@ -83,8 +83,9 @@ export function duelUI({send,login,logout,roster,equipmentEditor,selectedAthlete
     $('accountForm').hidden=name!=='account'
     $('identity').hidden=!me||duel||showdown
     $('roomOptions').hidden=name!=='idle'
-    $('localDuel').hidden = !fromDisk || duel || showdown
-    $('signOut').hidden=name!=='idle'
+    $('localDuel').hidden = !fromDisk || duel || showdown || name==='profile'
+    $('signOut').hidden=name!=='idle' && name!=='profile'
+    $('profileActions').hidden=name!=='profile'
     $('searching').hidden=name!=='queue'
     $('invite').hidden=name!=='invite'
     $('duel').hidden=!duel
@@ -109,25 +110,37 @@ export function duelUI({send,login,logout,roster,equipmentEditor,selectedAthlete
     status('正在连接球台…')
     return true
   }
-  function open(message) {
+  function open(message, destination='pvp') {
     pair=null
     enable()
     if (me) {
       text('profileName',me.name)
       text('profileRating',points(me))
       text('profileLikes',likes(me.likes))
-      screen('idle',message||($('roomCode').value?'已填入邀请码，点击「加入房间」。':'11 分制单打　·　匹配后选择角色和装备'))
+      if(destination==='pvp') {
+        screen('idle',message||($('roomCode').value?'已填入邀请码，点击「加入房间」。':'11 分制单打　·　开赛后可在大厅观战'))
+      } else {
+        screen('profile',message||'大厅、联机对战与人机排位已共用此账号。')
+        text('lobbyTitle',fromDisk?'本机球员账号':'球员账号')
+        $('profileActions').hidden=destination!=='account'
+      }
     } else {
-      screen('account',message||(fromDisk?'同一浏览器开两个窗口，用不同昵称登录后选择同一赛制。':'第一次来？用喜欢的名字创建账号。'))
+      const title = {hall:'登录游戏大厅',rank:'登录参加排位',account:'球员登录',pvp:'登录联机对战'}
+      screen('account',message||'首次使用请创建账号。已有联机账号或上榜昵称可直接登录。')
+      text('lobbyTitle',title[destination] || '球员登录')
       $('playerName').focus()
     }
   }
-  function close() {
+  function hide() {
     clearInterval(timer)
     roster.closePick()
     equipmentEditor.closePick()
-    pair=me=null
+    pair=null
     lobby.close()
+  }
+  function close() {
+    hide()
+    me=null
   }
   function choose(id) {
     picked=athlete(playableId(id))
@@ -213,7 +226,7 @@ export function duelUI({send,login,logout,roster,equipmentEditor,selectedAthlete
       me=data.profile
       $('playerName').value=me.name
       try{localStorage.setItem(storageKey,me.name)}catch{}
-      open()
+      enable()
     }
     if(data.idle)open()
     if(data.notice){
@@ -276,7 +289,7 @@ export function duelUI({send,login,logout,roster,equipmentEditor,selectedAthlete
     if(pending())login(e.submitter?.value||'login', value)
   }
   $('signOut').onclick=()=>{
-    try{localStorage.removeItem(storageKey)}catch{}
+    try{localStorage.removeItem(storageKey);localStorage.removeItem('rally.rankNickname')}catch{}
     $('playerName').value=''
     logout()
   }
@@ -310,5 +323,5 @@ export function duelUI({send,login,logout,roster,equipmentEditor,selectedAthlete
       text('copyRoom',fromDisk?'已复制房间码':'已复制邀请链接')
     }catch{text('copyRoom','请直接分享上方房间码')}
   }
-  return {open,close,update,get pair(){return pair},get profile(){return me},get equipment(){return normalizeEquipment(equipment)}}
+  return {open,hide,close,update,get pair(){return pair},get profile(){return me},get equipment(){return normalizeEquipment(equipment)}}
 }

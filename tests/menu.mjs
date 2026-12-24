@@ -19,7 +19,10 @@ try {
     assert.ok(
       modes.x >= 0 && modes.x + modes.width <= width && modes.y >= 0 && modes.y + modes.height <= height,
     )
-    assert.equal(await p.locator('#homeMenu .mode-tile').count(), 6)
+    assert.equal(await p.locator('#homeMenu .mode-tile').count(), 8)
+    assert.ok(await p.locator('#homeHall').isVisible())
+    assert.ok(await p.locator('#homeAccount').isVisible())
+    if (process.env.PREVIEW) await p.screenshot({ path: '.deploy/hall-home-' + width + '.jpg' })
     assert.equal(await p.locator('.mode-tile').last().getAttribute('id'), 'homeEquipment')
     const rail = await p.locator('.home-rail').boundingBox()
     const title = await p.locator('.mode-list').boundingBox()

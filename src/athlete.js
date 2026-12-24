@@ -13,7 +13,7 @@ import * as T from 'three'
 import { createGrip, trainer, openPalm, closedFist } from './details.js'
 import { penOrientation } from './penhold.js'
 import { racket, servicePose, faceAngle } from './strokes.js'
-import { styles, divePose, diveTiming, swingAge } from './motion.js'
+import { styles, divePose, diveTiming, handDrop, palmGap, serveCrouch, swingAge } from './motion.js'
 import { jumpAge, jumpLift, jumpTiming } from './tactics.js'
 import { capturedServe, measuredRacket } from './serve-capture.js'
 import { mesh, material, shadow, PI } from './arena.js'
@@ -137,7 +137,9 @@ export function makeAthlete(scene, cpu) {
   return (p, ball, t, first, serving, toss, kind, charge, plan, incoming, pointer, track = cpu ? -1 : 1, id, reaction, equipment, shoutAge = null, spell = null) => {
     const { bladeCenter, wristOffset, contactRadius, pinch } = grip.equip(equipment)
     const pen = equipment?.blade === 'jpen'
-    const player = p
+    // Playback creates a new position object on every frame. The rig already
+    // identifies the seat, so use the character to keep its grip history.
+    const player = id === 'gojo' && !serving ? id : p
     const lefty = handedness(id) < 0
     const long = id === 'gibbon'
     const gojo = id === 'gojo'
@@ -581,8 +583,9 @@ export function makeAthlete(scene, cpu) {
     // the ball in court space and the two shadows stay on the floor.
     body.position.y += lift - 0.059 * loadLegs
     body.rotation.x += 0.09 * airborne - 0.086 * loadLegs
-    const crouch = smooth(p.crouch ?? 0, 0, 1) * (1 - (cheer?.weight ?? 0)) *
-      (serving ? (plan?.phase === 'ready' ? 0.46 : ball.vy > 0 ? 0.46 * (1 - smooth(toss, 0, 0.72)) : 0) : 1 - (serve?.weight ?? 0))
+    const crouch = (1 - (cheer?.weight ?? 0)) * (serving
+      ? serveCrouch(p.crouch, toss, ball.vy)
+      : smooth(p.crouch ?? 0, 0, 1) * (1 - (serve?.weight ?? 0)))
     if (crouch) {
       // Lower the pelvis, keep both shoes planted and hinge the trunk over
       // the knees. The stroke solver already contributes part of the dip.
@@ -815,7 +818,13 @@ export function makeAthlete(scene, cpu) {
         h.y += 0.12 * guard
         h.z += 0.112 * guard
       }
-      h.y += lift - 0.31 * crouch
+      h.y += lift - handDrop * crouch
+      // On a short toss the rising body and the empty hand can otherwise
+      // overtake the ball. Ease out the constraint as the palm moves aside.
+      if (serving && s < 0 && beat) {
+        const clearance = palmGap + 0.035 * smooth(beat.progress, 0, 0.4)
+        h.y -= Math.max(0, h.y + clearance - ball.y) * (1 - smooth(beat.progress, 0.62, 1.2))
+      }
       if (crouch && !serve && s < 0 && Math.abs(p.z + h.z * side) < L && Math.abs(p.x + h.x * side) < W)
         h.y = Math.max(h.y, H + 0.08)
       if (s < 0) {
@@ -848,7 +857,7 @@ export function makeAthlete(scene, cpu) {
         const hand = serving ? serve.hand : p.grip
         if (neutral) {
           h.lerp(
-            v(compact ? 0.075 : 0.16, (compact ? 0.972 : 1.037) - 0.31 * crouch, first ? -0.55 : compact ? -0.432 : -0.516),
+            v(compact ? 0.075 : 0.16, (compact ? 0.972 : 1.037) - handDrop * crouch, first ? -0.55 : compact ? -0.432 : -0.516),
             neutral,
           )
         }
@@ -913,11 +922,20 @@ export function makeAthlete(scene, cpu) {
           bat.rotateOnWorldAxis(up, -x * 0.32)
           bat.rotateOnWorldAxis(v(1, 0, 0), -y * 0.22)
         }
-        const blend =
-          diving || meeting > 0.94 || player !== lastPlayer || previousView !== first || age < 0.046
-            ? 1
-            : 1 -
-              Math.exp(-(34 + 150 * (serve?.approach ?? 0) + 85 * anticipation) * Math.max(0, t - lastTime))
+        const dt = t - lastTime
+        const resetGrip = diving || player !== lastPlayer || previousView !== first || age < 0.046 ||
+          dt < 0 || dt > 0.12
+        let blend = 1
+        if (!resetGrip) {
+          if (gojo && incoming) {
+            // Ease off the filter before impact. Starting a windup late can
+            // otherwise move the racket through most of its arc in one frame.
+            const follow = 1 - Math.exp(-(34 + 85 * anticipation * meeting) * dt)
+            blend = mix(follow, 1, smooth(meeting, 0.48, 0.99))
+          } else if (meeting <= 0.94) {
+            blend = 1 - Math.exp(-(34 + 150 * (serve?.approach ?? 0) + 85 * anticipation) * dt)
+          }
+        }
         bat.quaternion.copy(lastOrientation.slerp(bat.quaternion, blend))
         lastTime = t
         lastPlayer = player
@@ -1016,6 +1034,14 @@ export function makeAthlete(scene, cpu) {
           h.z -= 0.107 * smooth(age, 0, 0.086) * (1 - smooth(age, 0.109, 0.264))
         }
         if (pose) h.lerp(pose.target.clone().sub(off), pose.armWeight)
+        // Keep a compact guard behind an approaching slow ball. This lets
+        // even a same-frame tap start close to the ball without an auto-hit.
+        if (gojo && incoming?.tracking && approaching && !serve && !airborne) {
+          const ready = smooth(distance, 0.12, 0.36) * (1 - smooth(distance, 0.71, 1.06))
+          const guard = v(clamp((ball.x - p.x) * side, -0.48, 0.72),
+            clamp(ball.y, 0.76, 1.56), 0.085 - distance)
+          h.lerp(guard.sub(off), 0.88 * ready)
+        }
         if (adjustment) h.addScaledVector(adjustment, serve.approach * serve.weight)
         h.z += 0.024 * kick
         if (freedom) {
@@ -1077,6 +1103,10 @@ export function makeAthlete(scene, cpu) {
             const min = 0.08 * tangent.length() + 0.009 * Math.abs(normal.y)
             if (center.y < min) h.addScaledVector(tangent, (min - center.y) / Math.max(0.01, tangent.y))
           }
+        }
+        if (gojo && incoming && !resetGrip && meeting < 0.5) {
+          const step = 10 * dt / Math.max(0.001, h.distanceTo(lastGrip))
+          blend = mix(Math.min(blend, step), blend, smooth(meeting, 0.1, 0.5))
         }
         h.copy(lastGrip.lerp(h, cheer ? 1 : blend))
         // Keep the pose out of both stroke smoothers so a windup or swing

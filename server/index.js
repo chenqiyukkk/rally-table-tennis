@@ -3,20 +3,21 @@ import { playerStore } from './players.js'
 import { createLobby } from './lobby.js'
 import { encodeSnapshot } from './snapshots.js'
 import { RankedGame } from './ranked.js'
-import { boardStore, cleanName } from './scores.js'
+import { boardStore } from './scores.js'
 import { isRankedLevel } from '../src/difficulty.js'
 import { join } from 'node:path'
 
 const players = playerStore(join(process.env.STATE_DIRECTORY || process.cwd(),'players.json'))
-const lobby = createLobby(players,send,(ws,game,seat,start)=>{
+const board = boardStore(join(process.env.STATE_DIRECTORY || process.cwd(),'rankings.json'))
+players.legacyName = board.legacyName
+const lobby = createLobby(players,send,(ws,game,seat,start,frame)=>{
   if(ws.readyState !== 1) return
   // Skip redundant snapshots for a slow client, never the scoring events.
   if(!start && !game.events.length && game.current.phase!=='over' && ws.bufferedAmount>16000) return
   if(ws.bufferedAmount>256000) return ws.terminate()
-  ws.send(encodeSnapshot(ws,game,seat,start))
+  ws.send(encodeSnapshot(ws,game,seat,start,frame))
 })
 const activeRanks = new Map()
-const board = boardStore(join(process.env.STATE_DIRECTORY || process.cwd(),'rankings.json'))
 // An opt-in phone preview shares its HTTP port with the regular room server.
 export const server = new WebSocketServer({
   ...(process.env.RALLY_PHONE_PREVIEW === '1' ? { noServer: true } : {
@@ -29,7 +30,8 @@ export const server = new WebSocketServer({
 })
 function send(ws, packet) {
   if (ws.readyState !== 1) return
-  if (ws.bufferedAmount < 64000 || packet.rating) ws.send(JSON.stringify(packet))
+  if (ws.bufferedAmount > 256000) return ws.terminate()
+  ws.send(JSON.stringify(packet))
 }
 function fail(ws, error) {
   send(ws, { error })
@@ -76,24 +78,26 @@ server.on('connection', (ws) => {
         send(ws,{ranks:board.list(msg.v)})
         return ws.close()
       }
-      if(msg.op==='rank-submit') {
-        const {level,name,mine,cpu}=msg.v||{}
-        try {
-          if(!board.record(level,name,mine,cpu))return fail(ws,'成绩格式无效')
-          send(ws,{saved:true,diff:mine-cpu})
-          return ws.close()
-        } catch {
-          return fail(ws,'成绩暂时无法保存')
-        }
-      }
+    }
+    if(msg.op==='rank-submit' || msg.op==='rank-join') {
+      if(!ws.profile) return fail(ws,'请先登录球员账号。')
+      const {level,mine,cpu}=msg.v||{}
+      const requestId = Number.isSafeInteger(msg.requestId) ? msg.requestId : undefined
+      const error = rankError => send(ws,{rankError,requestId})
+      if(!lobby.canRank(ws)) return error('请先离开联机球台。')
+      if(!isRankedLevel(level)) return error('仅高级和地狱可参加排位')
+      const name = ws.profile.name
       if(msg.op==='rank-join') {
-        const {level,name}=msg.v||{}
-        const nick=cleanName(name)
-        if(!isRankedLevel(level))return fail(ws,'仅高级和地狱可参加排位')
-        if(!nick)return fail(ws,'昵称只用文字、数字、空格或 . _ -，最多 16 字')
-        if(activeRanks.size>=8)return fail(ws,'排位球台已满，请稍后再试')
-        activeRanks.set(ws,{game:new RankedGame(level,nick,board,msg.athleteId,msg.equipment),since:now})
+        if(activeRanks.size>=8)return error('排位球台已满，请稍后再试')
+        activeRanks.set(ws,{game:new RankedGame(level,name,board,msg.athleteId,msg.equipment),since:now})
         return send(ws,{ranked:level})
+      }
+      // The score belongs to this session even if a stale client sent another name.
+      try {
+        if(!board.record(level,name,mine,cpu))return error('成绩格式无效')
+        return send(ws,{saved:true,diff:mine-cpu,requestId})
+      } catch {
+        return error('成绩暂时无法保存')
       }
     }
     if (msg.op==='ping') return send(ws,{pong:true})

@@ -82,7 +82,7 @@ function line(head, color, coords, widths, sides = 5) {
   obj.geometry.attributes.uv.array.fill(0)
 }
 
-function face(head, loose) {
+function face(head) {
   topology(head, skin, profile.length, 96, (i, j, a) => {
     const p = curvePoint(profile[j], a)
     const blush = 1 - 0.19 * exp(-((abs(p[0]) - 49) ** 2 + (p[1] + 41) ** 2) / 470)
@@ -98,25 +98,15 @@ function face(head, loose) {
       8,
     )
   stroke(
-    loose
-      ? [
-          [-21, -76],
-          [-13, -74],
-          [-4, -73.2],
-          [4, -73.5],
-          [12, -73.5],
-          [18, -74.3],
-          [22, -75.5],
-        ]
-      : [
-          [-24, -69],
-          [-20, -71.7],
-          [-8, -73.5],
-          [2, -73.8],
-          [11, -73],
-          [20, -71],
-          [25, -68],
-        ],
+    [
+      [-24, -69],
+      [-20, -71.7],
+      [-8, -73.5],
+      [2, -73.8],
+      [11, -73],
+      [20, -71],
+      [25, -68],
+    ],
     [0.22, 0.82, 0.92, 1.2, 1, 0.75, 0.18],
     0x683642,
   )
@@ -130,16 +120,15 @@ function face(head, loose) {
     [0.08, 1.35, 0.86, 0.09],
     0xe09f93,
   )
-  if (!loose)
-    stroke(
-      [
-        [-7, -76],
-        [-1, -76.5],
-        [4, -76],
-      ],
-      [0.2, 0.67, 0.06],
-      0xffefe2,
-    )
+  stroke(
+    [
+      [-7, -76],
+      [-1, -76.5],
+      [4, -76],
+    ],
+    [0.2, 0.67, 0.06],
+    0xffefe2,
+  )
   stroke(
     [
       [-7, -51],
@@ -290,7 +279,7 @@ function lock(head, p, width, azimuth, tone, flip = 1) {
   })
 }
 
-function hair(head, loose) {
+function hair(head) {
   // Main swept silhouette. Vary height and curl independently of the roots.
   const rings = [
     [14, 91, 103],
@@ -303,7 +292,7 @@ function hair(head, loose) {
   ]
   topology(head, 0xeaf1ff, rings.length, 36, (i, j, a) => {
     const [y, w, d] = rings[j]
-    return [w * sin(a), (y + 9 * (1 - cos(a))) * (loose ? 0.89 : 1), 9 - d * cos(a), 4, 0.16 + j * 0.04]
+    return [w * sin(a), y + 9 * (1 - cos(a)), 9 - d * cos(a), 4, 0.16 + j * 0.04]
   })
   // The cropped nape follows the skull under the band. Sink both ends
   // into the temples, leaving a clear strip of neck above the collar.
@@ -322,119 +311,6 @@ function hair(head, loose) {
     const notch = (7 * sin(a) ** 2 + 2.8 * sin(a * 19) + 1.9 * cos(13 * a)) * (1 - j / 5)
     return [w * sin(a) * r, y + notch, cz - d * cos(a) * r, 4, 0.035 + j * 0.037]
   })
-  if (loose) {
-    // Wind lifts the crown into overlapping, side-swept sheets.
-    for (let i = 0; i < 17; ++i) {
-      const x = 14 * (i - 8),
-        r = sin(7.12 * i),
-        k = cos(4.96 * i)
-      lock(
-        head,
-        [
-          [x * 0.33, 93, 16],
-          [x * 0.41 + 10, 161, -99 + 36 * k],
-          [x * 0.77 + 62, 134 + 29 * r, -109 + 19 * k],
-          [x * 0.69 + 103, 110 + 44 * r + 13 * k, -81 + 31 * k],
-        ],
-        31 + 10 * k,
-        x * 0.009,
-        1.26,
-        i % 2 ? 1 : -1,
-      )
-    }
-    for (let i = 0; i < 17; i++) {
-      const x = i * 10 - 75,
-        r = sin(2.68 * i),
-        k = cos(i * 5.56)
-      lock(
-        head,
-        [
-          [x * 0.6, 96, 12],
-          [x * 0.6 + 21, 168 + 17 * r, -83],
-          [x * 0.6 + 88, 118 + 46 * k, -138 + 44 * r],
-          [x * 0.6 + 121, 124 + 54 * k, -78 + 38 * r],
-        ],
-        13 + 7 * r,
-        x * 0.008,
-        1.01,
-        i % 2 ? 1 : -1,
-      )
-    }
-    // A shorter, windblown crown for the unmasked cut-in. Leave a gap
-    // above the lit eye, with one strand crossing the far brow.
-    for (let i = 0; i < 28; i++) {
-      const a = (tau * i) / 28,
-        x = sin(a),
-        z = -cos(a),
-        r = sin(i * 4.47)
-      const tip = 128 + 22 * cos(i * 5.75)
-      lock(
-        head,
-        [
-          [32 * x, 106, 26 * z],
-          [80 * x, 174 + 21 * r, 79 * z],
-          [110 * x - 17, 117 + 28 * r, 105 * z],
-          [tip * x + 30, 83 + 55 * r, tip * z + 22],
-        ],
-        31,
-        a,
-        1,
-        i % 2 ? 1 : -1,
-      )
-      if (z > -0.66)
-        lock(
-          head,
-          [
-            [77 * x, 78, 90 * z],
-            [102 * x, 46, 117 * z],
-            [106 * x - 3, 13, 110 * z],
-            [119 * x - 8, -14 + 29 * r, 106 * z + 21],
-          ],
-          20,
-          a,
-          0.96,
-        )
-    }
-    for (const [x, tx, y, z, w] of [
-      [-60, -112, -48, -58, 25],
-      [-53, -85, -19, -81, 24],
-      [-42, -68, -42, -101, 24],
-      [-25, -50, -17, -110, 28],
-      [-9, -29, -29, -119, 26],
-      [12, -6, -33, -120, 22],
-      [32, 13, -10, -119, 26],
-      [39, 57, 4, -117, 24],
-      [52, 72, -29, -99, 19],
-      [64, 93, -15, -86, 25],
-      [72, 97, -52, -54, 22],
-      [-10, -81, 20, -111, 19],
-      [18, -29, 1, -126, 18],
-      [31, 3, 13, -132, 20],
-      [48, 96, 30, -107, 22],
-      [-29, -8, -35, -113, 25],
-      [-12, -54, 2, -98, 33],
-      [15, 40, 0, -109, 25],
-      [5, 18, -25, -112, 21],
-      [49, 65, -35, -90, 18],
-      [-55, -78, -39, -88, 22],
-    ]) {
-      const a = x * 0.014
-      lock(
-        head,
-        [
-          [x * 0.63, 116, -26],
-          [x, 114, -126],
-          [tx + 31, 34, z - 17],
-          [tx, y, z],
-        ],
-        w * 1.37,
-        a,
-        1.08,
-        -1,
-      )
-    }
-    return
-  }
   // Break up the smooth cap visible between the swept-back tips.
   for (let i = -4; i <= 4; i++) {
     const x = i * 16,
@@ -566,17 +442,16 @@ function hair(head, loose) {
   }
 }
 
-// The two poses use identical facial proportions. Cache immutable vertices
-// across gallery, player and rival, but keep animation uniforms per seat.
-const heads = new Map()
-export function headGeometry(loose) {
-  if (!heads.has(loose)) {
+// The court and gallery share one masked mesh, with animation uniforms per seat.
+let geometry
+export function headGeometry() {
+  if (!geometry) {
     const head = new T.Group()
-    face(head, loose)
-    if (!loose) blindfold(head)
-    hair(head, loose)
+    face(head)
+    blindfold(head)
+    hair(head)
     combine(head)
-    heads.set(loose, head.children[0].geometry)
+    geometry = head.children[0].geometry
   }
-  return heads.get(loose)
+  return geometry
 }
