@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { createMeterMotion } from '../src/meter-motion.js'
+import { createMeterMotion, createPopAnimator } from '../src/meter-motion.js'
 
 test('live morale gains and losses animate symmetrically, independent of render frequency', () => {
   for (const target of [25, 75]) {
@@ -42,4 +42,41 @@ test('score changes, tactical breaks, skipping, restarts and reduced motion rend
   assert.equal(slide(69, 3.15, 'live', 5.95), 69)
   assert.equal(slide(77, 0.01, 'reset'), 77)
   assert.equal(slide(54, 0.01, 'live', null, undefined, true), 54)
+})
+
+test('asynchronous oncancel from an earlier pop animation never prevents cancelling a newer one on restart', () => {
+  const pendingCancels = []
+  const pop = {
+    animate() {
+      const anim = {
+        cancelled: false,
+        onfinish: null,
+        oncancel: null,
+        cancel() {
+          this.cancelled = true
+          // Mirror Web Animations API: oncancel fires asynchronously after cancel().
+          pendingCancels.push(() => this.oncancel?.())
+        },
+      }
+      return anim
+    },
+  }
+  const animator = createPopAnimator(pop)
+  const first = animator.play(1050)
+  assert.equal(animator.active, first)
+
+  // Second consecutive change cancels first and immediately starts second.
+  const second = animator.play(1050)
+  assert.equal(first.cancelled, true)
+  assert.equal(second.cancelled, false)
+  assert.equal(animator.active, second)
+
+  // First animation's delayed oncancel fires while second is still running.
+  while (pendingCancels.length) pendingCancels.shift()()
+  assert.equal(animator.active, second)
+
+  // Immediate restart must still cancel second so stale badges do not leak into the new match.
+  animator.cancel()
+  assert.equal(second.cancelled, true)
+  assert.equal(animator.active, null)
 })

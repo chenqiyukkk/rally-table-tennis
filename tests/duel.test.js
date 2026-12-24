@@ -276,3 +276,41 @@ test('playback stays monotonic without freezes or position snaps under 55-96 ms 
     assert.ok(maxSnap < 0.005, `expected zero player snap at ${fps} Hz, got ${maxSnap}`)
   }
 })
+
+test('delayed bounce snapshot does not rewind the playback clock when horizon shrinks from 160 ms to 90 ms', () => {
+  const m = new Match(['ma', 'fan'], 0)
+  Object.assign(m.current, {
+    phase: 'play', receiver: 1, time: 1, elapsed: 0, rally: 2, remaining: 1,
+    ball: { x: 0, y: 1.2, z: -0.9, vx: 0, vy: 0.4, vz: 4.5, top: 0, side: 0 },
+  })
+  const ws = { compact: true }, player = new Playback(), view = { online: true }
+  const first = JSON.parse(encodeSnapshot(ws, m, 0, true))
+  Object.assign(view, player.accept(first, 0))
+  // Extrapolate 133 ms into free flight (horizon = 160 ms -> ~1.07315 s at simRate 0.55).
+  let now = 0
+  while (now < 133) {
+    const step = Math.min(16, 133 - now)
+    now += step
+    player.render(view, now, step / 1000)
+  }
+  const beforeBounce = view.time
+  assert.ok(beforeBounce > 1.07, `expected free-flight time > 1.07, got ${beforeBounce}`)
+
+  // A delayed bounce snapshot arrives at 133 ms with time = 1.0125 and remaining = 0
+  // (whose new 90 ms post-bounce cap 1.0125 + 0.0495 = 1.062 is behind beforeBounce).
+  Object.assign(m.current, { remaining: 0, time: 1.0125, elapsed: 0.0125 })
+  const bounce = JSON.parse(encodeSnapshot(ws, m, 0))
+  Object.assign(view, player.accept(bounce, 133))
+  player.render(view, 149, 0.016)
+  assert.ok(view.time >= beforeBounce, `clock rewound on bounce: ${beforeBounce} -> ${view.time}`)
+  const afterBounce = view.time
+  player.render(view, 165, 0.016)
+  assert.ok(view.time >= afterBounce)
+
+  // Once snapshots catch up past the held clock, playback resumes advancing smoothly.
+  Object.assign(m.current, { time: 1.06, elapsed: 0.06 })
+  const caughtUp = JSON.parse(encodeSnapshot(ws, m, 0))
+  Object.assign(view, player.accept(caughtUp, 180))
+  player.render(view, 196, 0.016)
+  assert.ok(view.time > afterBounce)
+})

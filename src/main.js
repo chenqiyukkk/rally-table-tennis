@@ -52,6 +52,7 @@ import { setupTouch, touchEnabled } from './touch.js'
 import { setupControlSettings } from './control-settings.js'
 import { installTouchCopy, touchHint } from './touch-copy.js'
 import { trainingBall, resetBall, spinBall, spinLens, contactEffect, ballTrail } from './feedback.js'
+import { createResolutionScaler } from './resolution.js'
 const $ = (id) => document.getElementById(id)
 const touchMode = touchEnabled()
 if (touchMode) {
@@ -62,39 +63,17 @@ const scene = new T.Scene(),
   camera = new T.PerspectiveCamera(40, 1, 0.03, 42)
 const renderer = new T.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' })
 $('court').append(renderer.domElement)
-let renderScale = 1, frameSum = 0, frameCount = 0, lastScaleChange = 0, pendingScale = null
+const resolution = createResolutionScaler()
 function resize() {
   const pixelBudget = touchMode ? 1800000 : 3600000
-  renderer.setPixelRatio(renderScale * Math.min(devicePixelRatio, 1.65, Math.sqrt(pixelBudget / (innerWidth * innerHeight))))
+  renderer.setPixelRatio(resolution.scale * Math.min(devicePixelRatio, 1.65, Math.sqrt(pixelBudget / (innerWidth * innerHeight))))
   renderer.setSize(innerWidth, innerHeight)
   camera.aspect = innerWidth / innerHeight
   camera.updateProjectionMatrix()
 }
 function adaptResolution(now, seconds) {
   const midRally = game?.phase === 'play' || game?.phase === 'toss'
-  if (pendingScale != null && !midRally) {
-    renderScale = pendingScale
-    pendingScale = null
-    lastScaleChange = now
-    resize()
-    return
-  }
-  if (document.hidden || seconds < .002 || now-lastScaleChange < 3500) return
-  frameSum += seconds
-  if (++frameCount < 72) return
-  const average = frameSum / frameCount
-  frameSum = frameCount = 0
-  const scale = average > .0235 ? Math.max(.72,renderScale-.14)
-    : average < .0155 && now-lastScaleChange >= 8000 ? Math.min(1,renderScale+.07) : renderScale
-  if (Math.abs(scale-renderScale)<.01) return
-  // Defer WebGL framebuffer reallocation until between points so rallies never stall.
-  if (midRally) {
-    pendingScale = scale
-    return
-  }
-  renderScale = scale
-  lastScaleChange = now
-  resize()
+  if (resolution.step(now, seconds, midRally, document.hidden) != null) resize()
 }
 resize()
 window.addEventListener('resize', resize)
@@ -1802,7 +1781,7 @@ draw()
 // Warm only the new programs, without drawing or disabling error checks.
 whenIdle(async () => {
   const existing = new Set(renderer.info.programs)
-  const ready = renderer.compileAsync(scene, camera)
+  const ready = renderer.compileAsync(shotEffects, camera, scene)
   const added = renderer.info.programs.filter(program => !existing.has(program))
   await ready
   if (renderer.getContext().isContextLost()) return

@@ -2,7 +2,7 @@ import { Game } from './game.js'
 import { predict } from './physics.js'
 import { duelUI } from './duel.js'
 import { setupStandings } from './standings.js'
-import { Playback } from './playback.js'
+import { Playback, applySnapshot } from './playback.js'
 import { NetworkStats } from './network-stats.js'
 import { browserId } from './presence.js'
 import { fileProfiles, openFileDuel } from './file-duel.js'
@@ -121,14 +121,7 @@ export function multiplayer({ event, signal, freeze, switchGame, look, accountCh
     }
     const changed=(s.athleteId && s.athleteId!==g.athleteId)||s.rivalId!==g.rivalId
     if(s.timeout&&!g.timeout)g.stopInput()
-    // Apply only keys carried by this packet so Game setters (athleteId, equipment)
-    // do not re-run on every 24 ms rally patch.
-    const delta=data.state||data.patch
-    if(delta) for(const key of Object.keys(delta)) g[key]=s[key]
-    if(data.changes) for(const key of Object.keys(data.changes)) g[key]=s[key]
-    if(g.human!==s.human) g.human=s.human
-    if(g.ai!==s.ai) g.ai=s.ai
-    if(g.ball!==s.ball) g.ball=s.ball
+    applySnapshot(g, data, s)
     if (g.spectating) hall.score(g)
     if (g.isPvp) {
       voices.sync(0, g.human.emote, data.start && g.spectating)

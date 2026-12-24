@@ -5,6 +5,22 @@ import { sixEyesRate } from './gojo.js'
 import { bufferBrush, rallyChargeSeconds } from './game.js'
 
 const seats = ['human', 'ai']
+const syncedFields = [
+  'human', 'ai', 'ball', 'held', 'queue', 'charging',
+  'gojo', 'rivalGojo', 'review', 'diveCut', 'time', 'clock', 'elapsed',
+]
+
+// Apply only fields carried by a delta so Game setters (athleteId, equipment)
+// skip redundant work, while always restoring fields local preview or playback
+// interpolation can mutate even when a server delta omits them.
+export function applySnapshot(g, packet, s) {
+  const delta = packet.state || packet.patch
+  if (delta) for (const key of Object.keys(delta)) g[key] = s[key]
+  if (packet.changes) for (const key of Object.keys(packet.changes)) g[key] = s[key]
+  for (const key of syncedFields) {
+    if (key in s && g[key] !== s[key]) g[key] = s[key]
+  }
+}
 
 function decodeSnapshot(previous, packet) {
   if (packet.state) return packet.state
@@ -217,13 +233,11 @@ export class Playback {
     if (this.shown === null) this.shown = s.time + age * rate
     else {
       const error = target - this.shown
-      if (Math.abs(error) > 0.22 * rate) {
-        this.shown = target
-      } else {
-        const speed = rate > 0 ? clamp(1 + error / (0.14 * rate), 0.85, 1.18) : 1
-        const advanced = this.shown + Math.max(0, elapsed) * rate * speed
-        this.shown = clamp(Math.max(this.shown, advanced), s.time, s.time + horizon * rate)
-      }
+      const next = Math.abs(error) > 0.22 * rate
+        ? target
+        : this.shown + Math.max(0, elapsed) * rate * (rate > 0 ? clamp(1 + error / (0.14 * rate), 0.85, 1.18) : 1)
+      // Keep the displayed clock monotonic even when the bounce shrinks horizon from 160 ms to 90 ms.
+      this.shown = Math.max(this.shown, clamp(next, s.time, s.time + horizon * rate))
     }
     const t = this.shown - s.time
     const stepped = this.renderedSnap && this.renderedSnap !== s && this.prevSnap
