@@ -3,15 +3,25 @@ import { chromium } from 'playwright-core'
 import { pathToFileURL } from 'node:url'
 const browser = await chromium.launch({ channel: 'chrome', args: ['--enable-unsafe-swiftshader'] })
 try {
-  for (const [width, height] of [
+  for (const [width, height, touch = false] of [
     [1440, 860],
     [390, 700],
     [568, 320],
+    [667, 375],
+    [568, 320, true],
+    [667, 375, true],
+    [844, 390, true],
+    [896, 414, true],
   ]) {
-    const p = await browser.newPage({ viewport: { width, height } }),
+    const p = await browser.newPage({
+        viewport: { width, height },
+        hasTouch: touch,
+        isMobile: touch,
+        reducedMotion: 'reduce',
+      }),
       errors = []
     p.on('pageerror', (e) => errors.push(e.message))
-    await p.goto(pathToFileURL(process.cwd() + '/index.html').href)
+    await p.goto(pathToFileURL(process.cwd() + '/index.html').href + (touch ? '?touch=1' : ''))
     await p.locator('#homeMenu[open]').waitFor()
     const box = await p.locator('#homeMenu').boundingBox()
     assert.deepEqual(box, { x: 0, y: 0, width, height })
@@ -19,19 +29,41 @@ try {
     assert.ok(
       modes.x >= 0 && modes.x + modes.width <= width && modes.y >= 0 && modes.y + modes.height <= height,
     )
-    assert.equal(await p.locator('#homeMenu .mode-tile').count(), 8)
+    assert.equal(await p.locator('#homeMenu .mode-tile').count(), 9)
+    assert.ok(await p.locator('#homeCareer').isVisible())
     assert.ok(await p.locator('#homeHall').isVisible())
     assert.ok(await p.locator('#homeAccount').isVisible())
-    if (process.env.PREVIEW) await p.screenshot({ path: '.deploy/hall-home-' + width + '.jpg' })
+    if (touch) assert.ok(await p.locator('html.touch-play').count())
+    if (process.env.PREVIEW) {
+      await p.evaluate(() =>
+        Promise.all(
+          document
+            .getAnimations()
+            .filter((a) => a.effect.getTiming().iterations === 1)
+            .map((a) => a.finished.catch(() => {})),
+        ),
+      )
+      await p.screenshot({ path: '.deploy/hall-home-' + width + (touch ? '-touch.png' : '.jpg') })
+    }
     assert.equal(await p.locator('.mode-tile').last().getAttribute('id'), 'homeEquipment')
     const rail = await p.locator('.home-rail').boundingBox()
     const title = await p.locator('.mode-list').boundingBox()
     const roster = await p.locator('#homeCharacters').boundingBox()
     const equipment = await p.locator('#homeEquipment').boundingBox()
     const foot = await p.locator('.home-foot').boundingBox()
-    assert.ok(title.y > rail.y + rail.height)
+    const size = width + 'x' + height + (touch ? ' touch' : '')
+    assert.ok(title.y > rail.y + rail.height, size + ' overlaps the top bar')
     assert.ok(roster.y === equipment.y && roster.x + roster.width <= equipment.x)
-    assert.ok(equipment.y + equipment.height < foot.y)
+    assert.ok(equipment.y + equipment.height < foot.y, size + ' overlaps the footer')
+    assert.ok(modes.y + modes.height < foot.y, size + ' menu extends into footer')
+    if (touch) {
+      await p.tap('#homeCareer')
+      await p.locator('#careerMenu[open]').waitFor()
+      await p.tap('#careerBack')
+      assert.deepEqual(errors, [])
+      await p.close()
+      continue
+    }
     assert.ok(
       await p.locator('#homeTutorial').evaluate((e) => {
         const [r, g, b] = getComputedStyle(e)
@@ -94,7 +126,9 @@ try {
     assert.deepEqual(errors, [])
     await p.close()
   }
-  console.log('Desktop, portrait and landscape menus, equipment navigation, tutorial and solo transition passed.')
+  console.log(
+    'Nine menu entries, desktop, portrait, small touch landscape, equipment, tutorial and solo transition passed.',
+  )
 } finally {
   await browser.close()
 }

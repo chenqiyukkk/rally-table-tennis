@@ -9,7 +9,7 @@
       rel="icon"
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='15' fill='%230d262c'/%3E%3Ccircle cx='16' cy='16' r='13' fill='white'/%3E%3Cpath d='M5.61 23.81A13 13 0 0 0 26.39 8.19Z' fill='%23ffda36'/%3E%3C/svg%3E"
     />
-    <link rel="stylesheet" href="style.css?v=1.6.1" />
+    <link rel="stylesheet" href="style.css?v=2.0.0" />
   </head>
   <body>
     <main id="court" aria-label="乒乓球比赛场地"></main>
@@ -128,9 +128,13 @@
           <svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="10" r="6"/><path d="M5 28v-2a11 8 0 0 1 22 0v2Z"/></svg>
           <span><b id="accountTitle">球员登录</b><small id="accountName">登录 / 注册</small></span><i>06</i>
         </button>
+        <button id="homeCareer" class="mode-tile" aria-haspopup="dialog" aria-controls="careerMenu">
+          <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M8 4h16v7c0 7-4 10-8 10s-8-3-8-10zM8 7H3q0 9 6 9m15-9h5q0 9-6 9M16 21v6m-7 1h14"/></svg>
+          <span><b>生涯模式</b><small id="careerCaption">季前集训　/　出征选拔</small></span><i>07</i>
+        </button>
         <button id="homeCharacters" class="mode-tile setup-tile" aria-haspopup="dialog" aria-controls="characters">
           <img id="homePortrait" alt="" />
-          <span><b>角色选择</b><small id="homeCharacterName"></small></span><i>07</i>
+          <span><b>角色选择</b><small id="homeCharacterName"></small></span><i>08</i>
         </button>
         <button type="button" id="homeEquipment" class="mode-tile setup-tile" aria-haspopup="dialog" aria-controls="equipmentMenu">
           <svg id="shakeIcon" viewBox="0 0 28 28" aria-hidden="true">
@@ -143,7 +147,7 @@
               <path d="M6 15V5Q6 1 14 1T22 5V15Z" fill="var(--rubber)" stroke="#f0f6ff" stroke-width="1.4"/>
             </g>
           </svg>
-          <span><b>球拍装备</b><small id="homeBlade"></small></span><i>08</i>
+          <span><b>球拍装备</b><small id="homeBlade"></small></span><i>09</i>
         </button>
       </div>
     </section>
@@ -441,6 +445,105 @@
     <button id="campAdjust">调整训练</button><button id="campAgain" autofocus>再练一组</button>
   </div>
   <button id="campHome">返回主菜单</button>
+</dialog>
+<dialog id="careerMenu" aria-labelledby="careerTitle">
+  <div class="cr-head">
+    <button id="careerBack" type="button" aria-label="返回主菜单"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 5-7 7 7 7M3 12h18"/></svg>返回</button>
+    <h1 id="careerTitle">生涯模式</h1>
+    <span id="careerSave" role="status"></span>
+  </div>
+  <div class="cr-body">
+    <div class="cr-layout">
+      <div class="cr-left">
+        <div class="cr-poster" id="careerPoster">
+          <svg class="cr-paddles" viewBox="0 0 180 170" aria-hidden="true">
+            <defs>
+              <linearGradient id="crWood" x2="1" y2="0"><stop stop-color="#935029"/><stop offset=".26" stop-color="#efab61"/><stop offset=".8" stop-color="#ffdc94"/><stop offset="1" stop-color="#bc743e"/></linearGradient>
+              <linearGradient id="crRed" x2=".8" y2="1"><stop stop-color="#ff8570"/><stop offset=".5" stop-color="#fa4549"/><stop offset="1" stop-color="#ba163e"/></linearGradient>
+              <linearGradient id="crDark" x2=".75" y2="1"><stop stop-color="#506387"/><stop offset=".4" stop-color="#233857"/><stop offset="1" stop-color="#0a182e"/></linearGradient>
+              <radialGradient id="crBall" cx=".33" cy=".28" r=".8"><stop stop-color="#fff"/><stop offset=".55" stop-color="#f6fbff"/><stop offset="1" stop-color="#a3c9ed"/></radialGradient>
+              <g id="crRacket">
+                <path d="M-14 7Q-7 29-12 63Q0 68 12 63Q7 29 14 7Z" fill="url(#crWood)" stroke="#683e2b" stroke-width="1.6"/>
+                <path d="M-5 13Q-2 40-6 64H6Q2 40 5 13Z" fill="#173a62"/>
+                <path d="M-1.5 20H1.5V64H-1.5Z" fill="#70cbf7"/>
+                <path d="M-12 17C-63 -3-54 -87 0 -87S63 -3 12 17L10 23H-10Z" fill="#743032"/>
+                <path d="M-12 13C-63 -7-54 -91 0 -91S63 -7 12 13L10 19H-10Z" fill="#ffd99c"/>
+                <path d="M-21 4C-56 -20-46 -89 0 -89S56 -20 21 4Z"/>
+                <path d="M-40 -36Q-37 -83 1 -85Q-29 -78 -40 -36" fill="#fff" opacity=".28"/>
+              </g>
+            </defs>
+            <use href="#crRacket" transform="translate(87 103) rotate(-39) scale(.91)" fill="url(#crDark)"/>
+            <use href="#crRacket" transform="translate(92 104) rotate(38)" fill="url(#crRed)"/>
+            <circle cx="88" cy="24" r="14" fill="url(#crBall)"/>
+          </svg>
+          <svg class="cr-cup" viewBox="0 0 176 190" aria-hidden="true">
+            <defs>
+              <linearGradient id="cupGold"><stop stop-color="#cb7c21"/><stop offset=".18" stop-color="#ffdf83"/><stop offset=".36" stop-color="#fffaaf"/><stop offset=".57" stop-color="#eda432"/><stop offset=".8" stop-color="#fff4af"/><stop offset="1" stop-color="#c0832c"/></linearGradient>
+              <linearGradient id="cupBand" x2="0" y2="1"><stop stop-color="#fff1a5"/><stop offset="1" stop-color="#b36422"/></linearGradient>
+            </defs>
+            <path d="M43 28H10q0 57 50 62m73-62h33q0 57-50 62" fill="none" stroke="url(#cupGold)" stroke-width="10"/>
+            <path d="M77 102h22c-5 18-2 30 14 38v8H63v-8c16-8 19-20 14-38Z" fill="url(#cupGold)"/>
+            <path d="M32 15H144q-1 87-56 100Q33 102 32 15Z" fill="url(#cupGold)"/>
+            <path d="M35 26h105q-4 51-35 68 16-24 17-68H35" fill="#ae571c" opacity=".38"/>
+            <rect x="28" y="9" width="120" height="13" rx="5" fill="url(#cupBand)"/>
+            <path d="m88 37 7 16 18 2-13 12 4 18-16-9-16 9 4-18-13-12 18-2Z" fill="#905222" opacity=".73"/>
+            <path d="M52 146h72l9 26H43Z" fill="#102849" stroke="#819dad" stroke-width="2"/>
+            <rect x="63" y="151" width="50" height="14" rx="2" fill="url(#cupGold)"/>
+            <path d="M39 172h98l3 9H36Z" fill="url(#cupGold)"/>
+          </svg>
+          <div class="cr-kicker" id="careerSeason"></div>
+          <h2 id="careerLeague"></h2>
+          <div id="careerRecord"></div>
+        </div>
+        <div id="careerWeeks" aria-label="赛季进度"></div>
+        <div class="cr-fixture">
+          <div class="cr-kicker" id="careerRound"></div>
+          <h3 id="careerMatch"></h3>
+          <p id="careerOutlook"></p>
+          <div class="cr-loadout" id="careerLoadout"></div>
+          <button id="careerStats" type="button" aria-haspopup="dialog" aria-controls="careerBuild">
+            <span id="careerCompare"></span><strong id="careerEdit"></strong>
+          </button>
+          <button id="careerPlay" autofocus></button>
+          <button id="careerPractice" type="button" hidden></button>
+        </div>
+      </div>
+      <div class="cr-right">
+        <section class="cr-report" aria-live="polite">
+          <div><strong id="careerChapter"></strong><h3 id="careerHeadline"></h3></div>
+          <p id="careerNews"></p>
+        </section>
+        <div class="cr-tabs" role="group" aria-label="生涯详情">
+          <button data-career-tab="ranking">排名</button><button data-career-tab="calendar">赛程</button>
+          <button data-career-tab="records">历届</button><button data-career-tab="rules">赛制</button>
+        </div>
+        <div id="careerDetail"></div>
+      </div>
+    </div>
+    <div class="cr-foot"><span>每局结束自动保存 · 中途退出后从本局开头继续</span><button id="careerReset">重置生涯</button></div>
+  </div>
+</dialog>
+<dialog id="careerBuild" aria-labelledby="buildTitle">
+  <div class="cb-top">
+    <div><div class="cr-kicker" id="buildStage"></div><h2 id="buildTitle"></h2></div>
+    <button id="buildClose" aria-label="返回赛季">×</button>
+  </div>
+  <div class="cb-content">
+    <div class="cb-totals">
+      <div><span>我方</span><b id="buildTotal"></b></div>
+      <span id="buildBalance"></span>
+      <div id="buildRival"><b id="buildOther"></b><span id="buildClub"></span></div>
+    </div>
+    <div id="buildPresets" role="group" aria-label="开局打法"></div>
+    <div id="buildRows"></div>
+    <div id="buildTools">
+      <strong id="buildLeft" role="status"></strong>
+      <button id="buildClear"></button>
+      <button id="buildAuto">均衡补齐</button>
+    </div>
+    <p id="buildHint"></p>
+    <button id="buildSave"></button>
+  </div>
 </dialog>
 <dialog id="soloMenu" class="rally-menu">
   <div class="solo-heading"><div><p class="menu-eyebrow">02　/　SOLO MATCH</p><h1>人机对战</h1></div><button id="soloBack">← 主菜单</button></div>
@@ -966,6 +1069,6 @@
       </details>
       <div id="actions"><button id="restart">重新开局</button><button id="resume">继续比赛</button></div>
     </dialog>
-  <script src="rally.js?v=1.6.1"></script>
+  <script src="rally.js?v=2.0.0"></script>
   </body>
 </html>

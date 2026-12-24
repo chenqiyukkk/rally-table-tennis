@@ -1,5 +1,6 @@
 import {createLessons,homeControls} from './coach.js'
 import { setupUpdates } from './updates.js'
+import { setupCareer } from './career-ui.js'
 import { HELL_LEVEL, isRankedLevel, levelNames, rankedLevels } from './difficulty.js'
 import { localSoloBoard } from './solo-board.js'
 import { rememberRankedPick, setupSoloPicks } from './rank-loadout.js'
@@ -25,7 +26,7 @@ import { diveCamera } from './dive-view.js'
 import { makeArena, mesh, shadow, material, PI } from './arena.js'
 import { predictedContact, prepareStroke } from './capture.js'
 import { makeAthlete } from './athlete.js'
-import { athlete, opponentOf, handedness, extraReach, captainSkill, shoutSkill } from './characters.js'
+import { athlete, opponentOf, playerModel, rivalModel, handedness, extraReach, captainSkill, shoutSkill } from './characters.js'
 import { setupRoster, showPlayers, skillHud } from './roster.js'
 import { setupEquipment } from './equipment-ui.js'
 import { normalizeEquipment, equippedServe, isLongPips, longPipsLabel, penBackhand } from './equipment.js'
@@ -190,6 +191,7 @@ function event(name, val) {
       tone(332, 0.15, 0.48, 'triangle', 0.22)
     }
     if (game.phase === 'over' && !game.training) pointer.leave()
+    if (game.career && game.phase === 'over') career.finish(game)
     if (game.localRank && game.phase === 'over') submitLocalRank(game)
     tone(val > 0 ? 660 : 430, 0.13, 0.24)
     tone(val > 0 ? 990 : 290, 0.11, 0.26, 'sine', 0.107)
@@ -209,6 +211,11 @@ function event(name, val) {
 const solo = new Game(event),
   look = new ViewMotion()
 let game = solo
+function configuredSolo() {
+  solo.assist = $('assist').checked
+  solo.easyServe = $('easyServe').checked
+  return solo
+}
 const equipmentKey = 'rally.equipment'
 let storedEquipment, selectedId
 try { storedEquipment = JSON.parse(localStorage.getItem(equipmentKey)) } catch {}
@@ -346,7 +353,7 @@ const net = multiplayer({
     $('soloMenu').close()
     $('lessonPanel').hidden = true
     pointer.leave()
-    game = next || solo
+    game = next || configuredSolo()
     document.body.classList.toggle('pvp', game.isPvp)
     $('pingMs').textContent = game.isPvp ? '测速中' : ''
     $('online').title = game.isPvp ? '服务器往返延迟 · 点击打开联机设置' : '联机对战'
@@ -423,7 +430,7 @@ function control(op, v, motion) {
   if (op === 'challenge') game.challenge()
   if (op === 'cycle') game.cycle(v)
 }
-$('online').onclick = () => (game.online || game.localRank ? menu() : net.open())
+$('online').onclick = () => (game.online || game.localRank || game.career ? menu() : net.open())
 function previewServe(g, y = zone.ideal) {
   return equippedServe(g.equipment, serviceStroke(
     g.launch?.kind ?? g.kind,
@@ -458,13 +465,13 @@ function hud(elapsed = 0) {
   set('formatLabel', g.isPvp ? $('roomName').textContent + ' · 11 分制' :
     multi ? '第 ' + (series.scores.length + Number(g.phase !== 'over')) + ' 局' : '11 分制')
   if (multi) {
-    set('seriesMode', 'BO' + series.bestOf + '　先赢 ' + series.target + ' 局')
+    set('seriesMode', g.career ? '高级 · BO3' : 'BO' + series.bestOf + '　先赢 ' + series.target + ' 局')
     set('seriesWins', '局分  ' + series.wins.join(' ∶ '))
   }
   $('middle').classList.toggle('playing', g.phase === 'play' || g.phase === 'toss')
   set('me', g.score[0])
   set('them', g.score[1])
-  if (!g.isPvp) set('opponent', g.hell ? '地狱' : '电脑')
+  if (!g.isPvp) set('opponent', g.career?.club || (g.hell ? '地狱' : '电脑'))
   skillHud(g, set, gojoHud)
   myCaption(g.phase === 'over' ? null : p.emote)
   rivalCaption(g.phase === 'over' ? null : g.ai.emote)
@@ -819,7 +826,7 @@ function draw(elapsed = 0) {
   const style = g.launch?.kind ?? g.kind
   const preview = setup && g.server === 1 ? previewServe(g) : null
   const incoming = prepareStroke(g)
-  const player = athlete(g.athleteId), rival = opponentOf(g)
+  const player = playerModel(g), rival = rivalModel(g)
   const dir = g.direction
   const emoteEyes = human(
     p,
@@ -1110,6 +1117,7 @@ $('menu').oncancel = (e) => {
 }
 $('close').onclick = $('resume').onclick = resume
 $('restart').onclick = () => {
+  if (game.career) return openCareer()
   if (game instanceof Camp) return startCamp(game.settings)
   if (game.localRank) return openHome()
   if (game.online) return leaveTable()
@@ -1157,7 +1165,7 @@ function setPracticeLevel(i) {
 }
 options.forEach((button, i) => {
   button.onclick = () => {
-    if (game.training || game.online || game.ranked || game.level === i) return
+    if (game.training || game.online || game.ranked || game.career || game.level === i) return
     const changeOpponent = game.level === HELL_LEVEL || i === HELL_LEVEL
     if (changeOpponent && (game.phase !== 'ready' || game.score.some(Boolean) || game.series.scores.length) &&
         !window.confirm('切换地狱难度将更换对手，并从 0 比 0 重开整场比赛。确认切换吗？')) return
@@ -1291,7 +1299,7 @@ const home = $('homeMenu'), soloMenu = $('soloMenu'), panel = $('lessonPanel')
 const activeLesson = () => game instanceof Tutorial
 export function currentMode() {
   if ($('lobby').open || game.online || net.inHall) return 'pvp'
-  if (home.open || soloMenu.open || $('campMenu').open) return 'menu'
+  if (home.open || soloMenu.open || $('campMenu').open || $('careerMenu').open) return 'menu'
   if (activeLesson()) return 'tutorial'
   if (game instanceof Camp) return 'camp'
   return game.ranked ? 'rank' : 'solo'
@@ -1310,11 +1318,12 @@ function showResult(g) {
     document.body.classList.remove('in-domain', 'gojo-cheer')
     pointer.leave()
     g.stopInput()
-    result.style.setProperty('--mine', athlete(g.athleteId).color)
-    result.style.setProperty('--rival', opponentOf(g).color)
-    const opponent = g.isPvp ? g.rivalName || '对手' : g.hell ? '码农' : '电脑'
+    result.style.setProperty('--mine', playerModel(g).color)
+    result.style.setProperty('--rival', rivalModel(g).color)
+    const opponent = g.career?.club || (g.isPvp ? g.rivalName || '对手' : g.hell ? '码农' : '电脑')
     const series = g.series, multi = series.bestOf > 1
     set('resultStage', multi ? 'BO' + series.bestOf + '　·　' + (g.hasNextGame ? '第 ' + series.scores.length + ' 局结束' : '全场结束') : '本局结束')
+    if (g.career) set('resultStage', g.career.stage + (g.hasNextGame ? ' · 局间' : ' · 完赛'))
     set('resultTitle', g.hasNextGame ? (g.winner === 1 ? '你拿下这局' : opponent + '拿下这局') : g.winner === 1 ? '你赢了！' : opponent + '获胜')
     set('resultOpponent', opponent)
     const [me, them] = multi ? series.wins : g.score
@@ -1342,7 +1351,8 @@ function showResult(g) {
     set('likeLabel',g.liked?'已点赞':g.likePending?'保存中…':'给对手点赞')
     set('resultLikes',g.likeError || ('我方获赞 '+g.myLikes+'　·　对手获赞 '+g.rivalLikes))
   }
-  const message = g.ranked ? g.rankMessage || '正在记录净得分…' : g.cause + (g.rally ? ' · ' + g.rally + ' 拍' : '')
+  const stale = g.career && career.conflictMessage
+  const message = stale || g.career?.message || (g.ranked ? g.rankMessage || '正在记录净得分…' : g.cause + (g.rally ? ' · ' + g.rally + ' 拍' : ''))
   const forfeit = g.rated && ['中途退出','发球超时'].includes(g.cause)
   set('reason', forfeit ? (g.winner === 1 ? '对手' : '我方') + g.cause + ' · 弃权判负'
     : g.disconnected && !g.rated ? '对手已离开房间' : message)
@@ -1358,8 +1368,8 @@ function showResult(g) {
   }
   $('rankRetry').hidden = !g.localRank || !g.rankFailed
   $('rematch').disabled = !!(friend && (g.voted || g.disconnected || g.waiting))
-  const next = g.hasNextGame ? '下一局 · ' + (g.series.opener === 1 ? '我方先发' : '电脑先发')
-    : g.series.bestOf > 1 ? '再来一场' : '再来一局'
+  const next = stale ? '重新载入赛季' : g.hasNextGame ? '下一局 · ' + (g.series.opener === 1 ? '我方先发' : '电脑先发')
+    : g.career ? '返回赛季' : g.series.bestOf > 1 ? '再来一场' : '再来一局'
   set('rematch', g.disconnected ? '房间已关闭' : g.voted ? '等待对手同意' : g.requested ? '接受再战' : friend ? '邀请再战' : next)
 }
 $('rematch').onclick = () => {
@@ -1371,6 +1381,7 @@ $('rematch').onclick = () => {
     return net.profile ? next() : net.rankAccount(next, game.localRank.name)
   }
   if (game.online) return net.leave()
+  if (game.career && (!game.hasNextGame || !career.isCurrent())) return openCareer()
   if (!game.nextGame()) game.reset()
   beginMode()
 }
@@ -1392,7 +1403,9 @@ function openHome() {
   $('campMenu').close()
   $('campResult').close()
   if (game.online) net.leave()
-  if (game.training || game.localRank) game = solo
+  if (game.training || game.localRank || game.career) game = configuredSolo()
+  document.body.classList.remove('career-playing')
+  $('careerMenu').close()
   $('campBoard').hidden = $('campPauseEdit').hidden = true
   $('scoreboard').hidden = false
   set('resume', '继续比赛')
@@ -1408,8 +1421,10 @@ function openHome() {
 }
 function beginMode() {
   resetMatchEffects()
-  if (!game.localRank) game.athleteId = selectedId
-  if (!game.training && !game.online && !game.ranked) set('restart', game.series.bestOf > 1 ? '整场重开' : '重新开局')
+  if (!game.localRank && !game.career) game.athleteId = selectedId
+  if (game.career) set('restart', '返回赛季')
+  else if (!game.training && !game.online && !game.ranked) set('restart', game.series.bestOf > 1 ? '整场重开' : '重新开局')
+  document.body.classList.toggle('career-playing', !!game.career)
   showPlayers(game)
   result.close()
   home.close()
@@ -1422,6 +1437,33 @@ function beginMode() {
   event('reset')
   unlock()
 }
+const career = setupCareer({
+  home: openHome,
+  pick: () => ({ athleteId: selectedId, equipment: solo.equipment }),
+  start(entry) {
+    game = new Game(event)
+    game.career = entry
+    // Use standard reach and strokes for both seats, retaining the selected hand.
+    game.athleteId = handedness(entry.athleteId) === -1 ? 'dazuo' : 'ma'
+    game.equipment = entry.equipment
+    game.rivalId = 'fan'
+    game.rivalEquipment = entry.rivalEquipment
+    game.assist = $('assist').checked
+    game.easyServe = $('easyServe').checked
+    game.reset(3)
+    game.credits = [...entry.credits]
+    for (const score of entry.scores) game.series.record(score)
+    if (entry.scores.length) game.newGame()
+    $('difficulty').parentElement.hidden = true
+    beginMode()
+  },
+})
+function openCareer() {
+  if (game.career) openHome()
+  home.close()
+  career.open()
+}
+$('homeCareer').onclick = openCareer
 const showCamp = campMenu(startCamp, () => {
   $('campMenu').close()
   if (game instanceof Camp && !game.done) resume()
@@ -1528,7 +1570,7 @@ for (const button of formatButtons) button.onclick = () => {
     'BO' + bestOf + ' · ' + button.querySelector('small').textContent + '，每局 11 分')
 }
 $('soloPractice').onclick = () => {
-  game = solo
+  game = configuredSolo()
   setPracticeLevel(soloLevel)
   game.reset(bestOf)
   beginMode()
