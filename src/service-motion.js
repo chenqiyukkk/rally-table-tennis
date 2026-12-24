@@ -1,6 +1,6 @@
 import { Vector3, MathUtils, Matrix4, Quaternion } from 'three'
 import { clamp, mix } from './physics.js'
-import { styles, tossHeight, zone } from './motion.js'
+import { handDrop, palmGap, serveCrouch, serveHoldY, styles, tossHeight, zone } from './motion.js'
 const v = (...args) => new Vector3(...args)
 const smooth = MathUtils.smoothstep
 
@@ -8,14 +8,14 @@ const smooth = MathUtils.smoothstep
 const demoCharge = 0.58
 const height = tossHeight(demoCharge)
 const initial = Math.sqrt(19.62 * height)
-export const demoFlight = (initial + Math.sqrt(initial ** 2 - 19.62 * (zone.ideal - 1.13))) / 9.81
+export const demoFlight = (initial + Math.sqrt(initial ** 2 - 19.62 * (zone.ideal - serveHoldY))) / 9.81
 export function demoServe(age) {
   const t = Math.max(0, age + demoFlight)
   const rise = t * (initial - 4.905 * t)
   return {
     phase: t === 0 ? 'ready' : 'toss',
     charge: demoCharge * clamp(1 + (age + demoFlight) / 0.45, 0, 1),
-    y: 1.13 + rise,
+    y: serveHoldY + rise,
     vy: t === 0 ? 0 : initial - 9.81 * t,
     progress: rise / height,
   }
@@ -121,7 +121,11 @@ export function hookTransfer(body, beat, time, compact) {
 // the top gave two different hand positions on consecutive frames.
 export function tossPhase(ball, toss) {
   if (ball.vy === 0 && toss <= 0) return 0
-  const launch = Math.sqrt(ball.vy ** 2 + 19.62 * Math.max(0, ball.y - 1.13))
+  // With a low release the ball reaches the striking zone before falling
+  // all the way back to the palm. Finish the recorded downswing there.
+  const origin = ball.originY ?? serveHoldY
+  const base = ball.vy < 0 && origin < serveHoldY ? zone.ideal : origin
+  const launch = Math.sqrt(ball.vy ** 2 + 19.62 * Math.max(0, ball.y - base))
   return clamp(1 - ball.vy / Math.max(0.01, launch), 0, 2)
 }
 
@@ -140,7 +144,7 @@ export function serviceBeat(capture, serving, ball, toss, stance, compact, wind)
   const clear = stance === 2 ? smooth(progress, 0.722, 2) : smooth(progress, 0.37, 1.48)
   const open = 1 - smooth(progress, 0.46, 1.49)
   const rise = smooth(progress, 0, 0.48) * (1 - smooth(progress, 0.48, 1.46))
-  const palm = v(styles[stance].offset, 1.089, -0.46)
+  const palm = v(styles[stance].offset, serveHoldY - palmGap, -0.46)
   // Lift the palm first, then sweep to the non-playing side and fold
   // towards the ribs. Never use the descending ball as an arm target.
   const side = stance === 0,
@@ -154,7 +158,7 @@ export function serviceBeat(capture, serving, ball, toss, stance, compact, wind)
     const tossReach = smooth(progress, 0, 0.77) * (1 - smooth(progress, 0.65, 1.69))
     // Energy stays constant on both halves of the toss. A high
     // release leaves time to extend the empty palm before clearing it.
-    const height = ball.y - 1.13 + ball.vy ** 2 / 19.62
+    const height = ball.y - (ball.originY ?? serveHoldY) + ball.vy ** 2 / 19.62
     const tall = smooth(height, 0.35, 0.74)
     const reach = smooth(progress, 0, 0.86) * (1 - smooth(progress, 0.86, 1.73))
     palm.x += mix(0.159 * tossReach, 0.43 * reach, tall)
@@ -190,7 +194,8 @@ export function serveCamera(camera, player, ball, kind, toss, age, setup, direct
   const tilt = eyes.yaw
   const x = player.x + eyes.x * direction
   const z = player.z + eyes.z
-  const eyeHeight = 1.377 + (kind === 1 ? -0.059 : 0) + 0.063 * rise
+  const dip = setup ? handDrop * serveCrouch(player.crouch, toss, ball.vy) : 0
+  const eyeHeight = 1.377 + (kind === 1 ? -0.059 : 0) + 0.063 * rise - dip
   const d = Math.hypot(s.offset - eyes.x, player.z - 0.46 - z)
   const pitch = Math.atan2((setup ? ball.y : player.swing.y) - eyeHeight, d)
   // The low hook draw would otherwise sit underneath the power meter.

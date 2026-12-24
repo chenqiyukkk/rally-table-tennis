@@ -36,9 +36,8 @@ export function rememberRankedPick(mode, name, { athleteId, equipment }) {
 
 // The solo form shares a screen with practice. Keep its editable match
 // choices separate so restoring a ranked game never changes the home kit.
-export function setupSoloPicks(roster, editor, defaults) {
+export function setupSoloPicks(roster, editor, defaults, accountName) {
   const $ = id => document.getElementById(id)
-  const input = $('rankName')
   let owner, draft, unnamed
   function render() {
     const profile = athlete(draft.athleteId)
@@ -50,7 +49,7 @@ export function setupSoloPicks(roster, editor, defaults) {
     $('rankBack').style.backgroundColor = draft.equipment.backhand?.color ?? ''
   }
   function restore() {
-    const next = playerKey(input.value)
+    const next = playerKey(accountName())
     if (owner !== next) {
       owner = next
       draft = lastRankedPick('solo', owner) ?? unnamed
@@ -60,12 +59,11 @@ export function setupSoloPicks(roster, editor, defaults) {
   }
   function edit(change) {
     draft = { ...draft, ...change }
-    // Allow selecting a character and racket before entering a nickname.
+    // Allow selecting a character and racket before signing in.
     if (!owner) unnamed = draft
     render()
   }
   const choose = athleteId => edit({ athleteId })
-  input.addEventListener('input', restore)
   $('rankCharacter').onclick = () => roster.open(athlete(draft.athleteId), choose, draft.equipment)
   $('rankEquipment').onclick = () => editor.openPick(
     draft.equipment, equipment => edit({ equipment }), athlete(draft.athleteId), true)

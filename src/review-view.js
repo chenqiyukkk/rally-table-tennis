@@ -1,5 +1,6 @@
 import { Vector3, MathUtils } from 'three'
 import { clamp, mix } from './physics.js'
+import { crouchTiming, serveHoldY } from './motion.js'
 import { handedness } from './characters.js'
 import { replayTiming } from './review.js'
 
@@ -60,13 +61,16 @@ export function drawReview(g, camera, ball, drawPlayer, profile, reduced) {
   const u = Math.min(1, r.age / replayTiming.contact)
   const time = launch.contactTime * u
   const tossing = u < 1
-  const b = { ...hit, vx: 0, vz: 0, vy: launch.velocity - 9.81 * time }
-  if (tossing) b.y = 1.13 + time * (launch.velocity - 4.905 * time)
+  const originY = launch.originY ?? serveHoldY
+  const b = { ...hit, originY, vx: 0, vz: 0, vy: launch.velocity - 9.81 * time }
+  if (tossing) b.y = originY + time * (launch.velocity - 4.905 * time)
+  const depth = launch.crouch ?? 0
   const p = { x: hit.originX, z: hit.originZ, vx: 0, vz: 0, phase: 0, grip: hit.hand,
+    crouch: launch.rising ? Math.max(0, depth - time / crouchTiming.rise) : depth,
     swing: tossing ? null : hit, wind: tossing ? launch.wind : 0 }
   const plan = { ...launch.stroke, phase: 'toss', hook: launch.hook, contactY: hit.y }
   drawPlayer(p, b, hit.time - (launch.contactTime - time), false, tossing,
-    clamp((b.y - 1.13) / launch.height, 0, 1), launch.kind, launch.draw ?? launch.charge,
+    clamp((b.y - originY) / launch.height, 0, 1), launch.kind, launch.draw ?? launch.charge,
     plan, null, null, profile.track, profile.id, null, s === 1 ? g.equipment : g.rivalEquipment)
   ball.position.set(b.x, b.y, b.z)
   const zoom = reduced ? 1 : MathUtils.smoothstep(r.age, 0.77, 1.49)
@@ -77,7 +81,7 @@ export function drawReview(g, camera, ball, drawPlayer, profile, reduced) {
     mix(1.51, eye.y, zoom),
     mix(hit.z - s * 2.35, eye.z * s, zoom),
   )
-  camera.lookAt(mix((p.x + b.x) / 2, b.x, zoom), mix(1.23 + (b.y - 1.13) * 0.55, b.y + 0.03, zoom), b.z)
+  camera.lookAt(mix((p.x + b.x) / 2, b.x, zoom), mix(1.23 + (b.y - serveHoldY) * 0.55, b.y + 0.03, zoom), b.z)
   // Crop from the saved eye without dollying closer, which changes parallax.
   const closeup = 2 * Math.atan(0.35 / camera.position.distanceTo(ball.position)) * 180 / Math.PI
   camera.fov = mix(41 + launch.height * 10, closeup, zoom) * Math.max(1, Math.min(1.55, 0.95 / camera.aspect))

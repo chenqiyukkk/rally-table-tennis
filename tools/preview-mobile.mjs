@@ -51,7 +51,7 @@ web.listen(local ? 0 : 18765, address)
 await once(web, 'listening')
 const host = address + ':' + web.address().port
 process.env.RALLY_ORIGIN = 'http://' + host
-process.env.STATE_DIRECTORY = fileURLToPath(state)
+process.env.STATE_DIRECTORY = (local && process.env.RALLY_TEST_STATE) || fileURLToPath(state)
 process.env.RALLY_PHONE_PREVIEW = '1'
 const { server } = await import('../server/index.js')
 web.on('upgrade', (req, socket, head) => {

@@ -155,9 +155,12 @@ export function homeControls(home, toggleSound) {
       e.preventDefault()
       const i = (choices.length + current + (e.key === 'ArrowUp' ? -1 : 1)) % choices.length
       choices[i].focus()
-    } else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && e.target.matches('.setup-tile')) {
-      e.preventDefault()
-      get(e.key === 'ArrowLeft' ? 'homeCharacters' : 'homeEquipment').focus()
+    } else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && e.target.matches('.mode-tile')) {
+      const row = choices.filter(btn => btn.offsetTop === e.target.offsetTop)
+      if (row.length > 1) {
+        e.preventDefault()
+        row[e.key === 'ArrowLeft' ? 0 : row.length - 1].focus()
+      }
     } else if (e.key === 'Enter' && (e.target === home || e.target.matches('.mode-tile'))) {
       e.preventDefault()
       choices[current].click()

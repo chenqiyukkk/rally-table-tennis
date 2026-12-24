@@ -25,6 +25,16 @@ export function createBoard(loaded, persist) {
     data=next
   }
   return {
+    // Older solo-only players had a leaderboard row but no PVP profile.
+    // Preserve the stored spelling. Retired tables remain read-only.
+    legacyName(input) {
+      const key = cleanName(input).toLowerCase()
+      if (!key) return
+      for (const level of [...rankedLevels, 1]) {
+        const row = data[level]?.find(r => cleanName(r?.name).toLowerCase() === key)
+        if (row) return cleanName(row.name)
+      }
+    },
     list(level) { return isRankedLevel(level) ? data[level].slice(0,20) : [] },
     records(level) { return isRankedLevel(level) ? data[level].slice() : [] },
     remove({level,name,at,mine,cpu}) {

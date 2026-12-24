@@ -21,20 +21,24 @@ const { outputFiles } = await build({
 })
 const browser = await chromium.launch({ channel: 'chrome', args: ['--enable-unsafe-swiftshader'] })
 try {
-  const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, reducedMotion: 'reduce' })
-  page.setDefaultTimeout(12000)
+  const context = await browser.newContext({
+    viewport: { width: 1280, height: 720 },
+    reducedMotion: 'reduce',
+  })
+  context.setDefaultTimeout(12000)
+  const page = await context.newPage()
   const errors = []
   page.on('pageerror', (e) => {
     errors.push(e.message)
     console.error(e.message)
   })
-  await page.route('http://localhost/**', (r) => {
+  await context.route('http://localhost/**', (r) => {
     const path = new URL(r.request().url()).pathname.slice(1)
     if (path === 'rally.js') return r.fulfill({ contentType: 'text/javascript', body: outputFiles[0].text })
     if (/^(index\.html|style\.css|assets\/[\w-]+\.(webp|mp3))$/.test(path)) return r.fulfill({ path })
     return r.fulfill({ status: 404 })
   })
-  await page.addInitScript(() => {
+  await context.addInitScript(() => {
     window.requestAnimationFrame = () => 0
   })
   await page.goto('http://localhost/index.html')
@@ -43,15 +47,15 @@ try {
   const get = async () => decodeSeason(await raw())
   const click = (id) => page.click('#' + id)
   const draw = () => page.evaluate(() => window.testDraw())
-  const score = async (won) => {
-    await page.evaluate((won) => {
+  const score = async (won, target = page) => {
+    await target.evaluate((won) => {
       const g = window.testGame()
       g.score = won ? [10, 7] : [7, 10]
       g.rally = 5
       g.point(won ? 1 : -1, '二跳未接')
       window.testDraw()
     }, won)
-    assert(await page.isVisible('#matchResult'))
+    assert(await target.isVisible('#matchResult'))
   }
   await click('homeCareer')
   assert.match(await page.innerText('#careerHeadline'), /训练馆/)
@@ -93,8 +97,39 @@ try {
   await page.waitForSelector('#menu[open]')
   assert.equal(await page.isVisible('#difficulty'), false)
   assert.equal(await page.isVisible('#motionSetting'), false)
+  await page.uncheck('#easyServe')
+  await page.uncheck('#assist')
   await click('restart')
+  await click('careerBack')
+  await click('homeSolo')
+  await click('soloPractice')
+  assert.deepEqual(
+    await page.evaluate(() => [
+      document.getElementById('easyServe').checked,
+      document.getElementById('assist').checked,
+      window.testGame().easyServe,
+      window.testGame().assist,
+    ]),
+    [false, false, false, false],
+  )
+  await score(true)
+  await click('resultHome')
+  await click('homeCareer')
   await click('careerPlay')
+  const second = await context.newPage()
+  second.on('pageerror', (e) => errors.push(e.message))
+  // Simulate a delayed storage event. The launch handler must check the save itself.
+  await second.addInitScript(() => {
+    function delay(event) {
+      if (event.key !== 'rally.career.v1') return
+      event.stopImmediatePropagation()
+      window.removeEventListener('storage', delay, true)
+    }
+    window.addEventListener('storage', delay, true)
+  })
+  await second.goto(page.url())
+  await dismissUpdate(second)
+  await second.click('#homeCareer')
   await page.evaluate(() => {
     window.testGame().credits = [1, 0]
   })
@@ -102,8 +137,28 @@ try {
   assert.equal((await get()).week, 0)
   assert.deepEqual((await get()).build.ratings, opening)
   assert.match(await page.innerText('#rematch'), /下一局/)
+  const firstSave = await raw()
+  assert.match(await second.innerText('#careerPlay'), /开始训练赛/)
+  await second.click('#careerPlay')
+  assert(await second.isVisible('#careerMenu'))
+  assert.match(await second.innerText('#careerSave'), /其他窗口/)
+  assert.match(await second.innerText('#careerPlay'), /重新载入/)
+  assert.equal(await raw(), firstSave)
+  await second.click('#careerPlay')
+  assert.match(await second.innerText('#careerPlay'), /继续比赛/)
+  await second.click('#careerPlay')
+  assert.deepEqual(await second.evaluate(() => window.testGame().series.wins), [1, 0])
   await click('rematch')
   await score(false)
+  const decidingSave = await raw()
+  await score(false, second)
+  assert.match(await second.innerText('#reason'), /其他窗口/)
+  assert.match(await second.innerText('#rematch'), /重新载入/)
+  await second.click('#rematch')
+  assert(await second.isVisible('#careerMenu'))
+  assert.match(await second.innerText('#careerPlay'), /继续比赛.*1.*1/)
+  assert.equal(await raw(), decidingSave)
+  await second.close()
   assert.deepEqual((await get()).checkpoint.scores, [
     [11, 7],
     [7, 11],
@@ -199,7 +254,7 @@ try {
   await click('homeCareer')
   assert.equal(await page.isDisabled('#careerPlay'), true)
   assert.equal(await raw(), '{')
-  await page.close()
+  await context.close()
   // Smoke-test the actual offline bundle with touch and no persistent storage.
   const phone = await browser.newPage({
     hasTouch: true,
@@ -240,7 +295,7 @@ try {
   assert.match(await phone.innerText('#careerSeason'), /季前赛/)
   assert.deepEqual(errors, [])
   console.log(
-    'Career: custom ratings, advanced mode, growth, BO3 saves, bye, promotion, solo isolation and reset passed.',
+    'Career: custom ratings, growth, BO3 saves, two-tab conflicts, promotion, solo assists and reset passed.',
   )
 } finally {
   await browser.close()

@@ -2,6 +2,7 @@ import { Match } from './match.js'
 import { playableId } from '../src/characters.js'
 import { normalizeEquipment } from '../src/equipment.js'
 import { playerKey, ratingOf } from '../src/player-profiles.js'
+import { createHall } from './hall.js'
 
 const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 const showdownSeconds = 4.6
@@ -10,6 +11,7 @@ export function createLobbyEngine(store, send, sendState, {randomInt, randomUUID
   const users = new Map()
   const queue = new Set()
   const rooms = new Map()
+  const hall = createHall({ users, rooms, queue, send, sendState })
   let paused = false
   const notice = (ws, message) => send(ws, {notice: message})
   const session = ws => users.get(playerKey(ws.profile?.name))
@@ -17,13 +19,14 @@ export function createLobbyEngine(store, send, sendState, {randomInt, randomUUID
     const key = playerKey(value)
     if (!key) return notice(ws,'用户名限 1–16 个字，可用文字、数字、空格和 . _ -')
     let profile = store.get(value)
-    if (op === 'register') {
-      if (profile) return notice(ws,'这个用户名已注册，请换一个或直接登录。')
-      try { profile = store.create(value) }
-      catch { return notice(ws,'创建账号失败，请稍后重试。') }
-    }
+    try {
+      const legacy = !profile && store.legacyName?.(value)
+      if (op === 'register' && (profile || legacy))
+        return notice(ws,'这个用户名已注册，请换一个或直接登录。')
+      if (op === 'register' || legacy) profile = store.create(legacy || value)
+    } catch { return notice(ws,'创建账号失败，请稍后重试。') }
     if (!profile) return notice(ws,'找不到这个用户名，请先创建账号。')
-    if (users.has(key)) return notice(ws,'该用户已在线，请先退出另一处联机大厅。')
+    if (users.has(key)) return notice(ws,'该用户已在线，请先在另一处退出账号。')
     users.set(key,ws)
     ws.sessionId = randomUUID()
     ws.since = Date.now()
@@ -31,6 +34,7 @@ export function createLobbyEngine(store, send, sendState, {randomInt, randomUUID
     send(ws,{profile:{...profile,rating:ratingOf(profile)}})
   }
   function leave(ws, adjudicate = true) {
+    hall.leave(ws)
     queue.delete(ws)
     const room = ws.room
     if (!room) return
@@ -38,9 +42,10 @@ export function createLobbyEngine(store, send, sendState, {randomInt, randomUUID
       // A last-packet disconnect must not reverse a match already won.
       if (room.game.current.phase !== 'over') forfeit(room, room.players.indexOf(ws), '中途退出')
       finish(room)
-      room.players.forEach((p,i)=>sendState(p,room.game,i,false))
+      hall.broadcast(room)
     }
     rooms.delete(room.code)
+    hall.end(room, '球员已离开，观战结束。')
     for (const p of room.players) {
       p.room = null
       if (p !== ws) send(p,{left:true})
@@ -183,6 +188,7 @@ export function createLobbyEngine(store, send, sendState, {randomInt, randomUUID
       if (op==='register'||op==='login') return login(ws,op,v)
       return send(ws,{error:'联机大厅已更新，请刷新网页后登录。'})
     }
+    if (session(ws) !== ws || hall.input(ws,msg)) return
     if (op==='leave') { leave(ws); ws.result=null; return send(ws,{idle:true}) }
     if (op==='like') return like(ws,id)
     if (queue.has(ws)) return
@@ -191,6 +197,7 @@ export function createLobbyEngine(store, send, sendState, {randomInt, randomUUID
       if (paused && ['queue','join','create'].includes(op))
         return notice(ws,'管理员已暂停新开球台，请稍后再试。')
       if (op==='queue') {
+        hall.leave(ws)
         ws.result=null
         ws.ratedQueue = v === 'rated'
         ws.queuedAt = Date.now()
@@ -199,6 +206,7 @@ export function createLobbyEngine(store, send, sendState, {randomInt, randomUUID
         return send(ws,{queued:true,rated:ws.ratedQueue})
       }
       if (op==='create') {
+        hall.leave(ws)
         ws.result=null
         return send(ws,{room:create(ws,false).code})
       }
@@ -206,6 +214,7 @@ export function createLobbyEngine(store, send, sendState, {randomInt, randomUUID
         const target=rooms.get(v)
         if (!target || target.random || target.players[0].readyState!==1) return notice(ws,'房间不存在或已关闭。')
         if (target.players.length!==1) return notice(ws,'这个球台已经满员。')
+        hall.leave(ws)
         ws.result=null
         return pair(target,ws)
       }
@@ -256,17 +265,19 @@ export function createLobbyEngine(store, send, sendState, {randomInt, randomUUID
       const ended=game.current.phase==='over'
       if (ended) finish(room)
       const idle = !gesturing && (game.timeout || (game.current.phase==='ready' && !game.games.some(p=>
-        p.charging!==null || p.human.vx || p.human.vz)))
+        p.charging!==null || p.human.vx || p.human.vz || (p.human.crouch > 0 && p.human.crouch < 1))))
       // A file-hosted court can be driven by the foreground tab at 30 Hz
       // or less. Counting ticks there would outrun the 90 ms client buffer.
       const interval = idle ? 0.12 : 0.036
       room.syncAge = (room.syncAge ?? 0) + seconds
       if (!ended && !room.dirty && !game.events.length && seconds && room.syncAge + 1e-8 < interval) continue
       room.syncAge = room.syncAge < 2 * interval ? Math.max(0, room.syncAge - interval) : 0
-      room.players.forEach((ws,i)=>sendState(ws,game,i,false))
+      hall.broadcast(room)
+      if (ended) hall.end(room, '比赛结束，最终比分 '+game.score.join('∶')+'。')
       game.events.length=0
       room.dirty=false
     }
+    hall.tick(seconds)
   }
   function expire(now) {
     for(const room of rooms.values()) if(now-room.last>900000) {
@@ -281,7 +292,7 @@ export function createLobbyEngine(store, send, sendState, {randomInt, randomUUID
       paused, queued:queue.size,
       users:[...users.values()].map(ws=>({
         id:ws.sessionId, name:ws.profile.name, likes:ws.profile.likes, since:ws.since,
-        status:stageId(ws), code:ws.room?.code, roomId:ws.room?.id,
+        status:stageId(ws), code:ws.room?.code, roomId:ws.room?.id ?? ws.watching?.id,
         browserId:ws.browserId
       })),
       rooms:[...rooms.values()].map(r=>({
@@ -311,6 +322,7 @@ export function createLobbyEngine(store, send, sendState, {randomInt, randomUUID
       const room=rooms.get(code)
       if (!room || room.id!==id || stage(room)!==status) return
       rooms.delete(code)
+      hall.end(room, '管理员已解散本房间。')
       for (const ws of room.players) {
         ws.room=null
         ws.result=null
@@ -320,7 +332,7 @@ export function createLobbyEngine(store, send, sendState, {randomInt, randomUUID
     }
     if (op==='kick') {
       const ws=[...users.values()].find(p=>p.sessionId===id)
-      if (!ws || ws.room?.id!==roomId || ws.room?.code!==code || stageId(ws)!==status) return
+      if (!ws || (ws.room?.id ?? ws.watching?.id)!==roomId || ws.room?.code!==code || stageId(ws)!==status) return
       send(ws,{error:'管理员已断开本次联机，请重新登录。'})
       disconnect(ws,false)
       ws.close()
@@ -328,7 +340,10 @@ export function createLobbyEngine(store, send, sendState, {randomInt, randomUUID
     }
   }
   function stageId(ws) {
-    return queue.has(ws)?'排队中':ws.room?stage(ws.room):'大厅'
+    return queue.has(ws)?'排队中':ws.room?stage(ws.room):ws.watching?'观战中':hall.active(ws)?'大厅':'在线'
   }
-  return {input, disconnect, tick, expire, inspect, manage}
+  function canRank(ws) {
+    return !!ws.profile && session(ws) === ws && !queue.has(ws) && !ws.room && !hall.active(ws)
+  }
+  return {input, disconnect, tick, expire, inspect, manage, canRank}
 }

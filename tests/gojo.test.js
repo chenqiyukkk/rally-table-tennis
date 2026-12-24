@@ -1,6 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { Game } from '../src/game.js'
+import { Game, returnDepth } from '../src/game.js'
+import { predictedContact, prepareStroke, strokePose } from '../src/capture.js'
+import { ViewMotion, neutral } from '../src/motion.js'
 import { Camp } from '../src/camp.js'
 import { blank, drive, dt, L, W, predict } from '../src/physics.js'
 import { timeToSample } from '../src/gojo.js'
@@ -129,6 +131,208 @@ test('a buffered stroke waits for the slowed shot and the return leaves at full 
   assert.equal(g.elapsed, dt)
 })
 
+function incomingDrive(g, distance) {
+  live(g)
+  g.human.x = 0
+  g.remaining = 1
+  g.ball = drive(blank(-0.15, 1.1, -1.6), 0.4, 1.08, 0.41, 70)
+  g.samples = predict(g.ball, 1, 1).samples
+  while (g.ball.z < g.human.z - distance && g.time < 2) g.tick(dt)
+  assert.equal(g.phase, 'play')
+}
+
+test('a fresh same-side press replaces a buffered slow tap and only the new stroke is scored', () => {
+  for (const online of [false, true]) for (const hand of [1, -1]) {
+    const g = solo()
+    g.online = online
+    g.level = 2
+    incomingDrive(g, 1.96)
+    if (hand < 0) g.human.x = 0.62
+    g.press(hand)
+    g.motion = { ...neutral, up: -1, speed: 1 }
+    g.release(hand)
+    g.motion = { ...neutral }
+    step(g, 0.10)
+    g.press(-hand)
+    assert.equal(g.queue.hand, hand)
+    g.press(hand)
+    assert.equal(g.held.start, g.time)
+    assert.equal(g.queue, null)
+    assert.equal(g.strokeMotion.up, 0)
+    assert.equal(g.power, 0)
+    step(g, 0.23)
+    const power = g.power
+    assert.ok(power > 0.29 && power < 0.41)
+    g.release(hand)
+    while (g.receiver === 1 && g.time < 2) g.tick(dt)
+    assert.equal(g.human.swing.hand, hand)
+    assert.equal(g.human.swing.power, power)
+    assert.equal(g.rally, 3)
+    assert.equal(g.ballRate, 1)
+    assert.equal(g.queue, null)
+  }
+})
+
+test('a millimetre of footwork cannot skip a full sample of slow flight', () => {
+  for (const released of [false, true]) {
+    const g = solo()
+    g.online = true
+    incomingDrive(g, 0.9)
+    g.human.z = 2.2
+    g.press(1)
+    g.held.start = g.time - 0.5
+    if (released) g.release(1)
+    const depth = returnDepth(g, false, false, 0)
+    const sample = g.samples.find(k => k.z > 1.49)
+    const times = [-0.0005, 0.0005].map(offset => {
+      g.human.z = sample.z + depth + offset
+      const hit = predictedContact(g, g.human, 0)
+      assert.ok(Math.abs(g.human.z - hit.z - depth) < 1e-6)
+      assert.ok(hit.t >= g.samples[0].t)
+      return timeToSample(g, hit) / g.rate
+    })
+    assert.ok(times[1] > times[0] && times[1] - times[0] < 0.002)
+  }
+})
+
+test('the racket follows through the release window without advancing the physical strike', () => {
+  for (const hand of [1, -1]) {
+    const g = solo()
+    g.online = true
+    incomingDrive(g, 1.96)
+    if (hand < 0) g.human.x = 0.62
+    g.press(hand)
+    let frames = 0
+    while (g.receiver === 1 && g.time < 2) {
+      const dz = g.human.z - g.ball.z
+      if (dz <= 0.71 && dz > 0.51) {
+        const incoming = prepareStroke(g)
+        const pose = strokePose(g.human, 1, g.time, incoming)
+        assert.ok(pose.target.distanceTo({x:g.ball.x - g.human.x, y:g.ball.y, z:-dz}) < 0.12)
+        assert.ok(incoming.age < 0)
+        assert.equal(g.rally, 2)
+        frames++
+      }
+      g.tick(dt)
+    }
+    assert.ok(frames > 12)
+    assert.equal(g.rally, 3)
+    assert.ok(g.human.z - g.human.swing.z <= 0.50)
+  }
+})
+
+test('the racket draws on input while a slowed ball is still too early for the forward swing', () => {
+  for (const released of [false, true]) {
+    const g = solo()
+    incomingDrive(g, 1.96)
+    assert.equal(prepareStroke(g), null)
+    g.press(1)
+    if (released) g.release(1)
+    step(g, 0.07)
+    const draw = prepareStroke(g)
+    assert.ok(draw && !draw.tracking && draw.age < -0.16)
+    assert.ok(strokePose(g.human, 1, g.time, draw).armWeight > 0.3)
+    assert.ok(timeToSample(g, draw) > 0.32)
+    step(g, 0.1)
+    assert.equal(prepareStroke(g).age, -0.16)
+    assert.equal(g.human.swing, null)
+    assert.equal(g.remaining, 1)
+    assert.equal(g.rally, 2)
+  }
+})
+
+test('release meets a reachable slow drive promptly and preserves the flick through pointer decay', () => {
+  for (const distance of [0.70, 0.75, 0.90]) {
+    for (const direction of [-1, 1]) {
+      const g = solo()
+      g.level = 2
+      incomingDrive(g, distance)
+      const start = g.time, view = new ViewMotion()
+      g.press(1)
+      view.relative(0, direction * 0.24, 0)
+      g.motion = view.read(0)
+      g.release(1)
+      while (g.receiver === 1 && g.time - start < 0.5) {
+        g.motion = view.read((g.time - start) / g.rate)
+        g.tick(dt)
+      }
+      const delay = (g.time - start) / g.rate
+      if (distance === 0.70) assert.equal(delay, 0)
+      if (distance === 0.75) assert.ok(delay < 0.04)
+      if (distance === 0.90) assert.ok(delay > 0.105 && g.motion.up === 0)
+      assert.equal(g.rally, 3)
+      assert.equal(g.human.swing.brush.y, direction)
+      assert.ok(g.ball.top * direction > 0)
+      assert.equal(g.ballRate, 1)
+      assert.equal(g.queue, null)
+    }
+  }
+})
+
+test('a charged held backhand keeps a recent brush through the slow approach, without auto-hitting on press', () => {
+  const g = solo()
+  g.level = 0
+  incomingDrive(g, 1.96)
+  g.human.x = 0.62
+  g.press(-1)
+  while (g.human.z - g.ball.z > 0.76 && g.time < 2) g.tick(dt)
+  assert.equal(g.remaining, 0)
+  assert.equal(g.rally, 2)
+  assert.equal(g.power, 1)
+  const start = g.time
+  const view = new ViewMotion()
+  view.relative(-0.18, 0.24, 0)
+  while (g.receiver === 1 && g.time - start < 0.6) {
+    g.motion = view.read((g.time - start) / g.rate)
+    g.tick(dt)
+  }
+  assert.equal(g.motion.up, 0)
+  assert.equal(g.rally, 3)
+  assert.equal(g.human.swing.hand, -1)
+  assert.ok(g.human.swing.brush.y > 0.7 && g.human.swing.brush.x < -0.3)
+  assert.ok(g.human.z - g.ball.z > 0.48)
+})
+
+test('buffered brushes can be redirected and do not leak into the next rally or other players', () => {
+  for (const id of ['gojo', 'ma']) {
+    const g = solo()
+    g.athleteId = id
+    incomingDrive(g, 1.1)
+    g.motion = { ...neutral, up: 1, speed: 1 }
+    g.press(1)
+    g.release(1)
+    Object.assign(g.motion, { up: -0.7, speed: 0.8, aim: 0.4 })
+    g.tick(dt)
+    Object.assign(g.motion, { up: 0, speed: 0, aim: -0.6 })
+    g.tick(dt)
+    assert.equal(g.strokeMotion.up, id === 'gojo' ? -0.7 : 0)
+    assert.equal(g.strokeMotion.aim, -0.6)
+    g.ready()
+    assert.equal(g.strokeMotion.up, 0)
+  }
+})
+
+test('both PvP seats see the same early draw, even on a zero-power tap', () => {
+  for (const first of [0, 1]) {
+    const m = new Match(first ? ['ma','gojo'] : ['gojo','ma'], first)
+    const g = m.current
+    incomingDrive(g, 1.96)
+    m.input(first, { op: 'press', v: 1 })
+    m.input(first, { op: 'release', v: 1 })
+    m.update(0.09)
+    const poses = [first, 1 - first].map(seat => {
+      const view = Object.assign(new Game(), { online: true }, JSON.parse(encodeSnapshot({}, m, seat)).state)
+      view.samples = g.samples.map(k => ({ ...k, x: k.x * view.receiver, z: k.z * view.receiver }))
+      assert.equal(returnDepth(view, false, false, 0), 0.72)
+      return prepareStroke(view)
+    })
+    assert.ok(poses.every(p => p && !p.tracking && p.hand === 1 && p.age < -0.16))
+    assert.equal(poses[0].age, poses[1].age)
+    assert.equal(poses[0].z, -poses[1].z)
+    assert.equal(g.remaining, 1)
+  }
+})
+
 test('ranked six eyes leaves the receiver free to move and charge at the normal rate', () => {
   const [slow, normal] = [1, -1].map(sign => {
     const ranked = new RankedGame(2, 'test', null, 'gojo')
@@ -183,7 +387,13 @@ test('single casts pull or push both seats, are range limited and do not steer t
     assert.equal(g.useGojo(kind), true)
     assert.equal(g.useGojo(kind), false)
     step(g, 0.16)
-    assert.equal(g.gojo.field, null)
+    assert.equal(g.gojo.pending.kind, kind)
+    if (kind === 'red') {
+      assert.equal(g.gojo.field.kind, 'red')
+      assert.ok(g.gojo.field.age > 0.14)
+      assert.equal(g.gojo.red, 4)
+      assert.equal(g.canUseGojo('purple'), true)
+    } else assert.equal(g.gojo.field, null)
     step(g, 0.44)
     step(control, 0.16)
     step(control, 0.44)
@@ -194,8 +404,10 @@ test('single casts pull or push both seats, are range limited and do not steer t
     const sign = kind === 'blue' ? 1 : -1
     assert.ok(sign * (control.human.z - g.human.z) > 0.22)
     assert.ok(sign * (g.ai.z - control.ai.z) > 0.22)
-    step(g, 0.29)
+    step(g, 0.20)
     assert.equal(g.gojo.field.kind, kind)
+    step(g, 0.09)
+    assert.equal(g.gojo.field?.kind, kind === 'blue' ? 'blue' : undefined)
     step(g, 0.19)
     assert.equal(g.gojo.field, null)
 
@@ -208,6 +420,76 @@ test('single casts pull or push both seats, are range limited and do not steer t
     step(far, 0.57)
     assert.equal(far.ai.z, aiZ)
     assert.ok(far.human.z >= 1.47)
+  }
+})
+
+test('red at the net pushes a CPU off a wide drive but a central ball can still be reached', t => {
+  t.mock.method(Math, 'random', () => 0.5)
+  function driveAt(level, x, cast) {
+    const g = solo()
+    g.level = level
+    g.ball = drive(blank(0.22, 1.07, 1.54), x, -1.02, 0.366, 74)
+    g.strike(g.human, 1, 1, '正手弧圈')
+    while (g.ball.z > 0 && g.time < 1) g.tick(dt)
+    if (cast) g.useGojo('red')
+    while (g.phase === 'play' && g.rally === 3 && g.time < 2) g.tick(dt)
+    return g
+  }
+  for (const level of [2, 3]) {
+    const ordinary = driveAt(level, -0.48, false)
+    const pushed = driveAt(level, -0.48, true)
+    assert.equal(ordinary.rally, 4)
+    assert.equal(pushed.rally, 3)
+    assert.equal(pushed.winner, 1)
+    assert.ok(pushed.ai.x > ordinary.ai.x + 0.5)
+    assert.equal(driveAt(level, 0, true).rally, 4)
+  }
+})
+
+test('mirrored PvP receivers can step into a red drive to save the point', () => {
+  function receive(caster, cast, stepIn) {
+    const m = new Match(caster ? ['ma', 'gojo'] : ['gojo', 'ma'], caster)
+    const shooter = live(m.current)
+    shooter.ball = drive(blank(0.22, 1.07, 1.54), -0.32, -1.02, 0.366, 74)
+    shooter.strike(shooter.human, 1, 1, '正手弧圈')
+    m.settle()
+    const g = m.current
+    Object.assign(g.human, { x: 0, z: 2.04 })
+    m.input(1 - caster, { op: 'press', v: 1 })
+    while (g.ball.z < 0 && g.time < 1) m.update(dt / g.rate)
+    if (cast) m.input(caster, { op: 'gojo', v: 'red' })
+    if (stepIn) m.input(1 - caster, { op: 'down', v: 'KeyD', m: { walk: true } })
+    while (g.phase === 'play' && g.rally === 3 && g.time < 2) m.update(dt / g.rate)
+    return g
+  }
+  for (const caster of [0, 1]) {
+    assert.equal(receive(caster, false, false).rally, 4)
+    assert.equal(receive(caster, true, false).phase, 'point')
+    assert.equal(receive(caster, true, true).rally, 4)
+  }
+})
+
+test('red is spent when a second bounce ends the point inside its combo window', () => {
+  for (const match of [null, new Match(['ma', 'gojo'], 0)]) {
+    const g = match ? live(match.current) : solo()
+    const target = match ? g.human : g.ai
+    const state = match ? g.rivalGojo : g.gojo
+    target.x = 0
+    g.receiver = match ? 1 : -1
+    g.ball = { ...blank(0.42, 0.815, g.receiver), vy: -0.6 }
+    if (match) {
+      match.input(1, { op: 'gojo', v: 'red' })
+      advanceMatch(match, 0.14)
+    } else {
+      g.useGojo('red')
+      step(g, 0.14)
+    }
+    assert.equal(g.phase, 'point')
+    assert.ok(target.x < -0.005)
+    assert.equal(state.field, null)
+    assert.equal(state.pending, null)
+    assert.equal(state.red, 4)
+    assert.equal(state.blue, 0)
   }
 })
 
@@ -329,7 +611,7 @@ test('a service let clears fields and queued casts on both seats without advanci
 })
 
 test('purple works in both orders and on a simultaneous press, debits maximums, and replays even at match point', () => {
-  for (const keys of [['blue', 'red'], ['red', 'blue'], ['purple']]) {
+  for (const keys of [['blue', 'red'], ['red', 'blue'], ['red', 'purple'], ['purple']]) {
     const events = []
     const g = solo(events)
     g.score = [10, 9]
@@ -345,6 +627,7 @@ test('purple works in both orders and on a simultaneous press, debits maximums, 
     assert.equal(g.useGojo('purple'), false)
     assert.equal(g.requestTimeout(), false)
     assert.equal(g.gojo.field.kind, 'purple')
+    assert.deepEqual([...g.gojo.used].sort(), ['blue', 'red'])
     assert.equal(g.warning, true)
     assert.equal(g.winner, 0)
     assert.equal(g.conditions[0].stamina, 37.5)
@@ -407,12 +690,32 @@ test('both PvP clients see mirrored clocks, casts and movement even if the inact
       assert.equal(view.gojo.red, mine ? 4 : 0)
       assert.equal(view[key].field.kind, 'red')
       const age = view[key].field.age
-      assert.ok(Math.abs(age - 0.37) < 0.02)
+      assert.ok(Math.abs(age - 0.55) < 0.02)
       assert.deepEqual(view.events.filter(([name]) => name === 'gojo'), [['gojo', { mine, kind: 'red' }]])
       playback.render(view, 565, 0.015)
       assert.ok(view[key].field.age > age)
       assert.equal(playback.snapshot[key].field.age, age)
     }
+  }
+})
+
+test('late purple snapshots cannot rewind the flick on either seat or alter the replay clock', () => {
+  for (const key of ['gojo', 'rivalGojo']) {
+    const playback = new Playback(), view = new Game()
+    const sample = (age, arrived, displayed) => {
+      const field = { kind: 'purple', duration: 2.35, age }
+      const state = { phase: 'point', time: age, clock: age, [key]: { field } }
+      Object.assign(view, playback.accept({ state }, arrived))
+      playback.render(view, displayed, 0.016)
+      assert.equal(playback.snapshot[key].field.age, age)
+      return view[key].field.age
+    }
+    const first = sample(1, 1000, 1076)
+    const late = sample(1.04, 1090, 1092)
+    assert.ok(late > first && late - first < 0.02)
+    assert.ok(sample(1.13, 1120, 1128) > late)
+    playback.accept({ state: { phase: 'ready', time: 2.35 } }, 2400)
+    assert.equal(sample(0.02, 4000, 4000), 0.02)
   }
 })
 

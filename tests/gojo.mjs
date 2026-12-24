@@ -114,6 +114,20 @@ try {
       }
       await capture('landscape')
     }
+    // E already pushes while the other key can still turn it into Purple.
+    await live()
+    if (touch) await page.tap('#cast-red')
+    else await page.keyboard.press('e')
+    await advance(1)
+    assert.equal(await technique(), 'red')
+    assert.ok(await page.isEnabled('#cast-purple'))
+    assert.deepEqual(await cooldowns(), [['', 0], ['4', 100], ['', 0]])
+    if (touch) await page.tap('#cast-purple')
+    else await page.keyboard.press('q')
+    await advance(1)
+    assert.equal(await technique(), 'purple')
+    assert.deepEqual(await cooldowns(), [['3', 100], ['4', 100], ['4', 100]])
+
     for (const [input, kind] of [['q','blue'],['e','red'],['qe','purple']]) {
       await live()
       if (touch) await page.tap('#cast-' + kind)
@@ -135,13 +149,28 @@ try {
     await advance(4)
     assert.equal(await technique(), 'purple')
     await capture('purple-close')
-
+    // The entire windup and release must cover the underlying 3D court.
+    // Probe both sides of the cut points from the former camera sequence.
+    const covered = await page.evaluate(() => {
+      const g = window.testGame()
+      const fx = document.getElementById('gojoFx')
+      const context = fx.getContext('2d')
+      return [0.78, 0.94, 0.99, 1.085, 1.19, 1.56, 1.81, 2.3].every(age => {
+        while (g.purpleActive && g.gojo.field.age < age) g.tick(1 / 240)
+        window.paint(0.016)
+        return !fx.hidden && [[1, 1], [fx.width - 2, 1], [fx.width / 2, fx.height / 2], [1, fx.height - 2]]
+          .every(([x, y]) => context.getImageData(x, y, 1, 1).data[3] === 255)
+      })
+    })
+    assert.ok(covered)
     await page.evaluate(() => {
       const g = window.testGame()
       while (g.purpleActive) g.tick(1 / 240)
       window.paint()
     })
     assert.deepEqual(await page.locator('#gojoDock small').allTextContents(), ['3', '4', '4'])
+    await advance(3)
+    assert.ok(await page.isHidden('#gojoFx'))
     for (const [i, expected] of [
       [['2', 67], ['3', 75], ['3', 75]],
       [['1', 33], ['2', 50], ['2', 50]],

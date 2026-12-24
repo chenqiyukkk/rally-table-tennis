@@ -24,14 +24,24 @@ try{
   window.requestAnimationFrame=fn=>calls.push(fn)
   window.rallyTestStep=(n)=>{now??=performance.now()+100;while(n--){now+=80;calls.splice(0).forEach(fn=>fn(now))}}
  })
+ let accountSocket
  await page.routeWebSocket(/\/pvp$/,ws=>{
   ws.onMessage(raw=>{
    const msg=JSON.parse(raw)
    messages.push(msg)
+   if(msg.op==='register'){
+    accountSocket=ws
+    ws.send(JSON.stringify({profile:{name:msg.v,likes:0,rating:1500}}))
+   }
    if(msg.op==='rank-list')ws.send(JSON.stringify({ranks:[]}))
    if(msg.op==='rank-submit'){
+    assert.equal(ws,accountSocket)
+    assert.ok(Number.isSafeInteger(msg.requestId))
     const submits=messages.filter(m=>m.op==='rank-submit').length
-    ws.send(JSON.stringify(submits===1?{error:'test retry'}:{saved:true,diff:msg.v.mine-msg.v.cpu}))
+    // A stale success from another request must not mask this upload failure.
+    if(submits===1)ws.send(JSON.stringify({saved:true,requestId:msg.requestId+1}))
+    const reply=submits===1?{rankError:'test retry'}:{saved:true,diff:msg.v.mine-msg.v.cpu}
+    ws.send(JSON.stringify({...reply,requestId:msg.requestId}))
    }
   })
  })
@@ -41,7 +51,12 @@ try{
  assert.equal(await page.locator('#rankPlay').isDisabled(),true)
  await page.locator('#soloLevels [data-level="3"]').click()
  await page.waitForFunction(()=>document.querySelector('#rankBoardStatus').textContent.includes('还没人'))
- await page.locator('#rankName').fill('本机排位测试')
+ await page.locator('#rankAccount').click()
+ await page.locator('#playerName').fill('本机排位测试')
+ await page.locator('#register').click()
+ await page.locator('#lobby').waitFor({state:'hidden'})
+ assert.equal(await page.innerText('#rankName'),'本机排位测试')
+ assert.equal(await page.locator('#soloMenu').isVisible(),true)
  await page.locator('#rankPlay').click()
  assert.equal(await page.locator('#theirAthlete').innerText(),'码农')
  assert.equal(await page.locator('#soloMenu').isVisible(),false)
@@ -61,16 +76,17 @@ try{
  const [mine,cpu]=await getScore()
  const reason=page.locator('#reason')
  assert.equal(messages.filter(x=>x.op==='rank-join').length,0)
- await page.waitForFunction(()=>document.querySelector('#matchResult').open)
  await page.evaluate(()=>window.rallyTestStep(2))
+ await page.locator('#rankRetry').waitFor()
  assert.match(await reason.innerText(),/上传失败/)
  await page.locator('#rankRetry').click()
- await page.waitForTimeout(120)
- await page.evaluate(()=>window.rallyTestStep(2))
+ await page.waitForFunction(()=>document.querySelector('#reason').textContent.includes('已计入'),null,{polling:50})
  assert.match(await reason.innerText(),/已计入/)
  const submits=messages.filter(x=>x.op==='rank-submit')
  assert.equal(submits.length,2)
- assert.deepEqual(submits[0].v,{name:'本机排位测试', level:3, mine,cpu})
+ assert.deepEqual(messages.filter(x=>x.op==='register').map(x=>x.v),['本机排位测试'])
+ assert.deepEqual(submits[0].v,{level:3,mine,cpu})
+ assert.notEqual(submits[0].requestId,submits[1].requestId)
  assert.deepEqual(submits[1].v,submits[0].v)
  assert.equal(await page.evaluate(()=>!!document.pointerLockElement),false)
  assert.equal(await page.locator('#resultMine').innerText(),String(mine))

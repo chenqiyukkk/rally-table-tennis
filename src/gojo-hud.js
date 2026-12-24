@@ -64,7 +64,8 @@ export function setupGojoDock(cast, touch) {
       // Purple needs both techniques. Show the longer wait in turns and
       // reveal only as much of the icon as the less recharged technique.
       const combo = skill === purpleSkill
-      const cooldown = !state ? 0 : combo ? Math.max(state.blue, state.red) : state[kind]
+      const cooldown = !state || (combo && state.pending?.kind === 'red') ? 0
+        : combo ? Math.max(state.blue, state.red) : state[kind]
       const remaining = !cooldown ? 0 : combo
         ? Math.max(state.blue / blueSkill.cooldown, state.red / redSkill.cooldown)
         : cooldown / skill.cooldown

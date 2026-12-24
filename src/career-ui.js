@@ -423,14 +423,22 @@ export function setupCareer({ start, home, pick }) {
     }
     caption()
   }
-  function save() {
-    if (conflict || corrupt) return
+  // Compare the raw save even when no storage event has reached this tab yet.
+  // A browser without storage can still play a session in memory.
+  function isCurrent() {
+    if (conflict || corrupt) return false
     try {
-      if (localStorage.getItem(key) !== raw) {
-        conflict = true
-        warning = '其他窗口已更新 · 返回后重新载入'
-        return
-      }
+      if (localStorage.getItem(key) === raw) return true
+    } catch {
+      return true
+    }
+    conflict = true
+    warning = '其他窗口已更新进度，请重新载入'
+    return false
+  }
+  function save() {
+    if (!isCurrent()) return
+    try {
       const data = encodeSeason(season)
       localStorage.setItem(key, data)
       raw = data
@@ -548,7 +556,9 @@ export function setupCareer({ start, home, pick }) {
                   ? '开始训练赛　›'
                   : '开始比赛　›',
     )
-    $('careerPlay').disabled = conflict || corrupt
+    if (conflict) text('careerPlay', '重新载入赛季　›')
+    $('careerPlay').disabled = corrupt
+    $('careerReset').disabled = conflict
     $('careerPractice').hidden = s.week !== 6 || !!s.checkpoint || !!(m && m.kind !== 'practice')
     $('careerPractice').disabled = conflict || corrupt
     text('careerPractice', m ? '取消加练，保留轮空' : '安排队内训练赛　›')
@@ -590,8 +600,18 @@ export function setupCareer({ start, home, pick }) {
     })
   }
   $('careerStats').onclick = () => editBuild(false)
+  window.addEventListener('storage', (event) => {
+    if (event.key !== key && event.key !== null) return
+    if (!season || corrupt || isCurrent()) return
+    if (dialog.open) {
+      $('careerBuild').close()
+      render()
+    }
+  })
   $('careerPractice').onclick = () => {
-    if (!dialog.open || corrupt || conflict || !togglePractice(season)) return
+    if (!dialog.open || corrupt) return
+    if (!isCurrent()) return render()
+    if (!togglePractice(season)) return
     save()
     render()
   }
@@ -604,7 +624,9 @@ export function setupCareer({ start, home, pick }) {
   }
   $('careerPlay').onclick = () => {
     const s = season
-    if (!dialog.open || corrupt || conflict) return
+    if (!dialog.open || corrupt) return
+    if (conflict) return open()
+    if (!isCurrent()) return render()
     if (s.rank) {
       season = newSeason(s)
       save()
@@ -637,7 +659,12 @@ export function setupCareer({ start, home, pick }) {
   load()
   return {
     open,
+    isCurrent,
+    get conflictMessage() {
+      return conflict ? warning : ''
+    },
     finish(g) {
+      if (!isCurrent()) return
       const before = total(season.build.ratings)
       if (!recordGame(season, g.career.token, g.series.scores, g)) return
       save()

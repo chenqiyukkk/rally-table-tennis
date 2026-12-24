@@ -277,6 +277,12 @@ export class Match {
     const ended = ['over', 'point'].includes(g.phase)
     const { phase, time, clock, launch, rally, last, spin, remaining, elapsed, cause } = g
     const { held, queue, pendingServe, charging, kind, human, step, special } = p
+    const ai = { ...turn(rival.human), swing: turn(rival.human.swing), tossPower: rival.tossPower }
+    // A quick tap has zero charge. Mirror the start time as well as the
+    // grip so that both seats can show the draw while the ball slows.
+    const draw = rival.queue || rival.held
+    if (phase === 'play' && side === -1 && rival.gojo && draw)
+      ai.windup = { hand: draw.hand, start: draw.start, power: rival.power, released: !!rival.queue }
     return {
       phase,
       diveCut: g.diveCut,
@@ -315,7 +321,7 @@ export class Match {
       step,
       special,
       cpuStyle: rival.kind,
-      ai: { ...turn(rival.human), swing: turn(rival.human.swing), tossPower: rival.tossPower },
+      ai,
       ball: side === 1 ? g.ball : turn(g.ball),
       landing: side === 1 ? g.landing : turn(g.landing),
       score: [this.score[i], this.score[1 - i]],

@@ -22,13 +22,11 @@ try {
   await page.evaluate(() => {
     Math.random = () => 0.5
   })
-  // Wrap from tutorial to equipment, then move through the roster and career to camp.
-  await key('ArrowUp')
-  await key('ArrowUp')
-  await key('ArrowUp')
-  assert.equal(await page.evaluate(() => document.activeElement.id), 'homeCareer')
-  await key('ArrowUp')
-  assert.equal(await page.evaluate(() => document.activeElement.id), 'homeCamp')
+  // Check the complete wraparound path through the nine-entry launcher.
+  for (const id of ['homeEquipment', 'homeCharacters', 'homeCareer', 'homeAccount', 'homeCamp']) {
+    await key('ArrowUp')
+    assert.equal(await page.evaluate(() => document.activeElement.id), id)
+  }
   await key('Enter')
   await el('campMenu[open]').waitFor()
   assert.equal(await el('campGrid button').count(), 9)

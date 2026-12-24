@@ -5,6 +5,44 @@ import { Game } from '../src/game.js'
 import { dt } from '../src/physics.js'
 import { athletes, handedness } from '../src/characters.js'
 import { hookOffset, recordServeView } from '../src/serve-visibility.js'
+import { careerProfile } from '../src/career-growth.js'
+
+test('career hook placement and review use the visible server on either side, not the neutral template', t => {
+  t.mock.method(Math, 'random', () => 0.9)
+  for (const server of [-1, 1]) {
+    const g = new Game()
+    const profile = careerProfile([70, 70, 70, 70, 70, 70])
+    g.career = {
+      athleteId: server === 1 ? 'liuge' : 'ma',
+      rivalId: server === -1 ? 'liuge' : 'fan',
+      profiles: [profile, profile],
+    }
+    g.rivalId = 'fan'
+    g.reset(3)
+    g.server = server
+    g.kind = 2
+    g.ready()
+    g.cpuStyle = 2
+    g.start()
+    assert.equal(g.skill, undefined)
+    assert.ok(g.conditions.every(c => c.id === 'career'))
+    assert.deepEqual(g.launch.hook, hookOffset(g.ball, server, 'liuge', false, () => 0.9))
+
+    // At this contact, the ball clears the template but clips the visible hairline.
+    Object.assign(server === -1 ? g.human : g.ai, { x: -0.4 * server, z: -2.04 * server })
+    Object.assign(g.ball, { x: -0.305 * server, y: 1.135, z: 1.48 * server })
+    g.launch.hook = { x: -0.129096, y: 0.020112, z: -0.1472 }
+    const template = { hook: g.launch.hook }
+    recordServeView({ ...g, launch: template }, server === -1 ? 'fan' : 'ma')
+    assert.equal(template.coverage, 0)
+    g.launchServe(0.6)
+    assert.ok(Math.abs(g.launch.coverage - 0.1624) < 0.0001, String(g.launch.coverage))
+    assert.equal(g.challenge(-server), true)
+    g.tick(4)
+    assert.deepEqual(g.credits, [2, 2])
+    assert.deepEqual(g.score, server === -1 ? [1, 0] : [0, 1])
+  }
+})
 
 test('both hook stances vary continuously, including full, half and edge cover for every profile', () => {
   for (const id of Object.keys(athletes)) {

@@ -6,14 +6,17 @@ import { Playback } from './playback.js'
 import { browserId } from './presence.js'
 import { fileProfiles, openFileDuel } from './file-duel.js'
 import { rememberRankedPick } from './rank-loadout.js'
+import { createHallUI } from './hall-ui.js'
+import { playerKey } from './player-profiles.js'
 
 const $ = id=>document.getElementById(id)
 const lobby = $('lobby')
 const fromDisk = location.protocol === 'file:'
 export const phonePreview = !!document.querySelector('meta[name="rally-phone-preview"]')
 export const web = phonePreview || location.protocol === 'https:' || ['localhost','127.0.0.1'].includes(location.hostname)
-export function multiplayer({ event, freeze, switchGame, look, rankStatus, roster, equipmentEditor, selectedAthlete, selectedEquipment, selectedWheel, voices, showPlayers, home, hud }) {
+export function multiplayer({ event, freeze, switchGame, look, accountChanged, roster, equipmentEditor, selectedAthlete, selectedEquipment, selectedWheel, voices, showPlayers, home, hud, unlock }) {
   let socket, match, playback, timer, pingAt, fromHome=false
+  let section=null, afterLogin, expectedName, submission, requestId=0
   let lastMotion=0, motionKey=''
   const ping=$('pingMs')
   function measurePing(){
@@ -32,14 +35,28 @@ export function multiplayer({ event, freeze, switchGame, look, rankStatus, roste
     const wheel=op==='lockEquipment'?selectedWheel():undefined
     socket.send(JSON.stringify({op,v,m,yaw:match?.moveYaw,id:ui.pair?.id,equipment,vs,wheel}))
   }
-  const ui=duelUI({send,roster,equipmentEditor,selectedAthlete,selectedEquipment,login:connect,logout(){close();open()}})
+  const ui=duelUI({send,roster,equipmentEditor,selectedAthlete,selectedEquipment,login:connect,logout})
+  const hall=createHallUI({
+    send(op,v) {
+      if(op==='watch')unlock()
+      send(op,v)
+    },
+    close:back,
+    play:()=>open('',true),
+    logout:()=>$('signOut').click(),
+  })
+  $('profileHall').onclick=()=>open('',true,'hall')
+  $('profilePlay').onclick=()=>open('',true)
   function input(op,v,motion){
-    if(!match || match.phase==='over')return
+    if(!match || match.spectating || match.phase==='over')return
     if (match.human.emote && (op==='press' || (op==='charge' && match.server===1 && match.phase==='ready'))) {
       playback.interruptEmote(match)
       voices.sync(0,null)
     }
-    send(op,v,motion ?? look.read(performance.now()/1000))
+    const now = performance.now()
+    const sample = motion ?? look.read(now / 1000)
+    send(op, v, sample)
+    playback.previewInput(match, op, v, sample, now)
     // A quick swipe can begin and end between motion packets. Send the
     // next sample even when it matches the previous idle position.
     motionKey=''
@@ -53,7 +70,7 @@ export function multiplayer({ event, freeze, switchGame, look, rankStatus, roste
       g.syncDelayed=true
       showPing(null)
     }
-    if(now-lastMotion>=32 && socket?.bufferedAmount<4096){
+    if(!g.spectating && now-lastMotion>=32 && socket?.bufferedAmount<4096){
       const key=Object.values(g.motion).map(x=>Math.round(x*500)).join(',')+':'+g.moveYaw.toFixed(3)
       if(key!==motionKey){
         send('motion',null,g.motion)
@@ -78,6 +95,7 @@ export function multiplayer({ event, freeze, switchGame, look, rankStatus, roste
     const changed=(s.athleteId && s.athleteId!==g.athleteId)||s.rivalId!==g.rivalId
     if(s.timeout&&!g.timeout)g.stopInput()
     Object.assign(g,s)
+    if (g.spectating) hall.score(g)
     if (g.isPvp) {
       voices.sync(0, g.human.emote)
       voices.sync(1, g.ai.emote)
@@ -101,60 +119,120 @@ export function multiplayer({ event, freeze, switchGame, look, rankStatus, roste
     socket=null
     pingAt=null
     old?.close()
+    submission?.finish(false)
     endMatch()
+    hall.hide()
     ui.close()
+    accountChanged(null)
+  }
+  function logout(){
+    close()
+    afterLogin=null
+    present('已退出登录，可以切换账号。')
   }
   function leave(){
-    close()
+    // Returning to the menu releases the table, not the signed-in account.
+    if (!ui.profile || !socket) close()
+    else {
+      if (section==='pvp' || section==='hall') send('leave')
+      hall.hide()
+      endMatch()
+      ui.hide()
+    }
+    section=afterLogin=expectedName=null
     freeze(false)
   }
   function back(){
+    if(section==='rank'){
+      if(!ui.profile)close()
+      else ui.hide()
+      section=afterLogin=expectedName=null
+      return
+    }
     const toMenu=fromHome||!!match||!!ui.pair
     leave()
     if(toMenu)home()
   }
-  function open(message,menu=false){
+  function present(message){
+    if (section==='hall' && ui.profile) {
+      ui.hide()
+      hall.open(ui.profile)
+      send('hall',true)
+      return
+    }
+    $('backSolo').textContent=section==='rank'?'返回人机排位':fromHome?'返回主菜单':'返回人机比赛'
+    ui.open(message,section)
+  }
+  function open(message,menu=false,target='pvp'){
+    if(hall.active) {
+      send('leave')
+      hall.hide()
+    }
+    section=target
     fromHome=menu
     freeze(true)
-    $('backSolo').textContent=menu?'返回主菜单':'返回人机比赛'
-    ui.open(message)
+    present(message)
+  }
+  function rankAccount(callback, name){
+    section='rank'
+    afterLogin=callback
+    expectedName=name
+    if(name)$('playerName').value=name
+    present(name?'请用原账号「'+name+'」重新登录。':'')
   }
   function connect(op,v){
+    if(expectedName && playerKey(v)!==playerKey(expectedName))
+      return ui.update({notice:'本场成绩仅可使用「'+expectedName+'」提交。'})
     if(socket?.readyState===1)return send(op,v)
     if(socket)return
-    const ranked=op==='rank-join'
     const ws=socket=fromDisk ? openFileDuel() : new WebSocket(endpoint())
     timer=setTimeout(()=>fail('连接超时，请重试。'),10000)
     function fail(message){
       if(socket!==ws)return
       clearInterval(timer)
-      if(match?.phase==='over'&&!ranked){
+      if(match?.phase==='over'&&!match.spectating){
         socket=null
         ws.close()
         match.disconnected=match.offline=true
         return
       }
-      const menu=fromHome||!!match
+      if(match)fromHome=true
       close()
-      if(ranked){
-        freeze(true)
-        rankStatus(message,false)
-      }else open(message,menu)
+      // A dropped idle connection must never interrupt local play.
+      if(section)present(message)
     }
     ws.onclose=()=>fail(fromDisk ? '本机球台已关闭，请重新登录。'
       : match?.rated ? '排位连接中断，断线按弃权处理。重新登录可查看积分。'
-      : ranked?'排位连接中断，请重试。':'连接中断，请重新登录。')
+      : '连接中断，请重新登录。')
     ws.onopen=()=>{
       if(socket!==ws)return
       clearTimeout(timer)
-      const equipment=ranked?selectedEquipment?.():undefined
-      ws.send(JSON.stringify({op,v,athleteId:selectedAthlete(),browserId,equipment}))
-      if (!ranked) timer=setInterval(measurePing,3500)
+      ws.send(JSON.stringify({op,v,browserId}))
+      timer=setInterval(measurePing,3500)
     }
     ws.onmessage=e=>{
       if(socket!==ws)return
       const data=JSON.parse(e.data)
       if(data.error)return fail(data.error)
+      if(data.saved || data.rankError){
+        if (submission && data.requestId===submission.id) submission.finish(data.saved)
+        return
+      }
+      if(data.profile) {
+        ui.update(data)
+        accountChanged(ui.profile)
+        if(section==='rank') {
+          const run=afterLogin
+          back()
+          run?.(ui.profile.name)
+        } else present()
+        return
+      }
+      if(data.rating || data.likes!==undefined) {
+        ui.update(data,match)
+        return
+      }
+      if(!ui.profile) return ui.update(data)
       if(data.pong) {
         if(match && pingAt!=null){
           match.pingMs=Math.round(performance.now()-pingAt)
@@ -163,20 +241,35 @@ export function multiplayer({ event, freeze, switchGame, look, rankStatus, roste
         pingAt=null
         return
       }
-      if(data.paired || data.idle || (data.left&&match?.phase!=='over'))endMatch()
-      if(!data.state && !data.patch && !data.ranked)ui.update(data,match)
-      if(data.start||data.ranked){
-        if(data.ranked)rankStatus('',false)
+      if(data.audience) {
+        if(match?.tableId===data.audience.id){
+          if(match.spectating)hall.update(data)
+          match.seats=data.audience.seats
+          match.mirrored=data.audience.mirrored
+          match.ownSeat=match.spectating?hall.seat:null
+        }
+        return
+      }
+      if(section==='hall') {
+        if(data.watchEnded)endMatch()
+        if(!data.state && !data.patch)return hall.update(data)
+        if(!hall.watching)return
+      } else if(section==='pvp') {
+        if(data.paired || data.idle || (data.left&&match?.phase!=='over'))endMatch()
+        if(!data.state && !data.patch)ui.update(data,match)
+      } else return
+      if(data.start){
         roster.closePick()
         equipmentEditor.closePick()
         lobby.close()
-        const pair=ui.pair
-        $('roomName').textContent=data.ranked?'人机排位':pair.rated?(fromDisk?'本机排位':'联机排位'):pair.random?'随机匹配':'房间 '+pair.code
+        const pair=ui.pair, watch=hall.watching
+        if(!pair&&!watch)return
+        $('roomName').textContent=watch?'观战':pair.rated?(fromDisk?'本机排位':'联机排位'):pair.random?'随机匹配':'房间 '+pair.code
         $('pingMs').textContent=''
         match=new Game()
         match.online=true
-        match.ranked=!!data.ranked
-        match.level=data.ranked||0
+        match.spectating=!!watch
+        match.tableId=(watch||pair).id
         if(pair) Object.assign(match,{
           rivalName:pair.rival.name,randomPair:pair.random,rated:!!pair.rated,
           myLikes:pair.me.likes,rivalLikes:pair.rival.likes,
@@ -222,11 +315,6 @@ export function multiplayer({ event, freeze, switchGame, look, rankStatus, roste
       history.replaceState(null,'',location.pathname)
     }
   }
-  function rank(level, name) {
-    freeze(true)
-    rankStatus('正在连接人机排位…', true)
-    connect('rank-join',{level,name})
-  }
   function endpoint(){
     const url=new URL('pvp',location.href)
     url.protocol=location.protocol==='https:'?'wss:':'ws:'
@@ -262,11 +350,22 @@ export function multiplayer({ event, freeze, switchGame, look, rankStatus, roste
       return data.ranks
     })
   }
-  function submitRank(result) {
-    return rankRequest('rank-submit',result,data=>{
-      if(data.saved!==true)throw Error('invalid reply')
-      return data
+  function submitRank({name,level,mine,cpu}) {
+    return new Promise((resolve,reject)=>{
+      if (!ui.profile || ui.profile.name!==name || socket?.readyState!==1 || submission)
+        return reject(Error('invalid session'))
+      const id=++requestId
+      const timeout=setTimeout(()=>finish(false),10000)
+      function finish(saved) {
+        clearTimeout(timeout)
+        submission=null
+        if(saved) resolve()
+        else reject(Error('score upload failed'))
+      }
+      submission={id,finish}
+      socket.send(JSON.stringify({op:'rank-submit',requestId:id,v:{level,mine,cpu}}))
     })
   }
-  return { open, input, frame, leave, rematch:()=>send("rematch"), rank, board, submitRank, cancel: close }
+  return { open, input, frame, leave, rematch:()=>send("rematch"), rankAccount, board, submitRank,
+    get profile(){return ui.profile}, get inHall(){return hall.active} }
 }

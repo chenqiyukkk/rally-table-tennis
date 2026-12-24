@@ -1,7 +1,9 @@
 import { Vector3 } from 'three'
 import { clamp, visualRadius } from './physics.js'
-import { force, purple, sixEyes } from './gojo-energy.js'
+import { force, sixEyes } from './gojo-energy.js'
+import { purple } from './gojo-purple.js'
 import { domain } from './gojo-domain.js'
+import { createEyeLayer } from './eye-layer.js'
 
 // Audio follows the same clock as the picture, including remote snapshots.
 // Start each cue on crossing its timestamp, never on field object identity.
@@ -17,18 +19,20 @@ const score = {
     [0.08, 124, 50, 0.54, 0.12],
   ],
   purple: [
-    [0, 110, 392, 0.55, 0.06],
-    [0, 480, 120, 0.45, 0.055],
-    [0.12, 1440, 400, 0.15, 0.028],
-    [0.38, 98, 470, 0.6, 0.095],
-    [0.45, 932, 1046, 0.49, 0.035],
-    [0.51, 660, 1046, 0.43, 0.042],
-    [0.93, 2093, 220, 0.17, 0.05],
-    [0.98, 161, 26, 1.31, 0.22],
-    [1.04, 1690, 54, 0.32, 0.064],
-    [1.08, 430, 55, 1.04, 0.106],
-    [1.11, 134, 38, 1.17, 0.15],
-    [1.17, 690, 277, 1.1, 0.03],
+    [0, 96, 264, 0.66, 0.061],
+    [0.07, 1320, 510, 0.28, 0.032],
+    [0.29, 91, 470, 0.62, 0.078],
+    [0.33, 580, 1046, 0.61, 0.045],
+    [0.44, 1650, 1046, 0.5, 0.039],
+    [0.85, 1046, 196, 0.19, 0.065],
+    [1.045, 2580, 320, 0.085, 0.087],
+    [1.048, 170, 38, 0.87, 0.18],
+    [1.08, 570, 130, 0.64, 0.074],
+    [1.29, 366, 1050, 0.31, 0.043],
+    [1.49, 115, 34, 0.81, 0.18],
+    [1.54, 380, 50, 0.63, 0.086],
+    [1.58, 788, 781, 0.74, 0.03],
+    [1.66, 1176, 1175, 0.56, 0.022],
   ],
   domain: [
     [0, 131, 68, 1.23, 0.14],
@@ -106,27 +110,49 @@ export function gojoEffects(reduceMotion, getContext, parent) {
   }
   const light = new Vector3()
   const sound = audioTrack(getContext)
+  const eyeLayer = createEyeLayer()
   let c,
-    elapsed = 0
+    elapsed = 0,
+    dissolve = 0
   function clear() {
     if (canvas.hidden) return
+    dissolve = 0
+    canvas.style.opacity = ''
     canvas.hidden = true
     delete canvas.dataset.technique
     sound(null)
   }
   return {
     clear,
+    resetPoint() {
+      if (canvas.dataset.technique !== 'purple' || reduceMotion.matches) clear()
+      else sound(null)
+    },
     victory(g, reaction) {
       if (reaction?.kind !== 'match' || g.hasNextGame || reduceMotion.matches) return
       if ((g.winner === 1 ? g.athleteId : g.rivalId) !== 'gojo') return
       reaction.domain = true
       reaction.duration = 4.45
     },
-    draw(g, camera, delta, reaction, scene) {
+    draw(g, camera, delta, reaction) {
       const expanded = reaction?.domain && reaction.age < reaction.duration
       const own = g.gojo?.field,
         rival = g.rivalGojo?.field
       const field = own || rival
+      // Only reveal the court once the server and receiver are back in place.
+      // The last painted frame is passive and never intercepts a new serve.
+      if (
+        !parent &&
+        !field &&
+        g.phase === 'ready' &&
+        !reduceMotion.matches &&
+        canvas.dataset.technique === 'purple'
+      ) {
+        dissolve += delta
+        if (dissolve >= 0.18) return clear()
+        canvas.style.opacity = String((1 - dissolve / 0.18) ** 2)
+        return
+      }
       if ((!field && !expanded && !g.sixEyes) || g.review || g.diveCut != null) return clear()
       const reduced = reduceMotion.matches
       const kind = expanded ? 'domain' : (field?.kind ?? 'sixEyes')
@@ -134,6 +160,8 @@ export function gojoEffects(reduceMotion, getContext, parent) {
       const h = parent ? parent.clientHeight : innerHeight
       if (!w || !h) return clear()
       if (canvas.dataset.technique !== kind) {
+        dissolve = 0
+        canvas.style.opacity = ''
         canvas.dataset.technique = kind
         canvas.hidden = false
         canvas.style.zIndex = !parent && (expanded || kind === 'purple') ? '9' : '1'
@@ -142,18 +170,10 @@ export function gojoEffects(reduceMotion, getContext, parent) {
       if (canvas.width !== Math.round(w * scale)) canvas.width = Math.round(w * scale)
       if (canvas.height !== Math.round(h * scale)) canvas.height = Math.round(h * scale)
       c ??= canvas.getContext('2d')
-      c.setTransform(scale, 0, 0, scale, 0, 0)
-      c.clearRect(0, 0, w + 1, h + 1)
+      eyeLayer.begin(c, scale, !parent && kind === 'sixEyes')
       sound(expanded ? { kind, age: reaction.age } : field)
       if (expanded) return domain(c, reduced ? 3.1 : reaction.age, w, h)
-      if (kind === 'purple') {
-        // The anchor belongs to the casting hand, even for a mirrored remote seat.
-        const node = !reduced && scene?.getObjectByName('PurplePinch')
-        camera.updateMatrixWorld()
-        if (node) node.getWorldPosition(light).project(camera)
-        const anchored = node && Math.abs(light.x) < 1 && Math.abs(light.y) < 1 && Math.abs(light.z) < 1
-        return purple(c, field, w, h, !!own, reduced, anchored ? light : null)
-      }
+      if (kind === 'purple') return purple(c, field, w, h, !!own, reduced)
       elapsed += delta
       camera.updateMatrixWorld()
       light.copy(g.ball).applyMatrix4(camera.matrixWorldInverse)
@@ -164,6 +184,7 @@ export function gojoEffects(reduceMotion, getContext, parent) {
       const x = (1 + clamp(light.x, -1, 1)) * w * 0.5,
         y = (1 - clamp(light.y, -1, 1)) * h * 0.5
       if (!visible) return
+      eyeLayer.track(x, y, radius)
       if (g.sixEyes) sixEyes(c, x, y, radius, reduced ? 0 : elapsed * 4, g.ballRate)
       if (own) force(c, own, w, h, x, y, radius, true, reduced)
       if (rival) force(c, rival, w, h, x, y, radius, false, reduced)

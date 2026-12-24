@@ -21,6 +21,8 @@ test('presence counts one browser once, expires precisely and keeps live sockets
   assert.equal(online(t + 900).online, 1)
   assert.equal(online(t + 1000).breakdown.solo, 1)
   assert.equal(online(t + 1000, [{ browserId: id }]).breakdown.pvp, 1)
+  assert.equal(online(t + 1000, [{ browserId: id, status: '在线' }]).breakdown.solo, 1)
+  assert.equal(online(t + 1000, [{ browserId: id, status: '观战中' }]).breakdown.pvp, 1)
   assert.equal(online(t + 60499).online, 1)
   assert.equal(online(t + 60500).online, 0)
   assert.equal(online(t + 61000, [{ id: 'legacy' }]).online, 1)
