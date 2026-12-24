@@ -19,7 +19,9 @@ try {
   assert.equal(url?.hostname, '127.0.0.1')
   const html = await (await fetch(url)).text()
   assert.match(html, /name="rally-phone-preview"/)
-  assert.match(html, /id="touchForehand"/)
+  for (const id of ['touchStick', 'touchForehand', 'useStick', 'useButtons', 'enableTilt']) {
+    assert.ok(html.includes('id="' + id + '"'), 'Missing mobile control: ' + id)
+  }
   for (const name of ['rally.js?v=touch', 'assets/ma.webp', 'style.css', 'assets/yoshi.mp3']) {
     const response = await fetch(new URL(name, url), { method: 'HEAD' })
     assert.equal(response.status, 200, name)

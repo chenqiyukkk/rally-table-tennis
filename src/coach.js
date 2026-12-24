@@ -195,21 +195,24 @@ export function homeControls(home, toggleSound) {
   )
 }
 
-function lessonKeys(i, row, direction, touch, tilt) {
+function lessonKeys(i, row, direction, touch, scheme) {
+  const tilt = scheme === 'tilt', swipe = scheme === 'swipe'
   if (tilt && !i) return ['轻倾手机', '← 左移', '→ 右移']
   if (!i) return touch ? ['摇杆', '← 左移', '→ 右移'] : ['A', 'D', '左右移动']
   if (row.serve != null) {
     const sweep = direction < 0 ? '← 侧扫' : '→ 侧扫'
-    if (touch) return [tilt ? '长按右半屏' : '长按正手', row.serve ? sweep : '自动发球']
+    if (touch) return [tilt ? '长按右半屏' : swipe ? '长按右上方' : '长按正手', row.serve ? sweep : '自动发球']
     return ['空格', '左键', row.serve ? sweep : '抛球后出手']
   }
   const hand = row.hand > 0 ? (touch ? '正手' : '鼠标左键') : (touch ? '反手' : '右键或 F')
   const flat = touch ? '按住不滑' : '平稳前送'
-  return [tilt ? (row.hand > 0 ? '右屏正手' : '左屏反手') : hand, row.brush ? (row.brush > 0 ? '↑ 向上刷' : '↓ 向下切') : flat]
+  const zone = tilt ? (row.hand > 0 ? '右屏正手' : '左屏反手') :
+    swipe ? (row.hand > 0 ? '右上正手' : '左上反手') : hand
+  return [zone, row.brush ? (row.brush > 0 ? '↑ 向上刷' : '↓ 向下切') : flat]
 }
 
 export function createLessons(select) {
-  let demo, displayed, keysVersion, wasTilt
+  let demo, displayed, keysVersion, lastScheme
   const map = [],
     road = []
   for (const [i, row] of lessons.entries()) {
@@ -241,9 +244,10 @@ export function createLessons(select) {
       summary()
     }
     const touch = document.documentElement.classList.contains('touch-play')
-    const tilt = document.documentElement.classList.contains('tilt-play')
-    if (row !== displayed || completed || keysVersion !== bindingVersion || wasTilt !== tilt) {
-      wasTilt = tilt
+    const scheme = touch && get('tiltPane').dataset.scheme
+    const tilt = scheme === 'tilt', swipe = scheme === 'swipe'
+    if (row !== displayed || completed || keysVersion !== bindingVersion || lastScheme !== scheme) {
+      lastScheme = scheme
       displayed = row
       keysVersion = bindingVersion
       for (const [j, button] of map.entries()) {
@@ -263,8 +267,10 @@ export function createLessons(select) {
       let cue = touch ? row.touchCue : row.cue
       if (tilt) cue = !i ? '先向左倾，再向右倾，回正停步。大幅倾斜可向八个方向快移。点准星重新校准。'
         : cue.replace('「正手」', '右半屏（正手）').replace('「反手」', '左半屏（反手）')
+      if (swipe) cue = !i ? '推左下摇杆，先向左走再向右走。轻推走位，推到底快移。上方滑动挥拍，左反手、右正手。'
+        : cue.replace('「正手」', '右上方（正手）').replace('「反手」', '左上方（反手）')
       set('lessonCue', game.direction < 0 ? cue.replace('向右短扫', '向左短扫') : cue)
-      const keys = lessonKeys(i, row, game.direction, touch, tilt)
+      const keys = lessonKeys(i, row, game.direction, touch, scheme)
       get('lessonKeys').replaceChildren(
         ...keys.map((label) => {
           const k = document.createElement('kbd')
@@ -293,7 +299,7 @@ export function createLessons(select) {
         : stroke
           ? '已击球 · ' + stroke.label
           : game.phase === 'toss'
-            ? (tilt ? '右半屏正手，等待球下落' : touch ? '按住正手，等球下落' : '左键蓄力，等待球下落')
+            ? (tilt ? '右半屏正手，等待球下落' : swipe ? '按住右上方，等球下落' : touch ? '按住正手，等球下落' : '左键蓄力，等待球下落')
             : (touch ? (get('lessonFeed').classList.contains('is-pressed') ? '松手抛球' : '按住自动发球') : '松开空格抛球')
       : ''
     set(

@@ -127,7 +127,9 @@ try {
     peer.close()
     await w.waitForSelector('#seatMap [data-seat="5"]:enabled', { state:'attached' })
   }
-  assert.equal(await w.isVisible('#touchForehand'),false)
+  for (const id of ['touchStick', 'tiltLeft', 'tiltRight', 'touchForehand']) {
+    assert.ok(await w.isHidden('#' + id), 'Spectator cannot use ' + id)
+  }
   assert.equal(await w.isVisible('#homeButton'),false)
   await a.keyboard.press('Space')
   await w.waitForFunction(() => document.querySelector('#watchScore').textContent.includes('1'))

@@ -1,6 +1,6 @@
 {
   "name": "rally-table-tennis",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -28,11 +28,13 @@
     "test:waixie": "node tests/waixie.mjs",
     "test:camp": "node tests/camp.mjs",
     "test:air": "node tests/air.mjs",
+    "test:replay": "node tests/replay.mjs",
     "test:series": "node tests/series.mjs",
     "test:career": "node tests/career.mjs",
     "format": "prettier --write --single-quote --no-semi --print-width 110 src tests index.html style.css"
   },
   "dependencies": {
+    "mp4-muxer": "5.2.2",
     "three": "0.180.0",
     "ws": "^8.23.4"
   },

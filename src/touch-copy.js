@@ -31,14 +31,16 @@ const gestures = {
 }
 const instruction = new RegExp(Object.keys(gestures).join('|'), 'g')
 
-export function touchHint(id, value, tilt = false) {
+export function touchHint(id, value, tilt = false, split = tilt) {
   if (typeof value !== 'string' || !hintFields.has(id)) return value
-  const hint = value.replace(instruction, key => gestures[key])
-  if (!tilt) return hint
-  return hint.replace('摇杆前推上步', '手机前倾上步').replace('摇杆向左推', '手机左倾')
-    .replace('摇杆向右推', '手机右倾').replace('选择正手或反手', '左反手 · 右正手')
+  let hint = value.replace(instruction, key => gestures[key])
+  if (!split) return hint
+  if (tilt) hint = hint.replace('摇杆前推上步', '手机前倾上步').replace('摇杆向左推', '手机左倾')
+    .replace('摇杆向右推', '手机右倾')
+  return hint.replace('选择正手或反手', tilt ? '左反手 · 右正手' : '左上反手 · 右上正手')
     .replace('现在点击击球', '现在滑动击球').replace('提前点击', '提前滑动')
-    .replace('准备按正手', '准备在右侧挥拍').replace('准备按反手', '准备在左侧挥拍')
+    .replace('准备按正手', tilt ? '准备在右侧挥拍' : '准备在右上挥拍')
+    .replace('准备按反手', tilt ? '准备在左侧挥拍' : '准备在左上挥拍')
 }
 
 const wheel = '联机时长按准星，滑向想做的动作，松手释放。滑回中心取消，引拍或挥拍会打断动作。'
@@ -73,15 +75,24 @@ const tiltGuide = {
   '接长发球': ['接长发球', '来球靠近端线时，手机后倾退台，等球出台再拉，或轻挡、下切。'],
 }
 
-export function setTouchScheme(tilt) {
-  document.querySelector('.home-foot > div').textContent = tilt
-    ? '倾斜走位 · 左反手 · 右正手' : '摇杆走位 · 操作设置可开启体感'
-  document.querySelector('.camp-instructions p').textContent = tilt
-    ? '长按左半屏发反手，右半屏发正手。滑动加旋，点准星校准体感。'
-    : '长按正手或反手直接发球，滑动加旋。也可用引拍键控制抛球高度，慢拖场地瞄准。'
+const swipeGuide = {
+  '锁定鼠标': ['摇杆与滑屏', '推左下摇杆走位，同时在屏幕上方滑动挥拍。左上反手，右上正手。按住片刻不滑可平击，松手出拍。'],
+  '发球与接发': ['长按发球', '长按左上方发反手，长按右上方发正手。默认自动抛球和击球，滑动可以加旋。也可以用引拍键控制抛球高度。发球辅助关闭时，在绿色区间松手。接人机发球先点「准备接发」。'],
+  '视角与摩擦': ['滑动加旋', '上滑上旋，下滑下旋，横滑侧旋。斜滑可混合两种旋转。点准星回正。'],
+  '左右键击球': ['正手与反手', '从屏幕上方起手，左侧反手、右侧正手，左手将也一样。划过中线或划到下方都不会换手。'],
+}
+
+export function setTouchScheme(tilt, split = tilt) {
+  const overrides = tilt ? tiltGuide : split ? swipeGuide : guide
+  document.querySelector('.home-foot > div').textContent = tilt ? '倾斜走位 · 左反手 · 右正手' :
+    split ? '左下摇杆 · 左上反手 · 右上正手' : '摇杆走位 · 右下按键挥拍'
+  document.querySelector('.camp-instructions p').textContent = tilt ?
+    '长按左半屏发反手，右半屏发正手。滑动加旋，点准星校准体感。' : split ?
+    '左下摇杆走位。左上反手，右上正手。长按发球，滑动回球。' :
+    '长按正手或反手直接发球，滑动加旋。也可用引拍键控制抛球高度，慢拖场地瞄准。'
   for (const heading of document.querySelectorAll('#guide dt')) {
     const key = heading.dataset.guide ??= heading.textContent
-    const entry = (tilt && tiltGuide[key]) || guide[key]
+    const entry = overrides[key] || guide[key]
     if (entry) [heading.textContent, heading.nextElementSibling.textContent] = entry
   }
 }

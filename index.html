@@ -9,7 +9,7 @@
       rel="icon"
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='15' fill='%230d262c'/%3E%3Ccircle cx='16' cy='16' r='13' fill='white'/%3E%3Cpath d='M5.61 23.81A13 13 0 0 0 26.39 8.19Z' fill='%23ffda36'/%3E%3C/svg%3E"
     />
-    <link rel="stylesheet" href="style.css?v=2.2.0" />
+    <link rel="stylesheet" href="style.css?v=2.3.0" />
   </head>
   <body class="in-menu">
     <main id="court" aria-label="乒乓球比赛场地"></main>
@@ -86,6 +86,10 @@
     <div class="home-rail">
       <strong><i></i> RALLY <span>TABLE TENNIS</span></strong>
       <div>
+        <button type="button" id="homeReplay" aria-label="打开本地录像" title="打开本地录像 (.rally)">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="m10 8 6 4-6 4Z"/></svg><span>录像</span>
+        </button>
+        <input type="file" id="replayFile" accept=".rally" hidden />
         <button type="button" id="homeSettings" aria-label="操作设置" title="操作设置" aria-haspopup="dialog" aria-controls="controlSettings">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 2-.6 2.6-2.3 1.3-2.6-.7-2 3.6L4.4 11v2l-1.9 2.2 2 3.6 2.6-.7 2.3 1.3L10 22h4l.6-2.6 2.3-1.3 2.6.7 2-3.6-1.9-2.2v-2l1.9-2.2-2-3.6-2.6.7-2.3-1.3L14 2Z"/><circle cx="12" cy="12" r="3.5"/></svg><span>操作设置</span>
         </button>
@@ -168,8 +172,8 @@
     </button>
     <h1>操作设置</h1>
     <div class="controls-tabs" role="group" aria-label="操作方式">
-      <button type="button" id="editTouch" aria-controls="touchPane">触屏<span>布局</span></button>
-      <button type="button" id="editTilt" aria-controls="tiltPane" hidden>体感</button>
+      <button type="button" id="editTilt" aria-controls="tiltPane" hidden>方案</button>
+      <button type="button" id="editTouch" aria-controls="touchPane"><span>触屏</span>布局</button>
       <button type="button" id="editKeys" aria-controls="keyboardPane">键鼠</button>
     </div>
     <span id="layoutMode"></span>
@@ -197,25 +201,29 @@
     <div id="layoutHint" role="status"></div>
     <div id="layoutHandles" aria-label="拖动按键调整位置"></div>
   </section>
-  <section id="tiltPane" aria-label="体感操作" hidden>
+  <section id="tiltPane" aria-label="触屏操作方案" hidden>
+    <div class="scheme-choices" role="group" aria-label="选择操作方案，立即生效">
+      <button id="useStick" type="button">摇杆滑屏</button>
+      <button id="useButtons" type="button">摇杆按键</button>
+      <button id="enableTilt" type="button">体感滑屏</button>
+    </div>
     <div class="tilt-preview">
       <div class="tilt-phone" aria-hidden="true">
         <span>反手</span><span>正手</span>
         <div class="tilt-reticle"><i id="tiltDot"></i></div>
       </div>
-      <b>左半屏反手 · 右半屏正手</b>
-      <p>长按发球，滑动回球<br>上滑上旋 · 下滑下旋 · 横滑侧旋</p>
+      <b id="schemeHands"></b>
+      <p>上滑上旋 · 下滑下旋 · 横滑侧旋</p>
     </div>
     <div class="tilt-options">
-      <h2>体感走位</h2>
-      <p>向哪边倾斜就往哪边走，回正停步。大幅倾斜可八向快移，轻点场上准星重新校准。</p>
-      <label for="tiltSensitivity">灵敏度 <output id="tiltValue" for="tiltSensitivity">100%</output></label>
-      <input id="tiltSensitivity" type="range" min="60" max="160" step="5" value="100" />
-      <div id="tiltStatus" role="status"></div>
-      <div class="tilt-actions">
-        <button id="enableTilt" type="button">开启体感</button>
-        <button id="useStick" type="button">使用摇杆</button>
+      <h2 id="schemeTitle"></h2>
+      <p id="schemeMove"></p>
+      <p id="schemeSwing"></p>
+      <div id="tiltAdjust" hidden>
+        <label for="tiltSensitivity">灵敏度 <output id="tiltValue" for="tiltSensitivity">100%</output></label>
+        <input id="tiltSensitivity" type="range" min="60" max="160" step="5" value="100" />
       </div>
+      <div id="tiltStatus" role="status"></div>
     </div>
   </section>
   <section id="keyboardPane" aria-label="键鼠映射" hidden></section>
@@ -687,6 +695,32 @@
       <p id="timeoutMine"></p><p id="timeoutTheirs"></p>
       <div class="break-track"><i id="breakFill"></i></div>
     </section>
+    <dialog id="replayDialog" aria-labelledby="replayTitle">
+      <div class="replay-heading">
+        <h2 id="replayTitle">对局回放</h2>
+        <button type="button" id="replayClose" aria-label="关闭回放" autofocus>关闭</button>
+      </div>
+      <canvas id="replayCanvas" width="960" height="540" aria-label="全场视角对局回放"></canvas>
+      <div class="replay-controls">
+        <button type="button" id="replayPlay">播放</button>
+        <input id="replaySeek" type="range" min="0" step="any" aria-label="回放进度" />
+        <span id="replayTime"></span>
+        <select id="replaySpeed" aria-label="回放速度">
+          <option value="0.5">0.5×</option>
+          <option value="1" selected>1×</option>
+          <option value="2">2×</option>
+        </select>
+      </div>
+      <div class="replay-actions">
+        <button type="button" id="replaySave">保存轻量回放</button>
+        <button type="button" id="replayExport">导出视频</button>
+        <button type="button" id="replayCancel" hidden>取消导出</button>
+        <a id="replayDownload" hidden download>下载视频</a>
+      </div>
+      <progress id="replayProgress" value="0" max="1" hidden></progress>
+      <p id="replayStatus" role="status"></p>
+    </dialog>
+
     <dialog id="matchResult" aria-labelledby="resultTitle" aria-describedby="reason">
       <div class="result-kicker"><i></i><span id="resultStage">本局结束</span><i></i></div>
       <h1 id="resultTitle"></h1>
@@ -706,6 +740,9 @@
         <span id="resultLikes" aria-live="polite"></span>
       </div>
       <button id="rankRetry" type="button" hidden>重试上传</button>
+      <button id="saveReplay" type="button" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="m10 8 6 4-6 4Z"/></svg>保存本局录像
+      </button>
       <div class="result-options">
         <button id="rematch" type="button" autofocus>再来一局</button>
         <button id="nextRival" type="button" hidden>换个对手</button>
@@ -1104,6 +1141,6 @@
       </details>
       <div id="actions"><button id="restart">重新开局</button><button id="resume">继续比赛</button></div>
     </dialog>
-  <script src="rally.js?v=2.2.0"></script>
+  <script src="rally.js?v=2.3.0"></script>
   </body>
 </html>

@@ -1,5 +1,5 @@
 import { mountBindings } from './keybindings.js'
-import { controls, arrangeControls, buttonBox, fitBox, layoutBounds, readLayout, savePosition, techniqueBoxes } from './touch-layout.js'
+import { controls, arrangeControls, buttonBox, fitBox, layoutBounds, readLayout, savePosition, swipeBoundary, techniqueBoxes } from './touch-layout.js'
 
 const storage = 'rally.touchLayout.v1'
 const $ = id => document.getElementById(id)
@@ -36,14 +36,13 @@ export function setupControlSettings(touchMode) {
   let raw
   try { raw = localStorage.getItem(storage) } catch { /* Private browsing. */ }
   let saved = readLayout(raw), draft, frame, bounds, mode, drag, owner, boxes
-  let width, height
+  let width, height, scheme
   let selected = 'touchForehand'
   // Own drags from the first touch. Otherwise a swipe can suppress the next
   // native toolbar click, especially across an orientation change.
   $('layoutHandles').addEventListener('touchstart', e => e.preventDefault(), { passive: false })
   const handles = {}
   for (const id of Object.keys(controls)) {
-    targets.add(new Option(controls[id], id))
     const el = handles[id] = previewButton(id)
     el.onpointerdown = e => {
       if (drag || e.button !== 0) return
@@ -119,7 +118,7 @@ export function setupControlSettings(touchMode) {
   }
   function apply() {
     if (!touchMode) return
-    const layout = arrangeControls(bounds, saved[mode])
+    const layout = arrangeControls(bounds, saved[mode], scheme)
     for (const [id, rect] of Object.entries(layout)) place($(id), rect)
     const techniques = techniqueBoxes(bounds, layout)
     for (const [kind, rect] of Object.entries(techniques)) {
@@ -127,15 +126,16 @@ export function setupControlSettings(touchMode) {
       const slot = document.querySelector('[data-shot-slot="' + kind + '"]')
       if (slot) place(slot, rect)
     }
-    // Labels let touches pass through. Fit them in the space freed by the
-    // stick and shot buttons, even when the auxiliary controls were moved.
-    const occupied = [layout.touchCenter, layout.touchJump, layout.touchCrouch,
-      layout.servePanel, ...Object.values(techniques)]
+    // Keep the labels inside the matching swipe area. They don't catch taps.
+    const occupied = [...Object.values(layout), techniques.red, techniques.purple]
+    const swipe = scheme === 'swipe'
+    const area = swipe ? { ...bounds, h: height * swipeBoundary - frame.top } : bounds
     for (const id of ['tiltLeft', 'tiltRight']) {
       const left = id === 'tiltLeft'
-      const target = { x: bounds.w * (left ? .17 : .83) - 36, y: bounds.h - 58, width: 72, height: 44, fade: 0 }
-      const rect = fitBox(bounds, target, occupied)
-      $(id).hidden = !rect || (rect.x + 36 < bounds.w / 2) !== left
+      const target = { x: bounds.w * (left ? .15 : .85) - 36,
+        y: swipe ? area.h * .8 - 22 : area.h - 58, width: 72, height: 44, fade: 0 }
+      const rect = fitBox(area, target, occupied)
+      $(id).hidden = !rect || rect.y + rect.height > area.h || (rect.x + 36 < bounds.w / 2) !== left
       if (rect) place($(id), rect)
     }
     const bar = layout.servePanel
@@ -143,18 +143,27 @@ export function setupControlSettings(touchMode) {
     style.setProperty('--feedback-x', (frame.left + bar.x + bar.width / 2) + 'px')
     style.setProperty('--feedback-b', (innerHeight - frame.top - bar.y - bar.height) + 'px')
     style.setProperty('--feedback-w', bar.width + 'px')
-    style.setProperty('--pad-size', layout.touchStick.width + 'px')
-    style.setProperty('--stick-b', (innerHeight - frame.top - layout.touchStick.y - layout.touchStick.height) + 'px')
+    const stick = layout.touchStick ?? buttonBox(bounds, 'touchStick')
+    style.setProperty('--pad-size', stick.width + 'px')
+    style.setProperty('--stick-b', (innerHeight - frame.top - stick.y - stick.height) + 'px')
   }
   function paint() {
-    boxes = arrangeControls(bounds, draft[mode])
-    for (const [id, rect] of Object.entries(boxes)) place(handles[id], rect)
+    boxes = arrangeControls(bounds, draft[mode], scheme)
+    targets.replaceChildren()
+    for (const [id, el] of Object.entries(handles)) {
+      el.hidden = !boxes[id]
+      if (el.hidden) continue
+      targets.add(new Option(controls[id], id))
+      place(el, boxes[id])
+    }
+    if (!boxes[selected]) selected = targets.value
     select(selected)
   }
   function measure() {
     endDrag()
     width = innerWidth
     height = innerHeight
+    scheme = $('tiltPane').dataset.scheme
     frame = $('controlBounds').getBoundingClientRect()
     bounds = layoutBounds(frame.width, frame.height)
     mode = width > height ? 'landscape' : 'portrait'
@@ -175,7 +184,7 @@ export function setupControlSettings(touchMode) {
   size.oninput = () => {
     endDrag()
     const entry = draft[mode][selected] ??= {}
-    const next = buttonBox(bounds, selected, { ...entry, size: size.valueAsNumber })
+    const next = buttonBox(bounds, selected, { ...entry, size: size.valueAsNumber }, scheme)
     const old = boxes[selected]
     next.x = old.x + (old.width - next.width) / 2
     next.y = old.y + (old.height - next.height) / 2
@@ -198,7 +207,7 @@ export function setupControlSettings(touchMode) {
   }
   $('resetLayout').onclick = () => {
     endDrag()
-    draft[mode] = {}
+    for (const id of Object.keys(boxes)) delete draft[mode][id]
     paint()
     hint.textContent = '已恢复当前方向的默认布局，点保存生效'
   }
@@ -220,7 +229,7 @@ export function setupControlSettings(touchMode) {
     owner = e.currentTarget.closest('dialog')
     draft = readLayout(JSON.stringify(saved))
     measure()
-    tab(!touchMode ? 'keys' : document.documentElement.classList.contains('tilt-play') ? 'tilt' : 'touch')
+    tab(touchMode ? 'tilt' : 'keys')
     dialog.showModal()
   }
   $('homeSettings').onclick = $('pauseSettings').onclick = open
@@ -245,6 +254,7 @@ export function setupControlSettings(touchMode) {
     parent.addEventListener('close', () => { if (dialog.open && owner === parent && !parent.open) dialog.close() })
   }
   measure()
+  document.addEventListener('touchschemechange', measure)
   // Safe-area insets can change without a change in window dimensions.
   new ResizeObserver(() => {
     const next = $('controlBounds').getBoundingClientRect()

@@ -65,6 +65,11 @@ try {
     return text('shot')
   }
 
+  // Keep a regression for the classic serve shortcut independent of the
+  // default upper-screen swipe scheme exercised in touch.mjs.
+  await tap('homeSettings')
+  await tap('useButtons')
+  await tap('closeControls')
   await tap('homeSolo')
   await tap('soloPractice')
   await step(1, true)
@@ -178,9 +183,11 @@ try {
   await tap('closeControls')
   await tap('resume')
   await step(1, true)
-  assert.ok(await page.isVisible('#touchStick') && await page.isVisible('#touchForehand'))
+  assert.ok(await page.isVisible('html.swipe-play #touchStick'))
+  assert.ok(await page.isHidden('#touchForehand') && await page.isHidden('#touchBackhand'))
   await page.reload()
   await tap('homeSettings')
+  assert.equal(await page.locator('html.swipe-play').count(), 1)
   await tap('editTilt')
   assert.equal(await page.inputValue('#tiltSensitivity'), '125')
   assert.deepEqual(await page.evaluate(() => window.requests), [])

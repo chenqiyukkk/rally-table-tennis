@@ -1,6 +1,7 @@
 import { stickMotion } from './touch-steps.js'
 import { setupTiltPanel } from './tilt-panel.js'
 import { setTouchScheme } from './touch-copy.js'
+import { swipeBoundary } from './touch-layout.js'
 export { stickKeys, stickMotion } from './touch-steps.js'
 
 // A narrow desktop window still uses the mouse. The URL override also lets a
@@ -25,10 +26,10 @@ export function setupTouch({ playable, control, move, brush, cancel, center, sam
   const steer = stickMotion(move)
   const active = new Map()
   let game, quick, flick
-  const tilt = setupTiltPanel(enabled => {
+  const tilt = setupTiltPanel((enabled, split) => {
     reset()
     center()
-    setTouchScheme(enabled)
+    setTouchScheme(enabled, split)
   })
   const hands = { touchForehand: 1, touchBackhand: -1 }
   const buttons = ['touchStick', 'touchForehand', 'touchBackhand', 'touchCrouch',
@@ -79,7 +80,10 @@ export function setupTouch({ playable, control, move, brush, cancel, center, sam
     if (!playable() || e.button !== 0) return
     e.preventDefault()
     const button = e.currentTarget, id = button.id
-    const split = tilt.active && id === 'court'
+    const split = tilt.split && id === 'court'
+    // Only the starting point picks the zone. A stroke may continue over
+    // the stick or past the centre line without changing hand or movement.
+    if (split && !tilt.active && e.clientY >= innerHeight * swipeBoundary) return
     const hand = split ? (e.clientX < innerWidth / 2 ? -1 : 1) : hands[id]
     const feed = id === 'start' || id === 'lessonFeed'
     const serve = hand && canServe(game)
@@ -227,6 +231,7 @@ export function setupTouch({ playable, control, move, brush, cancel, center, sam
     reset, read,
     recenter() { flick = null; tilt.recenter() },
     get tilt() { return tilt.active },
+    get split() { return tilt.split },
     get quickHand() { return quick?.hand },
     input(g) {
       game = g

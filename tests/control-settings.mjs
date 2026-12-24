@@ -10,11 +10,22 @@ try {
   const errors = []
   page.on('pageerror', err => errors.push(err.message))
   page.setDefaultTimeout(10000)
-  const go = async () => {
+  const go = async (savedButtons = false) => {
     await page.goto(new URL(process.env.RALLY_TEST_URL || '../index.html', import.meta.url).href)
     await dismissUpdate(page)
     await page.tap('#homeSettings')
+    assert.ok(await page.isVisible('#tiltPane'))
+    assert.equal(await page.locator('html.swipe-play').count(), savedButtons ? 0 : 1)
+    if (!savedButtons) {
+      await page.tap('#editTouch')
+      assert.ok(await page.isVisible('[data-control=touchStick]'))
+      assert.ok(await page.isHidden(front) && await page.isHidden(rear))
+      await page.tap('#editTilt')
+      await page.tap('#useButtons')
+    }
+    await page.tap('#editTouch')
     assert.ok(await page.isVisible('#touchPane'))
+    assert.ok(await page.isVisible(front) && await page.isVisible(rear))
   }
   const client = await page.context().newCDPSession(page)
   const drag = async (selector, dx, dy) => {
@@ -65,7 +76,7 @@ try {
   await resize(844,390)
   assert.deepEqual(await box(front), adjusted)
   await page.tap('#saveLayout')
-  await go()
+  await go(true)
   assert.deepEqual(await box(front), adjusted)
   await page.tap('#resetLayout')
   assert.deepEqual(await box(front), orig)
@@ -84,6 +95,7 @@ try {
   assert.deepEqual(await box('#touchBackhand'), portrait)
   await page.tap('#pause')
   await page.tap('#pauseSettings')
+  await page.tap('#editTouch')
   await page.tap('#resetLayout')
   await page.tap('#saveLayout')
   assert.ok(await page.isVisible('#menu'))

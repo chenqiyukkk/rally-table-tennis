@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { setTimeout as delay } from 'node:timers/promises'
 import { chromium } from 'playwright-core'
 
 // Use Chrome's actual touch events on the bundled game, advancing the
@@ -53,7 +54,46 @@ try {
   await tap('homeSolo')
   await tap('soloPractice')
   await step()
-  const pad = ['touchStick', 'touchCrouch', 'touchJump', 'touchCenter', 'touchForehand', 'touchBackhand']
+  const common = ['touchStick', 'touchCrouch', 'touchJump', 'touchCenter']
+  assert.ok(await page.isVisible('html.swipe-play #touchStick'))
+  assert.ok(await page.isHidden('#touchForehand') && await page.isHidden('#touchBackhand'))
+  for (const [width, height] of [[390,844], [568,320], [844,390]]) {
+    await page.setViewportSize({ width, height })
+    await step()
+    await checkTargets([...common, 'pause', 'homeButton', 'start'])
+    const pad = await point('touchStick')
+    assert.ok(pad.x < width / 2 && pad.y > height / 2, 'Stick belongs at bottom left')
+  }
+  // Starting below the stroke area must not arm a serve when crossing into it.
+  await touch('touchStart', { id: 1, x: 610, y: 338 })
+  await touch('touchMove', { id: 1, x: 610, y: 166 })
+  await delay(420)
+  await step()
+  assert.ok(await page.isVisible('#start') && await page.isHidden('#timing'))
+  await touch('touchEnd')
+  // Keep the left thumb moving throughout a one-finger upper-right serve.
+  const walking = await point('touchStick', 24)
+  const right = { id: 2, x: 610, y: 166 }
+  await touch('touchStart', walking, right)
+  await step(2)
+  assert.equal(await content('movement'), '并步')
+  await delay(420)
+  await step()
+  assert.equal(await content('shot'), '我方发球')
+  assert.match(await content('powerText'), /正手/)
+  await Promise.all([touch('touchMove', walking, { ...right, y: 92 }), touch('touchEnd')])
+  for (let i = 0; i < 48 && await content('shot') === '我方发球'; i++) await step()
+  assert.match(await content('shot'), /(正手|侧身)发球.*上旋/)
+  assert.equal(await content('movement'), '准备姿势')
+  await tap('homeButton')
+  await tap('homeSettings')
+  await tap('useButtons')
+  await tap('closeControls')
+  await tap('homeSolo')
+  await tap('soloPractice')
+  await sync()
+  await step()
+  const pad = [...common, 'touchForehand', 'touchBackhand']
   for (const [width, height] of [[844,390], [568,320], [320,568], [390,844], [768,1024], [667,375]]) {
     await page.setViewportSize({ width, height })
     await step()
@@ -150,7 +190,7 @@ try {
   await step(9)
   assert.match(await content('shot'), /大力扣杀/)
   assert.deepEqual(errors, [])
-  console.log('Mobile controls passed: safe targets, multitouch, cancel, spin serve and return, drills and jump smash.')
+  console.log('Mobile controls passed: stick + swipe serve, classic controls, multitouch, spin, drills and jump smash.')
 } finally {
   await browser.close()
 }

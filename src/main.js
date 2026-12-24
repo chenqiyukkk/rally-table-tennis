@@ -1,4 +1,5 @@
 import {createLessons,homeControls} from './coach.js'
+import { setupReplay } from './replay-ui.js'
 import { setupUpdates } from './updates.js'
 import { setupCareer } from './career-ui.js'
 import { HELL_LEVEL, isRankedLevel, levelNames, rankedLevels } from './difficulty.js'
@@ -160,6 +161,7 @@ const shots = shotView(kind => {
 }, touchMode, reduceMotion)
 $('skipWind').addEventListener('click', () => sounds?.skipVictory())
 function resetMatchEffects() {
+  replay.reset()
   sounds?.stop()
   shots.clear()
   voices.reset()
@@ -244,13 +246,14 @@ const equipmentEditor = setupEquipment({
   },
 })
 const result = $('matchResult')
+const replay = setupReplay()
 const showcase = setupShowcase(reduceMotion, unlock, effectAudio)
 const roster = setupRoster((profile) => {
   selectedId = profile.id
   // Opening a room from a match must not change or reset the game it interrupted.
   if ($('lobby').open) return
   if ($('soloMenu').open) rankPicks.choose(profile.id)
-  if (solo.athleteId !== profile.id && !game.training) solo.reset()
+  if (solo.athleteId !== profile.id && !game.training) { solo.reset(); if (game === solo) replay.reset() }
   solo.athleteId = game.athleteId = profile.id
   showPlayers(game)
 }, () => solo.equipment, showcase)
@@ -318,7 +321,7 @@ const wheel = setupEmotes({
   },
 })
 const set = (id, val) => {
-  if (touchMode) val = touchHint(id, val, touch?.tilt)
+  if (touchMode) val = touchHint(id, val, touch?.tilt, touch?.split)
   else val = bindingHint(id, val)
   const e = $(id)
   if (e.textContent !== String(val)) e.textContent = val
@@ -412,7 +415,7 @@ if (touchMode) touch = setupTouch({
     }
   },
   brush(dx, dy, time) {
-    look.relative(dx, dy, time, !touch.tilt)
+    look.relative(dx, dy, time, !touch.split)
     aimed = true
   },
   cancel(hand) {
@@ -1044,12 +1047,14 @@ function draw(elapsed = 0) {
   shots.draw(g, camera, shots.simple ? null : cheer, hideEffects || shots.simple)
   const covered = sorcery.draw(g, camera, elapsed, cheer)
   if (g.spectating) placeWatchNames(g)
+  else if (!g.training && !paused && !result.open) replay.tape.capture(g, elapsed, humanTime, rivalTime, toss, incoming, cheer, preview, ball.quaternion)
   hud(elapsed)
   lessonUI()
   if (covered) return
   renderer.render(scene, camera)
 }
 function frame(now) {
+  if (replay.open) { last = now; requestAnimationFrame(frame); return }
   if (touchMode) { syncControls(); touch.input(game) }
   // A mode switch can reset last after the browser sampled this frame's
   // timestamp. Never let the first frame subtract time from the next stroke.
@@ -1385,6 +1390,7 @@ if (offlineSolo) {
 let soloLevel = 1, boardLevel = rankedLevels[0], boardRequest = 0
 function showResult(g) {
   if (!result.open) {
+    replay.finish(g)
     sorcery.clear()
     document.body.classList.remove('in-domain', 'gojo-cheer')
     pointer.leave()

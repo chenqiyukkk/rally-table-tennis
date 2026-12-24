@@ -172,6 +172,40 @@ async function testTilt(host, guest, game) {
   console.log('Tilt PvP passed: movement, crossover, recenter, button isolation, topspin serve and cross-screen return.')
 }
 
+async function testSwipe(host, guest, game) {
+  const [serverPlayer, receiver] = game.games
+  // Both seats keep moving with the left thumb. Cross the center line
+  // with the second finger before lifting it on either device.
+  async function cross(phone, direction) {
+    const { width, height } = phone.page.viewportSize()
+    const origin = await phone.point('#touchStick')
+    const walking = { ...origin, x: origin.x + direction * 22 }
+    const stroke = { id: 2, x: width * (.5 + direction * .1), y: height * .44 }
+    await phone.touch('touchStart', walking, stroke)
+    await phone.touch('touchMove', walking, { ...stroke, x: width - stroke.x })
+  }
+  await host.page.waitForFunction(() => document.querySelector('#shot').textContent === '我方发球')
+  await cross(host, 1)
+  await waitFor(() => serverPlayer.keys.has('KeyD') && serverPlayer.held?.hand === 1)
+  await cross(guest, -1)
+  await waitFor(() => receiver.keys.has('KeyA') && game.receiveHand === -1)
+  await host.touch('touchCancel')
+  await guest.touch('touchCancel')
+  await waitFor(() => !serverPlayer.held && !game.receiveHand && !serverPlayer.keys.size && !receiver.keys.size)
+  assert.deepEqual(shots.splice(0).map(({ op, v }) => [op, v]), [['press', 1], ['press', -1]])
+  assert.equal(serverPlayer.phase, 'toss')
+  // No simulated time passes while changing schemes. Finish this same
+  // serve with the original button workflow and verify no stale strokes.
+  await Promise.all([host, guest].map(async ({ page }) => {
+    await page.tap('#pause')
+    await page.tap('#pauseSettings')
+    await page.tap('#useButtons')
+    await page.tap('#closeControls')
+    await page.tap('#resume')
+    await page.waitForSelector('#touchForehand')
+  }))
+}
+
 async function play() {
   const host = await phone('横屏', 844, 390)
   const guest = await phone('竖屏', 390, 844)
@@ -227,6 +261,7 @@ async function play() {
   await host.touch('touchEnd')
   await waitFor(() => serverPlayer.phase === 'toss')
   await guest.page.waitForSelector('#court canvas[data-view=first]')
+  await testSwipe(host, guest, game)
   const back = await guest.point('#touchBackhand')
   await guest.touch('touchStart', back)
   await waitFor(() => game.receiveHand === -1)
@@ -356,7 +391,7 @@ async function play() {
     assert.ok(await page.locator('#networkStats').evaluate(el => el.scrollWidth <= el.clientWidth + 1))
     await page.tap('#resume')
   }
-  console.log('Touch PvP passed: phone pairing, simultaneous movement and emote, serve, early receive and spin.')
+  console.log('Touch PvP passed: pairing, moving during swipes, cancellation, emotes, classic serve, early receive and spin.')
 }
 
 try {

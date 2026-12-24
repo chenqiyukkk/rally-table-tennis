@@ -10,6 +10,8 @@ export const controls = {
   skillDock: '技能',
   servePanel: '发球栏',
 }
+// Leave the lower thumb controls outside the swipe start area.
+export const swipeBoundary = .62
 
 const limit = (n, low, high) => Math.max(low, Math.min(high, n))
 const value = (n, fallback, min, max) => Number.isFinite(n) ? limit(n, min, max) : fallback
@@ -39,7 +41,7 @@ export function layoutBounds(w, h) {
   return { w, h, top }
 }
 
-function defaultBoxes({ w, h, top }) {
+function defaultBoxes({ w, h, top }, scheme) {
   const short = Math.min(w, h)
   const narrow = w < 500 && h > w
   const serve = Math.min(w, Math.round(limit(short * .65, 216, 270)))
@@ -57,23 +59,30 @@ function defaultBoxes({ w, h, top }) {
   const padClearance = narrow ? Math.max(3, h - top - pad - aux - barH - 22) : Infinity
   const stickY = pad / 2 + Math.min(pad * .32, (h - top) * .13, padClearance)
   const extraX = stickX + (pad + aux) / 2 + 12
-  const auxY = base + shot * .82 + aux / 2 + 8
+  const split = scheme === 'swipe' || scheme === 'tilt'
+  const auxY = split ? stickY : base + shot * .82 + aux / 2 + 8
   const row = narrow || extraX + aux / 2 > side - 4
   function box(cx, bottom, width, height = width) {
     return { x: Math.round(cx - width / 2), y: Math.round(h - bottom - height / 2), width, height }
   }
   const overPad = stickY + (pad + aux) / 2 + 9
   const serveY = narrow ? Math.max(overPad, auxY) + aux / 2 + 13 + barH / 2 : barH / 2 + 4
-  return {
+  const boxes = {
     servePanel: box(w / 2, serveY, serve, barH),
     touchStick: box(stickX, stickY, pad),
     touchForehand: box(right, base + shot * .35, shot),
     touchBackhand: box(left, base, shot),
     touchJump: box(right - shot * .19, auxY, aux),
-    touchCrouch: box(left - shot * .05, auxY - shot * .28, aux),
+    touchCrouch: box(left - shot * .05, auxY - shot * (split ? .14 : .28), aux),
     touchCenter: row ? box(stickX - aux * .64, overPad, aux) : box(extraX, stickY - aux * .68, aux),
     skillDock: row ? box(stickX + aux * .64, overPad, aux) : box(extraX, stickY + aux * .68, aux),
   }
+  if (split) {
+    delete boxes.touchForehand
+    delete boxes.touchBackhand
+    if (scheme === 'tilt') delete boxes.touchStick
+  }
+  return boxes
 }
 
 export function overlaps(a, b) {
@@ -112,8 +121,8 @@ export function savePosition(bounds, rect) {
   }
 }
 
-export function buttonBox(bounds, id, entry = {}) {
-  const box = defaultBoxes(bounds)[id]
+export function buttonBox(bounds, id, entry = {}, scheme) {
+  const box = defaultBoxes(bounds, scheme)[id]
   const size = (entry.size ?? 100) / 100
   const bar = id === 'servePanel'
   const min = id === 'touchStick' ? 76 : id === 'touchForehand' || id === 'touchBackhand' ? 48 : 36
@@ -125,15 +134,15 @@ export function buttonBox(bounds, id, entry = {}) {
   return { x, y, width, height, fade: entry.fade ?? 0 }
 }
 
-export function arrangeControls(bounds, entries = {}) {
+export function arrangeControls(bounds, entries = {}, scheme) {
   const result = {}
   // Keep stock targets fixed when the player drags one control across another.
-  const ids = Object.keys(defaultBoxes(bounds))
+  const ids = Object.keys(defaultBoxes(bounds, scheme))
   const changed = id => +(entries[id]?.x != null || (entries[id]?.size ?? 100) !== 100)
   for (const id of ids.sort((a, b) => changed(a) - changed(b))) {
-    const box = buttonBox(bounds, id, entries[id])
+    const box = buttonBox(bounds, id, entries[id], scheme)
     const fit = fitBox(bounds, box, Object.values(result))
-    if (!fit && Object.keys(entries).length) return arrangeControls(bounds)
+    if (!fit && Object.keys(entries).length) return arrangeControls(bounds, {}, scheme)
     result[id] = fit ?? fitBox(bounds, box, [])
   }
   return result

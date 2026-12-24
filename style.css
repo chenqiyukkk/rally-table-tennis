@@ -4690,9 +4690,8 @@ html body #audioSettings[open]{width:min(400px,94vw);max-height:92dvh;padding:20
   #careerBuild #buildSave { height:38px }
 }
 
-/* Gyroscope setup uses the same safe area as the button editor. */
+/* Touch schemes use the same safe area as the button editor. */
 #controlSettings #editTouch { gap:0 }
-#editTilt.enabled::after { content:''; width:5px; height:5px; background:var(--lime); border-radius:50%; margin-left:4px }
 html body #controlSettings[open][data-pane=tilt] {
   width:min(760px,100vw - 2 * var(--tool-x)); height:fit-content;
   max-height:calc(100dvh - 2 * var(--tool-t) - env(safe-area-inset-bottom));
@@ -4700,9 +4699,19 @@ html body #controlSettings[open][data-pane=tilt] {
 }
 #tiltPane {
   display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.16fr); align-items:center;
-  gap:clamp(16px,4vw,36px); padding:clamp(16px,4vw,32px);
+  gap:clamp(16px,3vw,28px); padding:clamp(16px,4vw,32px);
   overflow:auto; min-height:0; overscroll-behavior:contain; line-height:1.55;
 }
+.scheme-choices {
+  grid-column:1/-1; display:flex; gap:4px; padding:4px;
+  border-radius:11px; background:#051426; border:1px solid #6286ad42;
+}
+#controlSettings .scheme-choices button {
+  flex:1; min-width:0; height:40px; padding:0 3px; color:#c0d5eb; background:none;
+  border-radius:7px; font-size:clamp(12px,3.6vw,15px); transition:none;
+}
+#controlSettings .scheme-choices [aria-pressed=true] { background:var(--lime); color:var(--ink) }
+#controlSettings .scheme-choices button:disabled { opacity:.65 }
 #tiltPane p { margin:6px 0 0; font-size:13px; color:#adc7e1; line-height:1.6 }
 .tilt-preview { text-align:center; font-size:15px }
 .tilt-phone {
@@ -4723,22 +4732,32 @@ html body #controlSettings[open][data-pane=tilt] {
   background:radial-gradient(circle,#ffffff24 0 20%,transparent 21%),#0b203a;
   border:1px solid #9eccffc4; border-radius:50%;
 }
+#tiltPane:not([data-scheme=tilt]) .tilt-reticle {
+  inset:auto auto 5% 5%; width:20%; height:auto; aspect-ratio:1;
+  background:radial-gradient(circle,#bad9eb 0 32%,#668498 34% 37%,#172d48 39%);
+}
+#tiltPane:not([data-scheme=tilt]) #tiltDot { display:none }
+#tiltPane[data-scheme=swipe] .tilt-phone span {
+  height:62%; padding:0; border-bottom:1px dashed #abcfee47;
+}
+#tiltPane[data-scheme=buttons] .tilt-phone { align-items:end; justify-content:end; gap:5%; padding:0 7% 5% }
+#tiltPane[data-scheme=buttons] .tilt-phone span {
+  flex:none; width:24%; padding:0; aspect-ratio:1; border-radius:50%; border:1px solid;
+  font-size:13px;
+}
+#tiltPane[data-scheme=buttons] .tilt-phone span + span { margin-bottom:5% }
 #tiltDot { width:10px; height:10px; border-radius:50%; background:#92adc3 }
 #tiltPane[data-status=ready] #tiltDot { background:var(--lime); box-shadow:0 0 10px #ccff5a80 }
 .tilt-options h2 { font-size:22px; margin:0 }
 .tilt-options label { display:flex; justify-content:space-between; margin-top:16px; font-weight:700; font-size:14px }
 #tiltValue { color:var(--lime); font-variant-numeric:tabular-nums }
 #tiltSensitivity { width:100%; margin:0; height:34px; accent-color:var(--lime); touch-action:none }
-#tiltStatus { color:#ffe1a3; font-size:13px; min-height:3.1em }
-#tiltPane:is([data-status=off],[data-status=ready]) #tiltStatus { color:#d0e2f6 }
-.tilt-actions { display:flex; gap:10px; margin-top:8px }
-#controlSettings .tilt-actions button { flex:1; padding:0 5px; height:43px; border-radius:8px }
-#controlSettings #enableTilt { color:var(--ink); background:var(--lime) }
-#controlSettings .tilt-actions button:disabled { opacity:.55 }
+#tiltStatus { margin-top:12px; color:#ffe1a3; font-size:13px }
+#tiltPane:is([data-status=off],[data-status=ready]) #tiltStatus { color:#bbeb77 }
 @media (max-width:479px) {
   #editTouch span { display:none }
   #controlSettings .controls-bar button { padding-inline:6px }
-  #tiltPane { grid-template-columns:1fr; gap:14px }
+  #tiltPane { grid-template-columns:1fr; gap:16px }
   .tilt-phone { margin-bottom:10px; width:min(92%,225px) }
   .tilt-options h2 { font-size:18px }
   .tilt-options label { margin-top:10px }
@@ -4748,26 +4767,80 @@ html body #controlSettings[open][data-pane=tilt] {
   #controlSettings #saveLayout { min-width:38px }
 }
 @media (max-height:430px) {
-  #tiltPane { padding:10px 15px; gap:18px }
+  #tiltPane { padding:10px 15px; gap:10px 18px }
   #tiltPane p, #tiltStatus { font-size:12px; line-height:1.45; margin-top:3px }
   .tilt-options label { margin-top:6px }
   .tilt-options h2 { font-size:17px }
   .tilt-phone { width:min(96%,max(186px,52dvh)); margin-bottom:10px }
-  .tilt-actions { margin-top:3px }
-  #controlSettings .tilt-actions button { height:37px }
+  #controlSettings .scheme-choices button { height:32px }
 }
-.tilt-cue, .tilt-play #touchControls :is(#touchStick,#touchBackhand,#touchForehand) { display:none }
-.tilt-play .tilt-cue {
+.tilt-cue, .tilt-play #touchControls #touchStick,
+:is(.tilt-play,.swipe-play) #touchControls #touchShots button { display:none }
+:is(.tilt-play,.swipe-play) .tilt-cue {
   position:fixed; top:var(--pad-y); left:var(--pad-x); width:var(--pad-w); height:var(--pad-h);
   display:grid; place-content:center; text-align:center; color:#ace4ff; pointer-events:none;
   font-size:15px; font-weight:800; border-bottom:2px solid currentColor; text-shadow:0 1px 3px #05182c;
   background:linear-gradient(0deg,#031326a8,transparent); border-radius:5px; opacity:.78;
 }
-.tilt-play #tiltRight { color:var(--lime) }
-.tilt-play .tilt-cue::after { content:'滑动挥拍'; font-size:11px; color:white }
-.tilt-play .serving .tilt-cue::after { content:'长按发球' }
-.tilt-play .tilt-cue.is-pressed { opacity:1; background:#081a2ee6; box-shadow:0 3px 9px #0003 }
+#tiltRight { color:var(--lime) }
+.tilt-cue::after { content:'滑动挥拍'; font-size:11px; color:white }
+.serving .tilt-cue::after { content:'长按发球' }
+#touchControls .tilt-cue.is-pressed { opacity:1; background:#081a2ee6; box-shadow:0 3px 9px #0003 }
+.swipe-play .training #lessonPanel.busy { pointer-events:none }
+.swipe-play #touchFlick { right:var(--edge-r); bottom:var(--edge-b) }
+@media (orientation:landscape) {
+  .swipe-play .training:has(#lessonPanel:not(.busy)) .tilt-cue { visibility:hidden }
+}
 .tilt-play #touchCenter.calibrating { color:var(--lime); border-color:var(--lime) }
 .touch-play #touchControls.serving #touchShots button::after { content:'长按发球'; font-size:clamp(9px,calc(var(--pad-h) * .145),12px) }
 .touch-play #touchControls.serving #touchShots svg { height:clamp(0px, calc((var(--pad-h) - 64px) * 2), 23%) }
 .touch-play #touchControls.serving #touchShots button { gap:0 }
+
+/* Local post-game replays */
+#matchResult { max-height: 94dvh; overflow-y: auto }
+#matchResult #saveReplay { width: 100%; margin-top: 14px; gap: 8px; padding: 10px; color: #c9eeff; font-weight: 700 }
+#matchResult #saveReplay:not([hidden]) { display: flex; justify-content: center; align-items: center }
+#saveReplay svg, #homeReplay svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round }
+#matchResult #saveReplay:not([hidden]) + .result-options { margin-top: 10px }
+html body #replayDialog[open] {
+  width: min(96vw, 998px, max(480px, calc(177.7778dvh - 372px)));
+  max-width: 96vw; max-height: 97dvh; height: fit-content; margin: auto; padding: 12px 16px;
+  overflow: auto; z-index: 50; border-radius: 16px;
+  background: linear-gradient(140deg, #162d46, #081424 64%); color: #fff;
+}
+#replayDialog::backdrop { background: #010711de }
+#replayDialog .replay-heading, #replayDialog .replay-controls, #replayDialog .replay-actions { display:flex; align-items:center; gap:12px }
+#replayDialog .replay-heading { justify-content: space-between; margin-bottom: 8px }
+#replayTitle { margin:0; font-size:20px; font-weight:900; font-style:italic }
+#replayDialog :is(button,select,a) { height:38px; padding:0 14px; font-size:14px; border-radius:8px; font-weight:750; white-space:nowrap }
+#replayDialog select { color:#fff; background:#162d46; border:1px solid var(--line); padding:0 6px; cursor:pointer }
+#replayCanvas { background:#061526; width:100%; height:auto; display:block; aspect-ratio:16/9; border-radius:8px }
+#replayDialog .replay-controls { margin:10px auto; font-size:13px; font-variant-numeric:tabular-nums }
+#replayDialog #replaySeek { min-width:0; flex:1; margin:0; width:0; height:28px; padding:0; accent-color:var(--lime); touch-action:none }
+#replayTime { white-space:nowrap }
+#replayDialog .replay-actions > * { flex:1; text-align:center }
+#replayDialog :is(#replayExport,#replayDownload) { background:var(--lime); color:var(--ink); text-decoration:none; line-height:38px }
+#replayDialog #replayStatus { font-size:13px; margin:8px 0 0; color:#c2d6ed; line-height:1.5; text-align:center }
+#replayProgress { width:100%; height:6px; accent-color:var(--lime) }
+#replayDialog [hidden] { display:none!important }
+@media(max-width:570px), (max-height:540px) {
+  html body #replayDialog[open] { padding:8px; border-radius:10px }
+  #replayDialog :is(button,select,a) { padding:0 7px; height:34px; font-size:13px }
+  #replayDialog :is(#replayExport,#replayDownload) { line-height:34px }
+  #replayDialog .replay-controls, #replayDialog .replay-actions { gap:6px; font-size:11px; margin:6px 0 0 }
+  #replayDialog #replayStatus { font-size:11px; margin-top:5px }
+}
+@media(max-height:540px) and (min-aspect-ratio: 4/3) {
+  html body #replayDialog[open] { width:min(96vw, calc(148dvh + 188px)); display:grid; grid-template-columns:minmax(0,1fr) 176px; grid-template-rows:auto auto auto 1fr auto; gap:5px 12px }
+  #replayCanvas { grid-column:1; grid-row:1 / 5; align-self:center }
+  #replayDialog .replay-heading { grid-column:2; grid-row:1; margin:0 }
+  #replayDialog .replay-actions { grid-column:2; grid-row:2; flex-direction:column }
+  #replayDialog .replay-actions > * { flex:auto; width:100% }
+  #replayProgress { grid-column:2; grid-row:3 }
+  #replayDialog #replayStatus { grid-column:2; grid-row:4; text-align:left }
+  #replayDialog .replay-controls { grid-column:1 / -1; grid-row:5; margin:0 }
+}
+@media(max-width:330px){
+  html body #homeMenu .home-rail { inset-inline:3% }
+  html body #homeMenu .home-rail button { min-width:30px; width:30px; padding:0 }
+}

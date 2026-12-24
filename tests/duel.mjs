@@ -9,6 +9,7 @@ import { readFile } from 'node:fs/promises'
 import { once } from 'node:events'
 import { pathToFileURL } from 'node:url'
 import { lockPicks } from './pvp-picks.mjs'
+import { MatchTape } from '../src/replay.js'
 import { dismissUpdate } from './dismiss-update.mjs'
 
 const origin='http://127.0.0.1:5173'
@@ -104,6 +105,16 @@ try{
   }
   await lock()
   const opener=await finish()
+  // Each client can save the result in its own orientation without
+  // leaving the post-match room or changing the next server.
+  for (const page of pages) {
+    await page.click('#saveReplay')
+    const [file] = await Promise.all([page.waitForEvent('download'), page.click('#replaySave')])
+    const tape = await MatchTape.open(new Blob([await readFile(await file.path())]))
+    assert.deepEqual(tape.sample(tape.duration).score, page === opener ? [10,12] : [12,10])
+    assert.deepEqual(tape.players.map(p=>p.id), page===a ? ['heart','waixie'] : ['waixie','heart'])
+    await page.click('#replayClose')
+  }
   await a.click('#likeRival')
   await b.waitForFunction(()=>document.getElementById('resultLikes').textContent.includes('我方获赞 1'))
   await b.click('#likeRival')
