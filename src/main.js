@@ -247,7 +247,7 @@ const equipmentEditor = setupEquipment({
   },
 })
 const result = $('matchResult')
-const replay = setupReplay()
+const replay = setupReplay(() => stands.theme)
 const showcase = setupShowcase(reduceMotion, unlock, effectAudio)
 const roster = setupRoster((profile) => {
   selectedId = profile.id

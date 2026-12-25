@@ -1,6 +1,5 @@
 import * as T from 'three'
 import { makeArena, shadow } from './arena.js'
-import { readArenaTheme } from './arena-theme.js'
 import { makeAthlete } from './athlete.js'
 import { watchCamera } from './stands.js'
 import { athlete } from './characters.js'
@@ -9,11 +8,11 @@ import { H, L, W } from './physics.js'
 
 // Created on demand after the point of victory. The live renderer keeps its
 // camera, effects, resolution and input state throughout preview and export.
-export function replayView(canvas, tape) {
+export function replayView(canvas, tape, arenaTheme) {
   const ctx = canvas.getContext('2d', { alpha: false })
   const scene = new T.Scene()
   const camera = new T.PerspectiveCamera(40, canvas.width / canvas.height, 0.03, 42)
-  const arena = makeArena(scene, readArenaTheme())
+  const arena = makeArena(scene, arenaTheme)
   scene.updateMatrixWorld(true)
   scene.traverse((node) => {
     if (node.isMesh) node.matrixAutoUpdate = node.matrixWorldAutoUpdate = false
