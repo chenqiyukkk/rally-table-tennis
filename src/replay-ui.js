@@ -6,7 +6,7 @@ const $ = (id) => document.getElementById(id)
 const clock = (sec) => Math.floor(sec / 60) + ':' + String(Math.floor(sec % 60)).padStart(2, '0')
 const hint = '轻量回放可在主页「录像」打开。视频为无声画面。'
 
-export function setupReplay() {
+export function setupReplay(getArenaTheme = () => undefined) {
   const dialog = $('replayDialog'),
     canvas = $('replayCanvas'),
     play = $('replayPlay'),
@@ -96,7 +96,7 @@ export function setupReplay() {
     busy(false)
     dialog.showModal()
     try {
-      view = replayView(canvas, active)
+      view = replayView(canvas, active, getArenaTheme?.())
     } catch {
       view = null
     }

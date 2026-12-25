@@ -8,11 +8,11 @@ import { H, L, W } from './physics.js'
 
 // Created on demand after the point of victory. The live renderer keeps its
 // camera, effects, resolution and input state throughout preview and export.
-export function replayView(canvas, tape) {
+export function replayView(canvas, tape, arenaTheme) {
   const ctx = canvas.getContext('2d', { alpha: false })
   const scene = new T.Scene()
   const camera = new T.PerspectiveCamera(40, canvas.width / canvas.height, 0.03, 42)
-  makeArena(scene)
+  const arena = makeArena(scene, arenaTheme)
   scene.updateMatrixWorld(true)
   scene.traverse((node) => {
     if (node.isMesh) node.matrixAutoUpdate = node.matrixWorldAutoUpdate = false
@@ -77,6 +77,7 @@ export function replayView(canvas, tape) {
     shade.position.set(x, Math.abs(x) < W && Math.abs(z) < L ? H + 0.002 : 0.01, z)
     watchCamera(camera, null, g)
     camera.updateProjectionMatrix()
+    arena.setTime(t)
     renderer.render(scene, camera)
     ctx.drawImage(renderer.domElement, 0, 0)
     for (let i = 0; i < 2; i++) {

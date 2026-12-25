@@ -10,7 +10,9 @@ import { dismissUpdate } from './dismiss-update.mjs'
 
 const { outputFiles } = await build({
   stdin: {
-    contents: (await readFile('src/main.js', 'utf8')) + '\nwindow.courtForTest = () => ({ game, draw, dt })',
+    contents:
+      (await readFile('src/main.js', 'utf8')) +
+      '\nwindow.courtForTest = () => ({ game, draw, dt, stands, scene, renderer, camera })',
     resolveDir: process.cwd() + '/src',
   },
   bundle: true,
@@ -115,7 +117,7 @@ try {
     assert.ok(samples.some((frame) => frame.phase === 'play' && frame.rally > 0))
     return { file, samples }
   }
-  async function verifyVideo({ name, bytes }) {
+  async function verifyVideo({ name, bytes }, expectedTheme) {
     const type = name.toLowerCase().endsWith('.mp4') ? 'video/mp4' : 'video/webm'
     await page.route('http://localhost/exported-video', (r) => r.fulfill({ body: bytes, contentType: type }))
     const decoded = await page.evaluate(async () => {
@@ -136,11 +138,31 @@ try {
           video.play().catch(reject)
         })
         const canvas = document.createElement('canvas')
+        canvas.width = 192
+        canvas.height = 108
         const ctx = canvas.getContext('2d')
-        ctx.drawImage(video, 0, 0, 96, 54)
-        const { data } = ctx.getImageData(0, 0, 96, 54)
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height)
+        const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height)
         const pixels = new Uint32Array(data.buffer)
-        return { width: video.videoWidth, height: video.videoHeight, colors: new Set(pixels).size }
+        let classicBlue = 0
+        let christmasGreen = 0
+        for (let y = Math.floor(canvas.height * 0.36); y < Math.floor(canvas.height * 0.66); y++) {
+          for (let x = Math.floor(canvas.width * 0.32); x < Math.floor(canvas.width * 0.68); x++) {
+            const i = (y * canvas.width + x) * 4
+            const r = data[i],
+              g = data[i + 1],
+              b = data[i + 2]
+            if (b > g + 18 && b > r + 35) classicBlue++
+            if (g > b + 12 && g > r + 20) christmasGreen++
+          }
+        }
+        return {
+          width: video.videoWidth,
+          height: video.videoHeight,
+          colors: new Set(pixels).size,
+          classicBlue,
+          christmasGreen,
+        }
       } finally {
         clearTimeout(timeout)
         video.pause()
@@ -149,6 +171,68 @@ try {
     })
     assert.deepEqual([decoded.width, decoded.height], [960, 540])
     assert.ok(decoded.colors > 50, 'Exported frames must contain a rendered match')
+    if (expectedTheme === 'christmas') {
+      assert.ok(
+        decoded.christmasGreen > 80 && decoded.christmasGreen > decoded.classicBlue * 2,
+        'Expected Christmas green table in exported video: ' + JSON.stringify(decoded),
+      )
+    } else if (expectedTheme === 'classic') {
+      assert.ok(
+        decoded.classicBlue > 80 && decoded.classicBlue > decoded.christmasGreen * 2,
+        'Expected Classic blue table in exported video: ' + JSON.stringify(decoded),
+      )
+    }
+  }
+  async function sampleCanvasTheme(selector) {
+    return page.locator(selector).evaluate((canvas) => {
+      const ctx = canvas.getContext('2d')
+      const { width, height } = canvas
+      const { data } = ctx.getImageData(0, 0, width, height)
+      let classicBlue = 0
+      let christmasGreen = 0
+      for (let y = Math.floor(height * 0.36); y < Math.floor(height * 0.66); y += 2) {
+        for (let x = Math.floor(width * 0.32); x < Math.floor(width * 0.68); x += 2) {
+          const i = (y * width + x) * 4
+          const r = data[i],
+            g = data[i + 1],
+            b = data[i + 2]
+          if (b > g + 18 && b > r + 35) classicBlue++
+          if (g > b + 12 && g > r + 20) christmasGreen++
+        }
+      }
+      return { classicBlue, christmasGreen }
+    })
+  }
+  async function sampleLiveCourtTheme() {
+    return page.evaluate(() => {
+      const { draw, renderer, stands, scene } = window.courtForTest()
+      draw(0)
+      const gl = renderer.getContext()
+      const width = gl.drawingBufferWidth
+      const height = gl.drawingBufferHeight
+      const x0 = Math.floor(width * 0.3)
+      const y0 = Math.floor(height * 0.25)
+      const w = Math.floor(width * 0.4)
+      const h = Math.floor(height * 0.45)
+      const data = new Uint8Array(w * h * 4)
+      gl.readPixels(x0, y0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, data)
+      let classicBlue = 0
+      let christmasGreen = 0
+      for (let i = 0; i < data.length; i += 16) {
+        const r = data[i],
+          g = data[i + 1],
+          b = data[i + 2]
+        if (b > g + 18 && b > r + 35) classicBlue++
+        if (g > b + 12 && g > r + 20) christmasGreen++
+      }
+      return {
+        theme: stands.theme,
+        classicVisible: !!scene.getObjectByName('Arena_classic')?.visible,
+        christmasVisible: !!scene.getObjectByName('Arena_christmas')?.visible,
+        classicBlue,
+        christmasGreen,
+      }
+    })
   }
 
   await page.goto('http://localhost/index.html')
@@ -181,12 +265,46 @@ try {
   await page.waitForSelector('#replayDownload', { timeout: 120000 })
   const video = await download('#replayDownload', /\.(mp4|webm)$/i)
   if (process.env.REPLAY_WEBM) assert.match(video.name, /\.webm$/i)
-  await verifyVideo(video)
+  await verifyVideo(video, 'christmas')
   await page.click('#replayClose')
   await page.click('#rematch')
   assert.deepEqual(await page.evaluate(() => window.courtForTest().game.score), [0, 0])
+
+  // Simulate localStorage write failure with stale 'christmas' persisted, then
+  // switch live to 'classic': live court, replay preview, and exported video
+  // must all reflect the active in-memory classic theme.
+  await page.evaluate(() => {
+    localStorage.setItem('rally.arena.v1', 'christmas')
+    Storage.prototype.setItem = () => {
+      throw new DOMException('QuotaExceededError', 'QuotaExceededError')
+    }
+  })
+  await page.keyboard.press('Escape')
+  await page.waitForSelector('#menu[open]')
+  await page.click('#arenaTheme [data-arena="classic"]')
+  assert.equal(await page.locator('#arenaTheme [data-arena="classic"]').getAttribute('aria-pressed'), 'true')
+  assert.equal(await page.evaluate(() => localStorage.getItem('rally.arena.v1')), 'christmas')
+  await page.click('#resume')
+  const liveClassic = await sampleLiveCourtTheme()
+  assert.equal(liveClassic.theme, 'classic')
+  assert.equal(liveClassic.classicVisible, true)
+  assert.equal(liveClassic.christmasVisible, false)
+  assert.ok(
+    liveClassic.classicBlue > 100 && liveClassic.classicBlue > liveClassic.christmasGreen * 2,
+    'Expected Classic blue table in live court after storage write failure: ' + JSON.stringify(liveClassic),
+  )
+
   const newScore = await matchPoint(false)
   assert.ok(await page.isHidden('#replayDownload'), 'Old video must be cleared on a rematch')
+  const classicPreview = await sampleCanvasTheme('#replayCanvas')
+  assert.ok(
+    classicPreview.classicBlue > 100 && classicPreview.classicBlue > classicPreview.christmasGreen * 2,
+    'Expected Classic blue table in replay preview after storage write failure: ' + JSON.stringify(classicPreview),
+  )
+  await page.click('#replayExport')
+  await page.waitForSelector('#replayDownload', { timeout: 120000 })
+  const classicVideo = await download('#replayDownload', /\.(mp4|webm)$/i)
+  await verifyVideo(classicVideo, 'classic')
   const next = await saveTape(newScore)
   assert.ok(next.samples.some((frame) => frame.ai.swing))
   assert.ok(
