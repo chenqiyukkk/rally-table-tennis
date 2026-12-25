@@ -27,6 +27,7 @@ import { divePose, divePoseTime, viewYaw, movementYaw, turnView, ViewMotion, sty
 import { reviewHud, drawReview } from './review-view.js'
 import { diveCamera } from './dive-view.js'
 import { makeArena, mesh, shadow, material, PI } from './arena.js'
+import { readArenaTheme, saveArenaTheme } from './arena-theme.js'
 import { predictedContact, prepareStroke } from './capture.js'
 import { makeAthlete } from './athlete.js'
 import { athlete, playerModel, rivalModel, handedness, extraReach, captainSkill, shoutSkill } from './characters.js'
@@ -78,7 +79,7 @@ function adaptResolution(now, seconds) {
 }
 resize()
 window.addEventListener('resize', resize)
-const stands = makeArena(scene)
+const stands = makeArena(scene, readArenaTheme())
 // The arena is static. Reuse its transforms across frames.
 scene.updateMatrixWorld(true)
 scene.traverse((node) => {
@@ -1051,6 +1052,7 @@ function draw(elapsed = 0) {
   hud(elapsed)
   lessonUI()
   if (covered) return
+  if (!reduceMotion.matches && elapsed > 0) stands.tick(elapsed)
   renderer.render(scene, camera)
 }
 function frame(now) {
@@ -1213,6 +1215,21 @@ $('start').onclick = (e) => {
 }
 $('next').onclick = () => cycle(1)
 $('prev').onclick = () => cycle(-1)
+const arenaButtons = [...document.querySelectorAll('#arenaTheme button')]
+function paintArenaTheme(theme) {
+  for (const button of arenaButtons) {
+    const selected = button.dataset.arena === theme
+    button.classList.toggle('selected', selected)
+    button.setAttribute('aria-pressed', String(selected))
+  }
+}
+function setArenaTheme(theme) {
+  const active = saveArenaTheme(stands.setTheme(theme))
+  paintArenaTheme(active)
+  if (!home.open && !replay.open) renderer.render(scene, camera)
+}
+paintArenaTheme(stands.theme)
+for (const button of arenaButtons) button.onclick = () => setArenaTheme(button.dataset.arena)
 const options = [...$('difficulty').children]
 function setPracticeLevel(i) {
   game.level = i

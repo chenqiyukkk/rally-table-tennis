@@ -10,7 +10,7 @@ const graphite = 0x121d33
 const denim = 0x263a5a
 const ice = 0xd1e1f2
 
-function seating(solid, lights, box) {
+export function makeCourtsideSeating(solid, lights, box) {
   for (const side of [-1, 1]) {
     const row = new T.Group()
     row.position.set(side * aisle, deck, 0)
@@ -101,7 +101,7 @@ function shirt(name) {
 }
 
 export function makeCourtside(scene, solid, lights, geometry) {
-  seating(solid, lights, geometry.box)
+  if (solid && lights) makeCourtsideSeating(solid, lights, geometry.box)
   const crowd = supporters(scene, geometry)
   const pose = new T.Object3D()
   const tint = new T.Color()

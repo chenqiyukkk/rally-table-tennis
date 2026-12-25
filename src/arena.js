@@ -1,7 +1,9 @@
 import * as T from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { H, L, W, NET } from './physics.js'
-import { makeCourtside } from './stands.js'
+import { makeCourtside, makeCourtsideSeating } from './stands.js'
+import { normalizeArenaTheme, readArenaTheme } from './arena-theme.js'
+import { CHRISTMAS_SCENE_STYLE, buildChristmasArena } from './christmas-arena.js'
 
 export const PI = Math.PI
 export const material = (color, basic = false) =>
@@ -570,32 +572,118 @@ function canopy(scene, solid, lights) {
   )
 }
 
-export function makeArena(scene) {
-  scene.background = new T.Color(0x091523)
-  scene.fog = new T.FogExp2(0x091529, 0.055)
-  scene.add(new T.HemisphereLight(0xfffaff, 0xb2cadc, 1.52))
-  const main = new T.DirectionalLight(0xfff5e9, 2.17)
-  main.position.set(-3, 8, 4)
-  scene.add(main)
-  const rim = new T.DirectionalLight(0xc6e9ff, 2.45)
-  rim.position.set(2, 4, -6)
-  scene.add(rim)
+const CLASSIC_SCENE_STYLE = Object.freeze({
+  background: 0x091523,
+  fogColor: 0x091529,
+  fogDensity: 0.055,
+  hemiSky: 0xfffaff,
+  hemiGround: 0xb2cadc,
+  hemiIntensity: 1.52,
+  mainColor: 0xfff5e9,
+  mainIntensity: 2.17,
+  rimColor: 0xc6e9ff,
+  rimIntensity: 2.45,
+})
+
+function freezeStatic(root) {
+  root.updateMatrixWorld(true)
+  root.traverse((node) => {
+    if (node.isMesh) {
+      node.matrixAutoUpdate = false
+      node.matrixWorldAutoUpdate = false
+    }
+  })
+}
+
+function buildClassicArena(root) {
   const solid = new T.Group(),
     lights = new T.Group()
-  scene.add(solid, lights)
+  root.add(solid, lights)
   box(solid, 0x101b30, 0, -0.032, 0, 29, 0.05, 33)
   const ground = mesh(
     new T.PlaneGeometry(courtWidth, courtLength),
     new T.MeshBasicMaterial({ map: texture(1280, 2048, floorMap) }),
-    scene,
+    root,
   )
   ground.rotation.x = -PI / 2
-  makeTable(scene, solid, lights)
-  surrounds(scene, solid, lights)
-  stands(scene, solid, lights)
-  const courtside = makeCourtside(scene, solid, lights, { box, mesh, batch })
-  canopy(scene, solid, lights)
+  makeTable(root, solid, lights)
+  surrounds(root, solid, lights)
+  stands(root, solid, lights)
+  makeCourtsideSeating(solid, lights, box)
+  canopy(root, solid, lights)
   batch(solid)
   batch(lights, new T.MeshBasicMaterial({ vertexColors: true }))
-  return courtside
+  return { snow: null }
+}
+
+export function makeArena(scene, initialTheme = readArenaTheme()) {
+  const hemi = new T.HemisphereLight(CLASSIC_SCENE_STYLE.hemiSky, CLASSIC_SCENE_STYLE.hemiGround, CLASSIC_SCENE_STYLE.hemiIntensity)
+  scene.add(hemi)
+  const main = new T.DirectionalLight(CLASSIC_SCENE_STYLE.mainColor, CLASSIC_SCENE_STYLE.mainIntensity)
+  main.position.set(-3, 8, 4)
+  scene.add(main)
+  const rim = new T.DirectionalLight(CLASSIC_SCENE_STYLE.rimColor, CLASSIC_SCENE_STYLE.rimIntensity)
+  rim.position.set(2, 4, -6)
+  scene.add(rim)
+
+  const courtside = makeCourtside(scene, null, null, { box, mesh, batch })
+  const helpers = { box, mesh, texture, decal, batch, pool, word, grain, rib, spectator }
+  const built = new Map()
+  let activeTheme = null
+
+  function ensureTheme(name) {
+    let entry = built.get(name)
+    if (entry) return entry
+    const root = new T.Group()
+    root.name = 'Arena_' + name
+    scene.add(root)
+    const extras = name === 'christmas' ? buildChristmasArena(root, helpers) : buildClassicArena(root)
+    freezeStatic(root)
+    entry = { root, snow: extras.snow }
+    built.set(name, entry)
+    return entry
+  }
+
+  function applyAtmosphere(style) {
+    if (!scene.background?.isColor) scene.background = new T.Color(style.background)
+    else scene.background.setHex(style.background)
+    if (!scene.fog?.isFogExp2) scene.fog = new T.FogExp2(style.fogColor, style.fogDensity)
+    else {
+      scene.fog.color.setHex(style.fogColor)
+      scene.fog.density = style.fogDensity
+    }
+    hemi.color.setHex(style.hemiSky)
+    hemi.groundColor.setHex(style.hemiGround)
+    hemi.intensity = style.hemiIntensity
+    main.color.setHex(style.mainColor)
+    main.intensity = style.mainIntensity
+    rim.color.setHex(style.rimColor)
+    rim.intensity = style.rimIntensity
+  }
+
+  function setTheme(theme) {
+    const next = normalizeArenaTheme(theme)
+    if (activeTheme === next && built.has(next)) return next
+    const target = ensureTheme(next)
+    for (const [name, entry] of built) entry.root.visible = name === next
+    applyAtmosphere(next === 'christmas' ? CHRISTMAS_SCENE_STYLE : CLASSIC_SCENE_STYLE)
+    activeTheme = next
+    return target ? next : activeTheme
+  }
+
+  setTheme(initialTheme)
+
+  return {
+    ...courtside,
+    get theme() {
+      return activeTheme
+    },
+    setTheme,
+    tick(elapsed) {
+      built.get(activeTheme)?.snow?.tick(elapsed)
+    },
+    setTime(time) {
+      built.get(activeTheme)?.snow?.setTime(time)
+    },
+  }
 }
