@@ -494,7 +494,7 @@ function hud(elapsed = 0) {
   set('formatLabel', g.isPvp ? $('roomName').textContent + ' · 11 分制' :
     multi ? '第 ' + (series.scores.length + Number(g.phase !== 'over')) + ' 局' : '11 分制')
   if (multi) {
-    set('seriesMode', g.career ? '高级 · BO3' : 'BO' + series.bestOf + '　先赢 ' + series.target + ' 局')
+      set('seriesMode', g.career ? '高级 · BO3' : g.rated ? '全局 BP · BO' + series.bestOf : 'BO' + series.bestOf + '　先赢 ' + series.target + ' 局')
     set('seriesWins', '局分  ' + series.wins.join(' ∶ '))
   }
   $('middle').classList.toggle('playing', g.phase === 'play' || g.phase === 'toss')
@@ -1437,7 +1437,8 @@ function showResult(g) {
     $('rematch').disabled = false
     result.showModal()
   }
-  const friend = g.online && !g.ranked
+  const between = g.bpPending
+  const friend = g.online && !g.ranked && !between
   $('postMatch').hidden = !friend
   $('nextRival').hidden = !friend || !g.randomPair || !!g.offline
   if(friend) {
@@ -1450,15 +1451,36 @@ function showResult(g) {
   const forfeit = g.rated && ['中途退出','发球超时'].includes(g.cause)
   set('reason', forfeit ? (g.winner === 1 ? '对手' : '我方') + g.cause + ' · 弃权判负'
     : g.disconnected && !g.rated ? '对手已离开房间' : message)
-  $('ratingResult').hidden = !g.rated
-  $('rematch').hidden = !!g.rated
+  $('ratingResult').hidden = !g.rated || between
+  $('rematch').hidden = !!g.rated && !between
+  set('resultHome',between?'认输并退出':'返回主界面')
   set('nextRival', g.rated ? '继续排位' : '换个对手')
+  if (between) {
+    const seconds = Math.max(0, Math.ceil((g.bpDeadline - performance.now()) / 1000))
+    set('reason',(g.requested?'对手已就绪 · ':'') + seconds + ' 秒后按排阵自动开局')
+    $('rematch').disabled = !!g.voted
+    set('rematch',g.voted?'等待对手':'准备下一局')
+    $('rankRetry').hidden = true
+    return
+  }
   if (g.rated) {
     const r = g.ratingResult
-    set('resultStage', offlineSolo ? '本机排位 · 本局结束' : '联机排位 · 本局结束')
+    if (g.rivalForfeit) {
+      set('resultTitle', '你赢了！')
+      $('resultMine').classList.add('won')
+      $('resultTheirs').classList.remove('won')
+    }
+    set('resultStage', g.series.bestOf > 1 ? '全局 BP · BO' + g.series.bestOf + ' · 全场结束'
+      : offlineSolo ? '本机排位 · 本局结束' : '联机排位 · 本局结束')
     set('ratingChange', !r ? '积分结算中…' : r.error ? '积分未能保存，本场不计分'
       : '积分  ' + r.before + ' → ' + r.after + '  (' + (r.delta > 0 ? '+' : '') + r.delta + ')')
     $('ratingChange').classList.toggle('loss', r?.delta < 0)
+    $('ratingMargin').hidden = !r?.marginDelta
+    if (r?.marginDelta) {
+      const bonus = r.marginDelta, base = r.delta - bonus
+      set('ratingMargin', '基础 ' + (base > 0 ? '+' : '') + base + ' 分 · ' +
+        (bonus > 0 ? '净胜' : '净负') + ' ' + Math.abs(bonus) + ' 局 ' + (bonus > 0 ? '+' : '') + bonus + ' 分')
+    }
   }
   $('rankRetry').hidden = !g.localRank || !g.rankFailed
   $('rematch').disabled = !!(friend && (g.voted || g.disconnected || g.waiting))
@@ -1468,6 +1490,7 @@ function showResult(g) {
 }
 $('rematch').onclick = () => {
   if (!result.open || game.phase !== 'over') return
+  if (game.bpPending) return net.nextGame()
   if (game.rated) return
   if (game.online && !game.ranked) return net.rematch()
   if (game.localRank) {
@@ -1479,10 +1502,10 @@ $('rematch').onclick = () => {
   if (!game.nextGame()) game.reset()
   beginMode()
 }
-$('resultHome').onclick = openHome
+$('resultHome').onclick = leaveTable
 result.oncancel = (e) => {
   e.preventDefault()
-  openHome()
+  leaveTable()
 }
 function freezeForScreen() {
   sounds?.stop()
@@ -1621,7 +1644,7 @@ $('lessonMap').onclick=()=>{
 $('closeMap').onclick=closeMap
 $('curriculum').oncancel=e=>{e.preventDefault();closeMap()}
 function leaveTable() {
-  if (game.rated && game.phase !== 'over' && !window.confirm('排位赛进行中，退出将判负并扣除积分。确认退出吗？')) return
+  if (game.rated && (game.phase !== 'over' || game.bpPending) && !window.confirm('排位赛进行中，退出将判负并扣除积分。确认退出吗？')) return
   openHome()
 }
 $('homeButton').onclick = $('backHomeFromPause').onclick = leaveTable

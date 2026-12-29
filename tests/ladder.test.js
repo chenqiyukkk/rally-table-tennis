@@ -41,6 +41,23 @@ test('Elo is symmetric at equal skill and underdog victories transfer more', () 
   assert.equal(ratingGain(2400,900),1)
 })
 
+test('BP adds the winning margin after Elo rounding for favourites and underdogs', t => {
+  for (const [rating, base] of [[1700, 8], [1300, 24], [3000, 1]]) {
+    for (const margin of [1, 2, 3]) {
+      const { store, path } = fixture(t, [
+        { name: '甲', likes: 0, rating },
+        { name: '乙', likes: 0, rating: 1500 },
+      ])
+      const [won, lost] = store.rate(store.get('甲'), store.get('乙'), margin)
+      assert.equal(won.delta, base + margin)
+      assert.equal(lost.delta, -won.delta)
+      const saved = playerStore(path)
+      assert.equal(saved.get('甲').rating, rating + won.delta)
+      assert.equal(saved.get('乙').rating, 1500 - won.delta)
+    }
+  }
+})
+
 test('casual and rated queues reveal both picks together only on the final racket lock', t => {
   const pen = normalizeEquipment({ blade: 'jpen' })
   const shake = normalizeEquipment()

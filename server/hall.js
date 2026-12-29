@@ -7,6 +7,7 @@ const summary = room => ({
   players: room.players.map(p => p.profile.name),
   score: room.game.score.slice(),
   rated: room.rated,
+  ...(room.bp && { bestOf: room.bp.series.bestOf, wins: room.bp.series.wins.slice() }),
   random: room.random,
   paused: !!room.game.timeout,
   viewers: room.viewers?.size ?? 0,
@@ -103,6 +104,20 @@ export function createHall({ users, rooms, queue, send, sendState }) {
     for (const ws of room.viewers.keys()) detach(ws, reason)
     audience(room)
   }
+  // Keep seats across games. The public stream stays on the previous
+  // scoreboard until the next game starts, without draft or racket data.
+  function interval(room) {
+    if (!room.viewers?.size) return
+    for (const peer of room.viewers.keys()) send(peer, { watchBreak: room.bp.series.wins.slice() })
+  }
+  function resume(room) {
+    if (!room.viewers?.size) return
+    for (const [peer, seat] of room.viewers) {
+      send(peer, { watching: { ...summary(room), seat } })
+      sendState(peer, room.game, 0, true)
+    }
+    audience(room)
+  }
   function broadcast(room) {
     // The first player and viewers share one court orientation. Serialize it
     // once per tick, while retaining independent baselines for slow clients.
@@ -143,5 +158,5 @@ export function createHall({ users, rooms, queue, send, sendState }) {
     else subscribe(ws)
     return true
   }
-  return { input, leave, end, tick, broadcast, active: ws => subscribers.has(ws) || !!ws.watching }
+  return { input, leave, end, interval, resume, tick, broadcast, active: ws => subscribers.has(ws) || !!ws.watching }
 }

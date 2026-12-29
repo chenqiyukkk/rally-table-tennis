@@ -1,4 +1,5 @@
-const mode = match => match.rated ? '排位赛' : match.random ? '随机匹配' : '好友约战'
+const mode = match => match.bestOf ? '排位 BO' + match.bestOf + ' · 局分 ' + match.wins.join('∶')
+  : match.rated ? '排位赛' : match.random ? '随机匹配' : '好友约战'
 const seatLabel = seat => (seat < 4 ? '左' : '右') + (seat % 4 + 1)
 const local = location.protocol === 'file:'
 
@@ -232,6 +233,9 @@ export function createHallUI({ send, close, play, logout }) {
   }
   function update(data) {
     if (!profile) return
+    if (data.watchBreak && watching) {
+      $('watchStatus').textContent = '局分 ' + data.watchBreak.join('∶') + ' · 等待下一局'
+    }
     if (data.watching) {
       dialog.close()
       notify()

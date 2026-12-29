@@ -45,13 +45,15 @@ export function multiplayer({ event, signal, freeze, switchGame, look, accountCh
     }
     return out
   }
-  function send(op,v,m){
+  function send(op,v,m,bestOf){
     if(socket?.readyState!==1)return
     const equipment=op==='lockEquipment'?ui.equipment:undefined
     const vs=op==='lockEquipment'?true:undefined
-    const wheel=op==='lockEquipment'?selectedWheel():undefined
+    const wheel=op==='lockEquipment'||(op==='queue' && bestOf>1)?selectedWheel():undefined
+    const turn=op==='pick'?ui.pair?.bp?.turn:undefined
+    const round=op==='nextGame'?match?.series.scores.length:undefined
     const yaw=match?.moveYaw!=null?Math.round(match.moveYaw*10000)/10000:undefined
-    socket.send(JSON.stringify({op,v,m:compactMotion(m),yaw,id:ui.pair?.id,equipment,vs,wheel}))
+    socket.send(JSON.stringify({op,v,m:compactMotion(m),yaw,id:ui.pair?.id,equipment,vs,wheel,turn,round,bestOf:bestOf>1?bestOf:undefined}))
     // Use the equipment confirmation gesture to warm the existing contact
     // cache during the intro, before either player has to serve or receive.
     if (op === 'lockEquipment') unlock()
@@ -180,6 +182,7 @@ export function multiplayer({ event, signal, freeze, switchGame, look, accountCh
     freeze(false)
   }
   function back(){
+    if (lobby.open && !ui.confirmExit()) return
     if(section==='rank'){
       if(!ui.profile)close()
       else ui.hide()
@@ -223,12 +226,12 @@ export function multiplayer({ event, signal, freeze, switchGame, look, accountCh
       return ui.update({notice:'本场成绩仅可使用「'+expectedName+'」提交。'})
     if(socket?.readyState===1)return send(op,v)
     if(socket)return
-    const ws=socket=fromDisk ? openFileDuel() : new WebSocket(endpoint())
+    const ws=socket=fromDisk ? openFileDuel(()=>({pair:ui.pair,match})) : new WebSocket(endpoint())
     timer=setTimeout(()=>fail('连接超时，请重试。'),10000)
     function fail(message){
       if(socket!==ws)return
       clearInterval(timer)
-      if(match?.phase==='over'&&!match.spectating){
+      if(match?.phase==='over'&&!match.spectating&&!match.bpPending){
         socket=null
         ws.close()
         match.disconnected=match.offline=true
@@ -240,7 +243,7 @@ export function multiplayer({ event, signal, freeze, switchGame, look, accountCh
       if(section)present(message)
     }
     ws.onclose=()=>fail(fromDisk ? '本机球台已关闭，请重新登录。'
-      : match?.rated ? '排位连接中断，断线按弃权处理。重新登录可查看积分。'
+      : match?.rated || ui.pair?.bp?.scores.length ? '排位连接中断，断线按弃权处理。重新登录可查看积分。'
       : '连接中断，请重新登录。')
     ws.onopen=()=>{
       if(socket!==ws)return
@@ -327,6 +330,7 @@ export function multiplayer({ event, signal, freeze, switchGame, look, accountCh
           rivalName:pair.rival.name,randomPair:pair.random,rated:!!pair.rated,
           myLikes:pair.me.likes,rivalLikes:pair.rival.likes,
         })
+        if(pair?.bp) match.series=pair.bp
         playback=new Playback()
         stats=new NetworkStats()
         pingAt=null
@@ -352,9 +356,10 @@ export function multiplayer({ event, signal, freeze, switchGame, look, accountCh
   $('nextRival').onclick=()=>{
     if(!match?.randomPair||match.offline)return
     const mode=match.rated?'rated':undefined
+    const bestOf=match.rated ? match.series.bestOf : 1
     endMatch()
     send('leave')
-    send('queue',mode)
+    send('queue',mode,null,bestOf)
   }
   $('leaveRoom').onclick=$('backSolo').onclick=back
   lobby.oncancel=e=>{e.preventDefault();back()}
@@ -422,7 +427,7 @@ export function multiplayer({ event, signal, freeze, switchGame, look, accountCh
       socket.send(JSON.stringify({op:'rank-submit',requestId:id,v:{level,mine,cpu}}))
     })
   }
-  return { open, input, frame, leave, rematch:()=>send("rematch"), rankAccount, board, submitRank,
+  return { open, input, frame, leave, rematch:()=>send("rematch"), nextGame:()=>send('nextGame'), rankAccount, board, submitRank,
     peaks:()=>stats?.peaks(performance.now()),
     get profile(){return ui.profile}, get inHall(){return hall.active} }
 }

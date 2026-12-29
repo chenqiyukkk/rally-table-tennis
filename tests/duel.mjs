@@ -190,6 +190,7 @@ try{
   const winner=loser===a?b:a
   assert.match(await loser.innerText('#ratingChange'),/1500.*1484.*-16/)
   assert.match(await winner.innerText('#ratingChange'),/1500.*1516.*\+16/)
+  assert.ok(await winner.isHidden('#ratingMargin'))
   assert.ok(await loser.isHidden('#rematch'))
   await shot(winner,'ladder-won')
   await winner.click('#resultBoard')

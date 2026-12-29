@@ -10,7 +10,7 @@ import { join } from 'node:path'
 const players = playerStore(join(process.env.STATE_DIRECTORY || process.cwd(),'players.json'))
 const board = boardStore(join(process.env.STATE_DIRECTORY || process.cwd(),'rankings.json'))
 players.legacyName = board.legacyName
-const lobby = createLobby(players, send, sendSnapshot)
+export const lobby = createLobby(players, send, sendSnapshot)
 const activeRanks = new Map()
 // An opt-in phone preview shares its HTTP port with the regular room server.
 export const server = new WebSocketServer({

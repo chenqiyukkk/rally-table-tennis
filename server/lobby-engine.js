@@ -1,8 +1,10 @@
 import { Match } from './match.js'
 import { playableId } from '../src/characters.js'
 import { normalizeEquipment } from '../src/equipment.js'
+import { normalizeWheel } from '../src/emotes.js'
 import { playerKey, ratingOf } from '../src/player-profiles.js'
 import { createHall } from './hall.js'
+import { RankedBP } from './ranked-bp.js'
 
 const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 const showdownSeconds = 4.6
@@ -31,24 +33,35 @@ export function createLobbyEngine(store, send, sendState, {randomInt, randomUUID
     ws.sessionId = randomUUID()
     ws.since = Date.now()
     ws.profile = profile
-    send(ws,{profile:{...profile,rating:ratingOf(profile)}})
+    send(ws,{profile:{...profile,rating:ratingOf(profile)}, rankedBP:3})
   }
   function leave(ws, adjudicate = true) {
     hall.leave(ws)
     queue.delete(ws)
     const room = ws.room
     if (!room) return
-    if (adjudicate && room.rated && room.game && !ws.result) {
+    const between = room.bp?.started && (!room.game || room.breakTime > 0)
+    if (adjudicate && between && !ws.result) {
+      finish(room, 1 - room.players.indexOf(ws))
+    } else if (adjudicate && room.rated && room.game && !ws.result) {
       // A last-packet disconnect must not reverse a match already won.
-      if (room.game.current.phase !== 'over') forfeit(room, room.players.indexOf(ws), '中途退出')
-      finish(room)
+      const seat = room.players.indexOf(ws)
+      if (room.game.current.phase !== 'over') forfeit(room, seat, '中途退出')
+      endGame(room, seat)
       hall.broadcast(room)
     }
     rooms.delete(room.code)
     hall.end(room, '球员已离开，观战结束。')
     for (const p of room.players) {
       p.room = null
-      if (p !== ws) send(p,{left:true})
+      if (p !== ws) {
+        if (!adjudicate && between) send(p,{idle:true,notice:'比赛已取消，双方不计分。可以重新匹配。'})
+        else if (adjudicate && between) send(p,{
+          series:{...room.bp.summary(room.players.indexOf(p)),finished:true,breakTime:0},
+          rivalForfeit:true,
+        })
+        else send(p,{left:true})
+      }
     }
     room.game = null
   }
@@ -67,10 +80,11 @@ export function createLobbyEngine(store, send, sendState, {randomInt, randomUUID
   }
   function select(room, again = false) {
     room.game = null
+    room.breakTime = 0
     room.id = randomUUID()
     room.locked = [null,null]
     room.equipment = [null,null]
-    room.wheels = [null,null]
+    room.wheels = room.players.map(p => room.bp ? p.queueWheel : null)
     room.showdown = 0
     room.vs = [false,false]
     room.votes = [false,false]
@@ -78,7 +92,8 @@ export function createLobbyEngine(store, send, sendState, {randomInt, randomUUID
       p.result = null
       p.baseline = null
       send(p,{paired:{id:room.id, random:room.random, rated:room.rated, code:room.random?'':room.code,
-        me:p.profile, rival:room.players[1-i].profile, serve:i===room.first, again}})
+        me:p.profile, rival:room.players[1-i].profile, serve:i===room.first, again,
+        ...(room.bp && {bp: room.bp.draft(i)})}})
     })
   }
   function pair(room, ws) {
@@ -88,7 +103,8 @@ export function createLobbyEngine(store, send, sendState, {randomInt, randomUUID
     select(room)
   }
   function matchQueue(ws, now) {
-    const eligible = p => p !== ws && p.readyState === 1 && p.ratedQueue === ws.ratedQueue
+    const eligible = p => p !== ws && p.readyState === 1 && p.ratedQueue === ws.ratedQueue &&
+      p.bestOf === ws.bestOf
     const pool = [...queue].filter(eligible)
     let rival
     if (ws.ratedQueue) {
@@ -106,8 +122,38 @@ export function createLobbyEngine(store, send, sendState, {randomInt, randomUUID
     queue.delete(rival)
     const table = create(rival,true,ws.ratedQueue)
     table.first = randomInt(2)
+    if (ws.bestOf > 1) table.bp = new RankedBP(ws.bestOf, 1 - table.first, randomInt)
     pair(table,ws)
     return true
+  }
+  function draft(room, seat, op, value, turn) {
+    const bp = room.bp
+    if (!bp.choose(seat, op, value, turn)) return send(room.players[seat], {bp:bp.draft(seat)})
+    if (bp.stage === 'equipment') room.locked = bp.lineup()
+    room.players.forEach((ws, i) => {
+      if (seat === i || bp.stage !== 'ban') send(ws, {bp:bp.draft(i)})
+    })
+  }
+  function advanceDraft(room) {
+    const bp = room.bp
+    if (bp.stage === 'equipment') {
+      room.players.forEach((_, i) => {
+        if (!room.equipment[i]) lock(room, i, {op:'lockEquipment', equipment:normalizeEquipment()})
+      })
+      return
+    }
+    // Snapshot the seats before a timed-out pick hands over to the next player.
+    const waiting = [0,1].filter(i => bp.waiting(i))
+    for (const seat of waiting) draft(room, seat, bp.stage, bp.fallback(seat), bp.turn)
+  }
+  function nextGame(room) {
+    room.first = 1 - room.first
+    room.breakTime = 0
+    room.game = null
+    room.votes = [false,false]
+    for (const p of room.players) p.baseline = null
+    room.locked = room.bp.lineup()
+    showdown(room)
   }
   function lock(room, i, { op, v, equipment, vs, wheel }) {
     if (op==='lockEquipment') {
@@ -119,7 +165,7 @@ export function createLobbyEngine(store, send, sendState, {randomInt, randomUUID
           (kit.backhand && !validFace(equipment.backhand, kit.backhand)))
         return notice(room.players[i], '装备无效，请重新选择球拍。')
       room.equipment[i]=kit
-      room.wheels[i]=wheel
+      if (wheel !== undefined) room.wheels[i]=normalizeWheel(wheel)
       room.vs[i]=vs === true
     } else {
       if (room.locked[i]) return
@@ -137,38 +183,60 @@ export function createLobbyEngine(store, send, sendState, {randomInt, randomUUID
       equipmentLocked:[!!room.equipment[j],!!room.equipment[1-j]],
     }))
     if (!room.locked.every(Boolean) || !room.equipment.every(Boolean)) return
-    if (room.vs.every(Boolean) || room.rated) {
-      room.showdown = showdownSeconds
-      const players = room.players.map(({profile}, seat) => ({
-        name: profile.name, rating: ratingOf(profile), athleteId: room.locked[seat], equipment: room.equipment[seat],
-      }))
-      room.players.forEach((ws,seat) => send(ws,{showdown:{players,seat,duration:showdownSeconds*1000}}))
-      return
-    }
+    if (room.vs.every(Boolean) || room.rated) return showdown(room)
     start(room)
+  }
+  function showdown(room) {
+    room.showdown = showdownSeconds
+    const players = room.players.map(({profile}, seat) => ({
+      name: profile.name, rating: ratingOf(profile), athleteId: room.locked[seat], equipment: room.equipment[seat],
+    }))
+    room.players.forEach((ws,seat) => send(ws,{showdown:{
+      players,seat,duration:showdownSeconds*1000, ...(room.bp && {serve:seat===room.first}),
+    }}))
   }
   function start(room) {
     room.showdown = 0
     room.game = new Match(room.locked,room.first,room.equipment,room.wheels)
+    room.bp?.startGame(room.game)
     if (room.rated) room.game.serveTime = serveLimit
     room.players.forEach((ws,j)=>sendState(ws, room.game, j, true))
+    if (room.bp) hall.resume(room)
   }
   function forfeit(room, seat, cause) {
     const game = room.game
+    game.forfeited = true
     game.winner = 1 - seat
     game.timeout = null
     Object.assign(game.current, {phase:'over', review:null, diveCut:null, cause})
     game.events.push(['point',1,game.winner,{seq: ++game.audioSeq}])
   }
-  function finish(room) {
+  function endGame(room, leavingSeat) {
+    const { game, bp } = room
+    if (!bp) return finish(room)
+    if (!game.forfeited) bp.record(game)
+    const pending = !game.forfeited && !bp.series.finished
+    const abandoned = pending && leavingSeat !== undefined
+    if (abandoned) forfeit(room, leavingSeat, '中途退出')
+    if (pending && !abandoned) room.breakTime = 60
+    room.players.forEach((ws, seat) => send(ws, {
+      series: { ...bp.summary(seat), finished: !room.breakTime, breakTime: room.breakTime },
+    }))
+    if (!room.breakTime) finish(room)
+  }
+  function finish(room, winner = room.game.winner) {
     if (room.players[0].result) return
     room.players.forEach((ws,i)=>{
       ws.result = {id:room.id, rival:room.players[1-i].profile, liked:false}
     })
     if (!room.rated) return
-    const seats = [room.players[room.game.winner], room.players[1-room.game.winner]]
+    const seats = [room.players[winner], room.players[1-winner]]
     let ratings
-    try { ratings = store.rate(seats[0].profile,seats[1].profile) }
+    // Count only completed BP games. On a forfeit the winner may be tied
+    // or trailing, so the absolute score difference is not a winning margin.
+    const wins = room.bp?.series.wins
+    const margin = wins ? Math.max(0, wins[winner] - wins[1-winner]) : 0
+    try { ratings = store.rate(seats[0].profile,seats[1].profile,margin) }
     catch { ratings = [{error:true},{error:true}] }
     seats.forEach((ws,i) => send(ws,{rating:ratings[i]}))
   }
@@ -197,13 +265,17 @@ export function createLobbyEngine(store, send, sendState, {randomInt, randomUUID
       if (paused && ['queue','join','create'].includes(op))
         return notice(ws,'管理员已暂停新开球台，请稍后再试。')
       if (op==='queue') {
+        if (msg.bestOf != null && (![1,3,5].includes(msg.bestOf) || v !== 'rated'))
+          return notice(ws, '排位赛制无效，请重新选择。')
         hall.leave(ws)
         ws.result=null
         ws.ratedQueue = v === 'rated'
+        ws.bestOf = msg.bestOf ?? 1
+        ws.queueWheel = ws.bestOf > 1 ? normalizeWheel(msg.wheel) : null
         ws.queuedAt = Date.now()
         if (matchQueue(ws, ws.queuedAt)) return
         queue.add(ws)
-        return send(ws,{queued:true,rated:ws.ratedQueue})
+        return send(ws,{queued:true,rated:ws.ratedQueue, ...(ws.bestOf > 1 && {bestOf:ws.bestOf})})
       }
       if (op==='create') {
         hall.leave(ws)
@@ -225,10 +297,24 @@ export function createLobbyEngine(store, send, sendState, {randomInt, randomUUID
     if (op!=='motion') room.last=Date.now()
     if (!room.game) {
       if (room.showdown) return
+      if (room.bp) {
+        if (room.bp.stage !== 'equipment') {
+          if (op === 'arrange') return room.bp.arrange(i, v)
+          if (['ban','pick','order'].includes(op)) draft(room, i, op, v, msg.turn)
+          return
+        }
+        if (op !== 'lockEquipment') return
+      }
       if (op==='lockCharacter' || op==='lockEquipment' || op==='lock') lock(room,i,msg)
       return
     }
     if (room.game.current.phase==='over') {
+      if (room.breakTime && op === 'nextGame' && msg.round === room.bp.series.scores.length && !room.votes[i]) {
+        room.votes[i] = true
+        if (room.votes.every(Boolean)) return nextGame(room)
+        room.players.forEach((p,j) => send(p, {votes:[room.votes[j], room.votes[1-j]]}))
+        return
+      }
       if (room.rated || op!=='rematch' || !ws.result || room.votes[i]) return
       room.votes[i]=true
       if (room.votes.every(Boolean)) {
@@ -253,6 +339,16 @@ export function createLobbyEngine(store, send, sendState, {randomInt, randomUUID
         continue
       }
       const game=room.game
+      if (room.bp && !game) {
+        room.bp.seconds -= seconds
+        if (room.bp.seconds <= 0) advanceDraft(room)
+        continue
+      }
+      if (room.breakTime) {
+        room.breakTime -= seconds
+        if (room.breakTime <= 0) nextGame(room)
+        continue
+      }
       if (!game || room.players[0].result) continue
       if (room.rated && !game.timeout) {
         if (game.current.phase === 'ready') {
@@ -263,7 +359,7 @@ export function createLobbyEngine(store, send, sendState, {randomInt, randomUUID
       const gesturing = game.games.some(p=>p.shouting || p.human.emote)
       game.update(seconds)
       const ended=game.current.phase==='over'
-      if (ended) finish(room)
+      if (ended) endGame(room)
       const idle = !gesturing && (game.timeout || (game.current.phase==='ready' && !game.games.some(p=>
         p.charging!==null || p.human.vx || p.human.vz || (p.human.crouch > 0 && p.human.crouch < 1))))
       // A file-hosted court can be driven by the foreground tab at 30 Hz
@@ -274,7 +370,11 @@ export function createLobbyEngine(store, send, sendState, {randomInt, randomUUID
       if (!immediate && seconds && room.syncAge + 1e-8 < interval) continue
       room.syncAge = immediate ? 0 : room.syncAge < 2 * interval ? Math.max(0, room.syncAge - interval) : 0
       hall.broadcast(room)
-      if (ended) hall.end(room, '比赛结束，最终比分 '+game.score.join('∶')+'。')
+      if (ended) {
+        if (room.breakTime) hall.interval(room)
+        else if (game.forfeited) hall.end(room,room.players[game.winner].profile.name+' 获胜，对手弃权。')
+        else hall.end(room, '比赛结束，最终比分 '+(room.bp?.series.wins ?? game.score).join('∶')+'。')
+      }
       game.events.length=0
       room.dirty=false
     }
@@ -303,6 +403,9 @@ export function createLobbyEngine(store, send, sendState, {randomInt, randomUUID
     }
   }
   function stage(r) {
+    if (r.breakTime) return '局间休息'
+    if (r.bp && !r.game && r.bp.stage === 'ban') return '禁用中'
+    if (r.bp && !r.game && r.bp.stage === 'order') return '排阵中'
     if (r.showdown) return '出场中'
     if (!r.game) {
       if (r.players.length===1) return '等候好友'

@@ -3,6 +3,7 @@ import { showChoice } from './roster.js'
 import { skillColor, skillIcon } from './skill-icons.js'
 import { bladeNames, normalizeEquipment, rubberNames } from './equipment.js'
 import { lastRankedPick } from './rank-loadout.js'
+import { setupRankedDraft } from './ranked-draft.js'
 const $ = id=>document.getElementById(id)
 const lobby=$('lobby')
 const text=(id,value)=>{ $(id).textContent=value }
@@ -11,7 +12,8 @@ const storageKey=fromDisk?'rally.offline.name':'rally.onlineName'
 const reduced=matchMedia('(prefers-reduced-motion: reduce)')
 const likes=n=>'获赞 '+n
 const points=player=>(player.rating??1500)+' 分'
-const mode=pair=>pair.rated?'排位赛':pair.random?'随机匹配':'好友约战'
+const mode=pair=>pair.bp?'全局 BP · BO'+pair.bp.bestOf+' · 第 '+(pair.bp.scores.length+1)+' 局'
+  :pair.rated?'排位赛':pair.random?'随机匹配':'好友约战'
 
 // The server publishes both locked loadouts in table order. Do not mirror
 // the seats on player two's screen or use a local, unconfirmed racket draft.
@@ -61,6 +63,8 @@ function reveal({players,seat,duration},pair) {
 export function duelUI({send,login,logout,roster,equipmentEditor,selectedAthlete,selectedEquipment}) {
   let me, pair, picked, equipment, timer, busy=false, lockPending
   const picks=$('picks')
+  const draft=setupRankedDraft(send)
+  let bestOf=1
   if (fromDisk) {
     lobby.querySelector('.arena-bar small').textContent = 'RALLY　 /　 LOCAL'
     $('accountForm').querySelector('small').textContent = '本机账号和成绩只保存在当前浏览器。多个窗口可用不同的用户名对战、聊天和观战。'
@@ -79,11 +83,12 @@ export function duelUI({send,login,logout,roster,equipmentEditor,selectedAthlete
     roster.closePick()
     equipmentEditor.closePick()
     lobby.dataset.screen=name
-    const duel=name==='intro'||name==='pick', showdown=name==='showdown'
+    const duel=name==='intro'||name==='pick', showdown=name==='showdown', bp=name==='bp'
+    $('bpDraft').hidden=!bp
     $('accountForm').hidden=name!=='account'
-    $('identity').hidden=!me||duel||showdown
+    $('identity').hidden=!me||duel||showdown||bp
     $('roomOptions').hidden=name!=='idle'
-    $('localDuel').hidden = !fromDisk || duel || showdown || name==='profile'
+    $('localDuel').hidden = !fromDisk || duel || showdown || bp || name==='profile'
     $('signOut').hidden=name!=='idle' && name!=='profile'
     $('profileActions').hidden=name!=='profile'
     $('searching').hidden=name!=='queue'
@@ -91,9 +96,11 @@ export function duelUI({send,login,logout,roster,equipmentEditor,selectedAthlete
     $('duel').hidden=!duel
     $('showdown').hidden=!showdown
     $('ratedRules').hidden=!duel||!pair?.rated
+    if (duel && pair?.rated) text('ratedRules',pair.bp?.scores.length
+      ? '整场排位进行中，退出或断线按整场弃权处理。' : '开赛后退出、断线或 45 秒未发球将判负。')
     $('picks').hidden=name!=='pick'
-    $('cancelPair').hidden=!duel && name!=='invite' && name!=='queue'
-    text('cancelPair',duel?'退出对战':name==='invite'?'关闭房间':'取消匹配')
+    $('cancelPair').hidden=!duel && !bp && name!=='invite' && name!=='queue'
+    text('cancelPair',duel||bp ? (pair?.bp?.scores.length ? '认输退出' : '退出对战') : name==='invite'?'关闭房间':'取消匹配')
     $('backSolo').hidden=showdown||!$('cancelPair').hidden
     text('lobbyTitle',({intro:'找到对手',pick:'盲选出场角色',queue:'正在匹配',invite:'等待好友',showdown:'匹配成功'})[name] || (fromDisk?'本机双窗对战':'联机对战'))
     status(message)
@@ -148,7 +155,7 @@ export function duelUI({send,login,logout,roster,equipmentEditor,selectedAthlete
     showChoice($('pickCharacter'), picked)
     showEquipment()
   }
-  $('pickCharacter').onclick = () => roster.open(picked, choose, equipment)
+  $('pickCharacter').onclick = () => { if (!pair?.bp) roster.open(picked, choose, equipment) }
   function showEquipment() {
     const {blade,forehand,backhand}=equipment
     text('pickBlade',bladeNames[blade])
@@ -192,13 +199,43 @@ export function duelUI({send,login,logout,roster,equipmentEditor,selectedAthlete
     text('rightLock',rivalReady?'已锁定':rivalLocked?'选装备':'选择角色')
     updateButtons()
     if (!mine) return
-    text('lobbyTitle',ready?'准备就绪':'选择本局装备')
+    text('lobbyTitle',ready?'准备就绪':pair.bp && !pair.bp.scores.length?'选择阵容共用装备':'选择本局装备')
     if (ready) status(rivalReady?'双方即将亮相…':'已锁定，等待对手一起亮相…')
     else status('本局装备不会更改主菜单的配置。')
     if (firstPick) {
       $('pickEquipment').focus({preventScroll:true})
       editEquipment()
     }
+  }
+  function showDraft(bp) {
+    pair.bp=bp
+    if (bp.stage === 'equipment') {
+      screen('pick',mode(pair))
+      choose(bp.selected)
+      picks.dataset.step='character'
+      locks([bp.selected],[false,false],true)
+      const until=performance.now()+bp.seconds*1000
+      const remaining=()=>{
+        const left=Math.max(0,Math.ceil((until-performance.now())/1000))
+        if ($('equipmentMenu').open) text('kitScope',left+' 秒后用默认拍')
+        if (picks.dataset.step==='equipment') status('请锁定装备，'+left+' 秒后自动使用默认球拍。')
+      }
+      remaining()
+      timer=setInterval(remaining,500)
+      return
+    }
+    if (lobby.dataset.screen==='bp' && $('bpDraft').dataset.stage===bp.stage) {
+      draft.update(bp)
+      return
+    }
+    const rules = {
+      ban:'双方各暗禁 1 人 · 撞禁算 1 人 · 整场生效',
+      pick:bp.bestOf===5?'前四轮双方不重复 · 第五轮可选对手已选角色 · 己方不重复':'轮流选人 · 每次确认 1 人 · 双方阵容不重复',
+      order:'点击两张卡片交换出场顺序 · 对手和观众看不到你的排序',
+    }
+    screen('bp',rules[bp.stage])
+    text('lobbyTitle','BO'+bp.bestOf+' · '+({ban:'赛前禁用',pick:'轮流选人',order:'保密排阵'})[bp.stage])
+    timer=draft.open(pair)
   }
   function paired(data) {
     pair=data
@@ -209,8 +246,11 @@ export function duelUI({send,login,logout,roster,equipmentEditor,selectedAthlete
     if (!pair.again || !equipment) equipment=last?.equipment ?? normalizeEquipment(selectedEquipment?.())
     text('duelMe',me.name)
     text('duelRival',pair.rival.name)
+    $('duelRival').parentElement.classList.add('unpicked')
+    $('duelRival').parentElement.style.removeProperty('--portrait')
     text('duelMeBadge','我方　/　'+points(me))
     text('duelRivalBadge','对手　/　'+points(pair.rival))
+    if (pair.bp) return showDraft(pair.bp)
     choose(pair.again && picked ? picked.id : last?.athleteId ?? selectedAthlete())
     locks([null,null])
     const title=mode(pair)+'　·　'+(pair.serve?'我方先发':'对手先发')
@@ -224,6 +264,13 @@ export function duelUI({send,login,logout,roster,equipmentEditor,selectedAthlete
   function update(data,g) {
     if(data.profile) {
       me=data.profile
+      // Earlier hosts use an incompatible per-game draft or ignore bestOf.
+      $('ratedFormats').hidden=data.rankedBP!==3
+      if ($('ratedFormats').hidden) {
+        bestOf=1
+        text('rankedFormatHint','按实力匹配 · 计入积分')
+        for (const item of formats) item.setAttribute('aria-pressed',String(item.dataset.bestOf==='1'))
+      }
       $('playerName').value=me.name
       try{localStorage.setItem(storageKey,me.name)}catch{}
       enable()
@@ -231,6 +278,7 @@ export function duelUI({send,login,logout,roster,equipmentEditor,selectedAthlete
     if(data.idle)open()
     if(data.notice){
       enable()
+      if (lobby.dataset.screen==='bp') draft.retry()
       if (lockPending) {
         lockPending=null
         updateButtons()
@@ -239,8 +287,9 @@ export function duelUI({send,login,logout,roster,equipmentEditor,selectedAthlete
       else status(data.notice)
     }
     if(data.queued) {
-      screen('queue', fromDisk ? '等待第二个窗口选择「'+(data.rated?'排位赛':'随机匹配')+'」…'
-        : data.rated?'排位赛 · 正在寻找实力接近的对手…':'随机匹配 · 正在寻找在线球友…')
+      const label=data.bestOf?'全局 BP · BO'+data.bestOf:data.rated?'单局排位赛':'随机匹配'
+      screen('queue', fromDisk ? '等待第二个窗口选择「'+label+'」…'
+        : data.rated?label+' · 正在寻找实力接近的对手…':'随机匹配 · 正在寻找在线球友…')
       const start=Date.now()
       text('queueTime','00:00')
       timer=setInterval(()=>{
@@ -254,8 +303,21 @@ export function duelUI({send,login,logout,roster,equipmentEditor,selectedAthlete
       text('copyRoom',fromDisk?'复制房间码':'复制邀请链接')
     }
     if(data.paired)paired(data.paired)
+    if(data.bp && pair?.bp)showDraft(data.bp)
+    if(data.series && g?.rated) {
+      if (pair?.bp) pair.bp=data.series
+      g.series=data.series
+      g.bpDeadline=performance.now()+data.series.breakTime*1000
+      if (data.rivalForfeit) {
+        clearInterval(timer)
+        equipmentEditor.closePick()
+        lobby.close()
+        Object.assign(g,{winner:1,cause:'中途退出',rivalForfeit:true,disconnected:true,voted:false,requested:false})
+      }
+    }
     if(data.locked)locks(data.locked,data.equipmentLocked,data.rivalLocked)
     if(data.showdown && pair) {
+      if (pair.bp) pair.serve=data.showdown.serve
       screen('showdown','双方已锁定角色和装备。')
       reveal(data.showdown,pair)
     }
@@ -294,9 +356,21 @@ export function duelUI({send,login,logout,roster,equipmentEditor,selectedAthlete
     logout()
   }
   $('findMatch').onclick=()=>{if(pending())send('queue')}
-  $('findRated').onclick=()=>{if(pending())send('queue','rated')}
+  const formats=[...$('ratedFormats').querySelectorAll('button')]
+  for (const option of formats) option.onclick=()=>{
+    bestOf=Number(option.dataset.bestOf)
+    for (const item of formats) item.setAttribute('aria-pressed', String(item===option))
+    text('rankedFormatHint', bestOf===1 ? '按实力匹配 · 计入积分' :
+      (bestOf===3?'三局两胜':'五局三胜')+' · 各禁 1 人')
+    status(bestOf===1?'单局盲选 · 11 分制':bestOf===3?'赛前各禁 1 人，轮流各选 3 人，再保密排阵。':
+      '赛前各禁 1 人，轮流各选 5 人并保密排阵。第五轮可选对手已选角色。')
+  }
+  $('findRated').onclick=()=>{if(pending())send('queue','rated',null,bestOf)}
   $('createRoom').onclick=()=>{if(pending())send('create')}
-  $('cancelPair').onclick=()=>send('leave')
+  function confirmExit() {
+    return !pair?.bp?.scores.length || window.confirm('排位赛还未结束，退出将判整场负并扣分。确认退出吗？')
+  }
+  $('cancelPair').onclick=()=>{if(confirmExit())send('leave')}
   $('lockPlayer').onclick=()=>{
     if (!pair || lockPending || picks.dataset.step!=='character') return
     lockPending='character'
@@ -323,5 +397,5 @@ export function duelUI({send,login,logout,roster,equipmentEditor,selectedAthlete
       text('copyRoom',fromDisk?'已复制房间码':'已复制邀请链接')
     }catch{text('copyRoom','请直接分享上方房间码')}
   }
-  return {open,hide,close,update,get pair(){return pair},get profile(){return me},get equipment(){return normalizeEquipment(equipment)}}
+  return {open,hide,close,update,confirmExit,get pair(){return pair},get profile(){return me},get equipment(){return normalizeEquipment(equipment)}}
 }

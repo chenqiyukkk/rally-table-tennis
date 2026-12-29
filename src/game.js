@@ -189,11 +189,15 @@ export class Game {
     this.series = new Series(this.ranked || this.online || this.training ? 1 : bestOf)
     this.newGame()
   }
+  get bpPending() {
+    return this.rated && this.phase === 'over' && this.series.bestOf > 1 && !this.series.finished
+  }
   get hasNextGame() {
+    if (this.bpPending) return true
     return !this.online && this.phase === 'over' && !this.series.finished && this.series.scores.length > 0
   }
   nextGame() {
-    if (!this.hasNextGame) return false
+    if (this.online || !this.hasNextGame) return false
     this.newGame()
     return true
   }

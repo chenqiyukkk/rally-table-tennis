@@ -6,8 +6,8 @@
   "scripts": {
     "prebuild": "node tools/check-releases.mjs",
     "build:pvp": "esbuild server/index.js --bundle --platform=node --external:bufferutil --external:utf-8-validate --outfile=.deploy/server.cjs",
-    "build": "esbuild src/entry.js --bundle --loader:.glb=binary --minify --outfile=rally.js",
-    "dev": "esbuild src/entry.js --bundle --loader:.glb=binary --outfile=rally.js --servedir=. --serve=127.0.0.1:5173",
+    "build": "node tools/build-client.mjs",
+    "dev": "node tools/build-client.mjs --dev",
     "test": "node --test tests/*.test.js",
     "test:rig": "node tests/rig.mjs",
     "test:browser": "node tests/browser.mjs",

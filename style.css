@@ -1190,6 +1190,7 @@ nav button{border-color:var(--line);background:var(--glass)}
 #ratingChange.loss { color: #ffb49d }
 #ratingResult { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 12px; font-weight: 800 }
 #ratingChange { font-variant-numeric: tabular-nums; white-space: pre-wrap }
+#ratingMargin { display:block; margin:3px 0 0; color:#b6c9de; font:500 12px/1.35 system-ui; letter-spacing:0 }
 #matchResult:has(#ratingResult:not([hidden])) #nextRival { background: var(--lime); color: var(--ink); grid-column: span 2 }
 #standingsStatus, #standings .standings-info { color: #b6c9de; font-size: 13px; line-height: 1.55; margin: 12px 0 }
 #standings .standings-info { margin-bottom: 0 }
@@ -4853,4 +4854,85 @@ html body #replayDialog[open] {
 @media(max-width:330px){
   html body #homeMenu .home-rail { inset-inline:3% }
   html body #homeMenu .home-rail button { min-width:30px; width:30px; padding:0 }
+}
+
+/* Ranked series, alternating picks and private lineup. */
+#ratedFormats { display:grid; grid-template-columns:.7fr 1fr 1fr; gap:4px; margin:0 0 8px }
+#ratedFormats button { height:38px; padding:0 3px; font-size:14px; white-space:nowrap; color:#bbd3ee; background:#122a45 }
+#ratedFormats button[aria-pressed=true] { background:#31462a; color:var(--lime); border-color:var(--lime) }
+#lobby[data-screen=bp] { width:min(96vw,800px); padding:clamp(12px,3vh,28px); max-height:96dvh }
+#lobby[data-screen=bp] h1 { margin:0; font-size:clamp(20px,3.5vw,30px) }
+#lobby[data-screen=bp] #roomStatus { margin:8px 0 12px; line-height:1.35 }
+#lobby[data-screen=bp] #cancelPair { display:none }
+.bp-sides { display:grid; align-items:center; grid-template-columns:1fr auto 1fr; gap:12px; margin-bottom:12px }
+.bp-sides span { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; font-weight:800; color:#bbdcff }
+.bp-sides span:last-child { text-align:right; color:#ffbf9b }
+#bpScore { font:italic 900 24px/1.3 system-ui; color:var(--lime) }
+#bpGrid { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:8px }
+#bpDraft { --accent:var(--lime) }
+#bpDraft[data-stage=ban] { --accent:#ff967b }
+#bpGrid button,.bp-clock { height:clamp(80px,18vh,140px); min-width:0; padding:0; position:relative;
+  border-radius:5px; display:flex; align-items:center; justify-content:center; overflow:hidden }
+#bpGrid button { border:1px solid #466585; background:linear-gradient(155deg,color-mix(in srgb,var(--player) 32%,#162942),#101d33) }
+#bpGrid img { width:100%; height:100%; object-fit:cover; object-position:center 24%; pointer-events:none }
+#bpGrid button b { position:absolute; bottom:0; width:100%; padding:24px 0 6px; background:linear-gradient(transparent,#071326ed 80%); font-size:15px; color:white }
+#bpGrid button[aria-pressed=true],#bpGrid button:hover:not(:disabled) { border-color:var(--accent); outline:2px solid var(--accent); outline-offset:-2px }
+#bpGrid button[aria-pressed=true] b { color:var(--accent) }
+#bpGrid button:focus-visible { outline:2px solid white; outline-offset:1px }
+#bpGrid button:disabled { opacity:1 }
+#bpGrid button:not([data-state=""]) img { filter:grayscale(1) brightness(.38) }
+#bpGrid button span:not(:empty) { position:absolute; bottom:25%; background:#18283fed; padding:3px 6px; font-weight:800; color:#c2d0df; font-size:13px }
+#bpGrid button[data-state$="禁用"] span { color:#ff9889; background:#551e27e6 }
+#bpGrid button:is([data-state="我方已选"],[data-state="双方已选"]) span { color:#081627; background:var(--lime) }
+#bpGrid button[data-state="可复选"] img { filter:none }
+#bpGrid button[data-state="可复选"] span:not(:empty) { color:#29120d; background:#ffb38a; top:4px; left:4px; bottom:auto; border-radius:3px }
+#bpGrid button[data-state="对手已选"] span { color:#29120d; background:#ffb38a }
+#bpDraft[data-stage=order] #bpGrid { grid-template-columns:repeat(var(--slots),minmax(0,1fr)) }
+#bpDraft[data-stage=order] #bpGrid img { filter:none }
+#bpDraft[data-stage=order] #bpGrid button span { top:4px; left:4px; bottom:auto; color:var(--lime); border-radius:3px }
+#bpDraft[data-stage=order] #bpGrid > * { height:clamp(106px,32dvh,190px) }
+#bpOpposition { margin-top:8px; color:#ffbf9b; font-size:14px; line-height:1.3 }
+.bp-clock { flex-direction:column; color:var(--accent); border:1px solid #466585; background:#08162b }
+.bp-clock b { font:italic 900 clamp(23px,5vh,40px)/1.1 system-ui; font-variant-numeric:tabular-nums }
+.bp-clock.urgent b { color:#ff8070 }
+#bpGrid .bp-clock small,#bpDraft .bp-footer small { display:block; font-size:12px; color:#bfd2eb; margin:5px 0 0; letter-spacing:0 }
+.bp-footer { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-top:16px }
+#bpTurn { color:var(--accent); font-size:18px }
+#bpConfirm { flex:none; min-width:140px; background:var(--accent); color:#081627; font-weight:900; border:none }
+#bpConfirm:disabled { background:#2b405d; color:#cbddf5 }
+@media (max-width:539px) {
+  #bpDraft[data-stage=order] #bpGrid { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  #bpDraft[data-stage=order] #bpGrid > * { height:clamp(78px,15dvh,136px) }
+  #bpDraft[data-stage=order] #bpGrid .bp-clock:last-child:nth-child(odd) { grid-column:1/-1; height:54px; flex-direction:row; gap:8px }
+  .bp-sides { font-size:13px; gap:6px }
+  #bpGrid { grid-template-columns:repeat(4,minmax(0,1fr)); gap:6px }
+  #bpGrid button,.bp-clock { height:clamp(68px,15vh,108px) }
+  #bpGrid button b,#bpTurn { font-size:14px }
+  #bpGrid button span:not(:empty),#bpGrid .bp-clock small { font-size:11px; padding-inline:2px }
+  #bpConfirm { min-width:94px; font-size:14px; padding:0 9px }
+  #ratedFormats button { font-size:12px }
+  #ratedFormats { grid-template-columns:.56fr 1fr 1fr }
+}
+@media (min-width:540px) and (max-height:560px) {
+  .touch-play #roomOptions #ratedFormats { grid-area:1/1; margin:0 }
+  .touch-play #roomOptions #ratedChoices { grid-area:2/1 }
+  #ratedFormats button { height:32px; font-size:12px; padding:0 }
+  #ratedFormats { grid-template-columns:.54fr 1fr 1fr }
+  .touch-play #roomOptions #findRated small { font-size:11px; white-space:nowrap }
+  #lobby[data-screen=bp] { padding:8px 14px }
+  #lobby[data-screen=bp] .arena-bar small { display:none }
+  #lobby[data-screen=bp] #roomStatus { margin:2px 0; font-size:12px }
+  #lobby[data-screen=bp] .arena-bar h1 { font-size:20px }
+  .bp-sides { margin:0 0 5px; font-size:13px }
+  #bpScore { font-size:18px }
+  #bpGrid { gap:5px }
+  #bpGrid button,.bp-clock { height:clamp(60px,22dvh,106px) }
+  #bpGrid button b { font-size:12px; padding-bottom:2px }
+  #bpGrid button span:not(:empty) { font-size:11px; bottom:28%; padding:1px 4px }
+  #bpGrid .bp-clock small { font-size:10px }
+  .bp-footer { margin-top:6px }
+  #bpTurn { font-size:14px }
+  #bpConfirm { height:38px; font-size:15px }
+  #bpDraft .bp-footer small { margin-top:1px; font-size:11px }
+  #bpOpposition { margin-top:5px; font-size:12px }
 }

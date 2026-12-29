@@ -38,14 +38,19 @@ export function createProfiles(entries, persist) {
       profile.likes++
       try { save() } catch (err) { profile.likes--; throw err }
     },
-    rate(winner, loser) {
+    rate(winner, loser, margin = 0) {
       const players = [winner, loser]
       if (winner === loser || players.some(p => profiles.get(playerKey(p.name)) !== p))
         throw Error('Invalid match')
-      const gain = ratingGain(ratingOf(winner), ratingOf(loser))
+      // Apply the series margin after rounding Elo so a sweep always pays
+      // more than a narrow win at the same pre-match ratings.
+      const bonus = Number.isSafeInteger(margin) ? Math.min(3, Math.max(0, margin)) : 0
+      const gain = ratingGain(ratingOf(winner), ratingOf(loser)) + bonus
       const results = players.map((p, i) => {
         const before = ratingOf(p), delta = i ? -gain : gain
-        return { before, delta, after: before + delta }
+        const result = { before, delta, after: before + delta }
+        if (bonus) result.marginDelta = i ? -bonus : bonus
+        return result
       })
       // Keep live references stable for both sockets. Publish only after the
       // complete pair of changes has been atomically saved.
