@@ -1,4 +1,6 @@
 import * as T from 'three'
+import './render-style.js'
+import { inkAthlete, inkMode } from './cel.js'
 import { makeAthlete } from './athlete.js'
 import { trainingBall } from './feedback.js'
 import { clamp } from './physics.js'
@@ -29,6 +31,7 @@ const players = [1, -1].map((side) => {
   const floor = new T.GridHelper(16, 32, 0x476178, 0x2a435b)
   floor.position.y = -0.005
   const ball = trainingBall()
+  inkAthlete(ball, true)(inkMode())
   scene.add(key, rim, floor, ball)
   const update = makeAthlete(scene, side < 0)
   const guides = new T.Group()
@@ -271,4 +274,6 @@ canvas.onpointermove = (e) => {
 let loaded = false
 $('focus').textContent = focus[mode]
 if (location.hash === '#jpen') $('strokes').querySelector('[data-mode="penFore"]').click()
+$('comparison').removeAttribute('inert')
+$('comparison').removeAttribute('aria-busy')
 requestAnimationFrame(loop)

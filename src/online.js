@@ -9,6 +9,7 @@ import { fileProfiles, openFileDuel } from './file-duel.js'
 import { rememberRankedPick } from './rank-loadout.js'
 import { createHallUI } from './hall-ui.js'
 import { playerKey } from './player-profiles.js'
+import { actorKey } from './doubles.js'
 
 const $ = id=>document.getElementById(id)
 const lobby = $('lobby')
@@ -21,14 +22,19 @@ export function multiplayer({ event, signal, freeze, switchGame, look, accountCh
   let lastMotion=0, motionKey=''
   const heard = new Set()
   let pairId, readySound=false
-  const ping=$('pingMs')
+  const ping=$('pingMs'), lag=$('syncNotice')
+  let foregroundAt=0
   document.addEventListener('visibilitychange', () => {
     stats?.interrupt()
     pingAt = null
-    if (!document.hidden) measurePing()
+    if (!document.hidden) {
+      foregroundAt=performance.now()
+      measurePing()
+    }
   })
   function measurePing(){
-    if(!match?.isPvp || document.hidden || pingAt!=null || socket?.readyState!==1)return
+    if(!match?.isPvp || document.hidden || socket?.readyState!==1)return
+    if(pingAt!=null && performance.now()-pingAt<3000)return
     pingAt=performance.now()
     socket.send(JSON.stringify({op:'ping', seq:++pingSeq}))
   }
@@ -88,11 +94,20 @@ export function multiplayer({ event, signal, freeze, switchGame, look, accountCh
     if(!g||g.waiting)return
     if (!document.hidden && g.phase !== 'over') stats.frame(now)
     if (g.phase !== 'over') socket?.pulse?.()
-    if(g.timeout||g.phase==='over')return playback.render(g,now,elapsed)
-    if(g.isPvp && now-playback.received>450 && !g.syncDelayed){
-      g.syncDelayed=true
-      showPing(null)
+    if(g.isPvp && g.phase!=='over' && !document.hidden){
+      // The transport can still reply to pings while the table is stalled.
+      // Only a fresh court snapshot can clear this warning.
+      const gap=now-Math.max(playback.received,foregroundAt)
+      if(gap>450 && !g.syncDelayed){
+        g.syncDelayed=true
+        showPing(null)
+      }
+      if(gap>1350 && lag.hidden){
+        lag.textContent=fromDisk ? '等待球台数据 · 请保持房主窗口打开' : '等待球台数据 · 比赛可能仍在继续'
+        lag.hidden=false
+      }
     }
+    if(g.timeout||g.phase==='over')return playback.render(g,now,elapsed)
     if(!g.spectating && now-lastMotion>=32 && socket?.bufferedAmount<4096){
       const key=Object.values(g.motion).map(x=>Math.round(x*500)).join(',')+':'+g.moveYaw.toFixed(3)
       if(key!==motionKey){
@@ -111,7 +126,10 @@ export function multiplayer({ event, signal, freeze, switchGame, look, accountCh
     if (!document.hidden) stats.snapshot(s, data.sent, now)
     if(g.syncDelayed){
       g.syncDelayed=false
-      if(g.pingMs!=null)showPing(g.pingMs)
+      lag.hidden=true
+      // Do not show the old pre-gap RTT as a fresh measurement.
+      pingAt=null
+      ping.textContent='测速中'
       measurePing()
     }
     if(s.phase==='play' && (g.phase!=='play'||g.rally!==s.rally)){
@@ -119,13 +137,24 @@ export function multiplayer({ event, signal, freeze, switchGame, look, accountCh
       for(let i=0;i<samples.length;i++)samples[i].t+=s.elapsed
       g.samples=samples
     }
-    const changed=(s.athleteId && s.athleteId!==g.athleteId)||s.rivalId!==g.rivalId
+    const changed=(s.athleteId && s.athleteId!==g.athleteId)||s.rivalId!==g.rivalId||
+      s.doubles?.rival!==g.doubles?.rival
     if(s.timeout&&!g.timeout)g.stopInput()
     applySnapshot(g, data, s)
     if (g.spectating) hall.score(g)
     if (g.isPvp) {
-      voices.sync(0, g.human.emote, data.start && g.spectating)
-      voices.sync(1, g.ai.emote, data.start && g.spectating)
+      const silent = data.start && g.spectating
+      if (g.doubles) {
+        // The lead opponent changes on alternate strokes. Keep each voice
+        // on the same channel even when both players chose the same model.
+        for (let i=0; i<4; i++) {
+          const key=actorKey(g.doubles, (g.doubles.seat+i)%4)
+          voices.sync(i, g[key].emote, silent)
+        }
+      } else {
+        voices.sync(0, g.human.emote, silent)
+        voices.sync(1, g.ai.emote, silent)
+      }
     }
     if(changed)showPlayers(g)
     const waiting=!s.waiting
@@ -141,6 +170,7 @@ export function multiplayer({ event, signal, freeze, switchGame, look, accountCh
     }
   }
   function endMatch(){
+    lag.hidden=true
     if(match){
       stats=pingAt=null
       match=null
@@ -221,9 +251,12 @@ export function multiplayer({ event, signal, freeze, switchGame, look, accountCh
   function connect(op,v){
     if(expectedName && playerKey(v)!==playerKey(expectedName))
       return ui.update({notice:'本场成绩仅可使用「'+expectedName+'」提交。'})
-    if(socket?.readyState===1)return send(op,v)
-    if(socket)return
-    const ws=socket=fromDisk ? openFileDuel() : new WebSocket(endpoint())
+    if(socket && socket.readyState!==1)return
+    const reuse=!!socket
+    const ws=socket=socket || (fromDisk ? openFileDuel() : new WebSocket(endpoint()))
+    // A completed handshake does not mean the login was accepted. Keep
+    // guarding the request until the server returns a profile or notice.
+    clearInterval(timer)
     timer=setTimeout(()=>fail('连接超时，请重试。'),10000)
     function fail(message){
       if(socket!==ws)return
@@ -239,18 +272,21 @@ export function multiplayer({ event, signal, freeze, switchGame, look, accountCh
       // A dropped idle connection must never interrupt local play.
       if(section)present(message)
     }
+    if(reuse)return send(op,v)
     ws.onclose=()=>fail(fromDisk ? '本机球台已关闭，请重新登录。'
       : match?.rated ? '排位连接中断，断线按弃权处理。重新登录可查看积分。'
       : '连接中断，请重新登录。')
     ws.onopen=()=>{
       if(socket!==ws)return
-      clearTimeout(timer)
       ws.send(JSON.stringify({op,v,browserId,compact:1}))
-      timer=setInterval(measurePing,1000)
     }
     ws.onmessage=e=>{
       if(socket!==ws)return
       const data=JSON.parse(e.data)
+      if(!ui.profile && (data.profile || data.notice)){
+        clearTimeout(timer)
+        timer=data.profile ? setInterval(measurePing,1000) : null
+      }
       if(data.error||data.hallError)signal('ui.error')
       if(data.error)return fail(data.error)
       if(data.chat && !match && data.chat.name !== ui.profile?.name)signal('hall.notify')
@@ -316,15 +352,21 @@ export function multiplayer({ event, signal, freeze, switchGame, look, accountCh
         lobby.close()
         const pair=ui.pair, watch=hall.watching
         if(!pair&&!watch)return
-        $('roomName').textContent=watch?'观战':pair.rated?(fromDisk?'本机排位':'联机排位'):pair.random?'随机匹配':'房间 '+pair.code
+        $('roomName').textContent=watch?'观战':pair.coop!=null?'合作双打':pair.doubles?'四人双打':
+          pair.rated?(fromDisk?'本机排位':'联机排位'):pair.random?'随机匹配':'房间 '+pair.code
         $('pingMs').textContent=''
         heard.clear()
         match=new Game()
         match.online=true
         match.spectating=!!watch
         match.tableId=(watch||pair).id
+        if ((watch||pair).doubles) {
+          match.playerNames = watch ? watch.players : pair.players.map(p => p.name)
+          match.doubles = data.state.doubles
+          match.coopLevel = (watch||pair).coop
+        }
         if(pair) Object.assign(match,{
-          rivalName:pair.rival.name,randomPair:pair.random,rated:!!pair.rated,
+          rivalName:pair.doubles?'对方':pair.rival.name,randomPair:pair.random,rated:!!pair.rated,
           myLikes:pair.me.likes,rivalLikes:pair.rival.likes,
         })
         playback=new Playback()
@@ -351,7 +393,7 @@ export function multiplayer({ event, signal, freeze, switchGame, look, accountCh
   }
   $('nextRival').onclick=()=>{
     if(!match?.randomPair||match.offline)return
-    const mode=match.rated?'rated':undefined
+    const mode=match.doubles?'doubles':match.rated?'rated':undefined
     endMatch()
     send('leave')
     send('queue',mode)
@@ -364,7 +406,7 @@ export function multiplayer({ event, signal, freeze, switchGame, look, accountCh
     if(fromDisk && (invite || location.hash==='#local')){
       $('playerName').value=''
       $('roomCode').value=invite?.[1] || ''
-      open('给第二位球员起一个不同的昵称。',true)
+      open('请用不同的球员昵称登录。',true)
     }else if(invite){
       $('roomCode').value=invite[1]
       open('好友邀请你打球，登录后即可加入。',true)

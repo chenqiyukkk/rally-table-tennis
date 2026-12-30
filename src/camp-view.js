@@ -2,6 +2,7 @@ import * as T from 'three'
 import { box, material, mesh, shadow } from './arena.js'
 import { H } from './physics.js'
 import { outlet, zones } from './camp.js'
+import { bullseye, coreRadius } from './precision.js'
 
 // The nozzle pivots around the exit point used by the ball solver.
 function makeMachine(parent) {
@@ -51,8 +52,8 @@ function makeMachine(parent) {
   nozzle(0.09, 0.016, lime, -0.014)
   nozzle(0.067, 0.009, material(0x030913, true), -0.005)
   return (g) => {
-    machine.visible = g.machine
-    if (!g.machine) return
+    machine.visible = g.machine && !g.drill
+    if (!machine.visible) return
     const { vx, vy, vz } = g.loaded
     head.rotation.set(-Math.atan2(vy, Math.hypot(vx, vz)), Math.atan2(vx, vz), 0, 'YXZ')
     lime.color.setHex(g.phase === 'play' && g.clock < 0.1 ? 0xffab25 : 0xc9fa37)
@@ -63,6 +64,25 @@ export function makeCampView(scene) {
   const root = new T.Group()
   scene.add(root)
   const machine = makeMachine(root)
+  const trail = new T.Group()
+  trail.name = 'drillTrail'
+  root.add(trail)
+  const path = new T.Line(new T.BufferGeometry(), new T.LineDashedMaterial({
+    color:0xb4faff, dashSize:.07, gapSize:.045, transparent:true, opacity:.93,
+    depthTest:false, depthWrite:false,
+  }))
+  trail.add(path)
+  const mark = (inner,outer,color,order) => {
+    const marker = mesh(new T.RingGeometry(inner,outer,48),new T.MeshBasicMaterial({
+      color, transparent:true, depthTest:false, depthWrite:false,
+    }),trail)
+    marker.rotation.x = -Math.PI / 2
+    marker.renderOrder = order
+    return marker
+  }
+  const rim=mark(.055,.12,0x092a4a,10)
+  const ring=mark(.074,.106,0x89faff,11)
+  let plotted
   const area = new T.Group()
   root.add(area)
   const ink = material(0xd2fc47, true)
@@ -79,17 +99,36 @@ export function makeCampView(scene) {
   }
   const spot = mesh(new T.RingGeometry(0.035, 0.055, 32), material(0xffffff, true), root)
   spot.rotation.x = -Math.PI / 2
+  const core = mesh(new T.RingGeometry(coreRadius - 0.018, coreRadius, 48), ink, root)
+  core.rotation.x = -Math.PI / 2
   return (g) => {
     root.visible = !!g
     if (!g) return
     machine(g)
+    trail.visible = !!g.drill && g.assist && g.phase === 'ready'
+    if (trail.visible && plotted !== g.drill) {
+      plotted = g.drill
+      path.geometry.dispose()
+      path.geometry = new T.BufferGeometry().setFromPoints(plotted.trail)
+      path.computeLineDistances()
+      ring.position.set(plotted.landing.x,H+.006,plotted.landing.z)
+      rim.position.copy(ring.position)
+    }
     area.visible = g.targeted
     if (area.visible) {
-      const zone = zones[g.settings.zone]
+      const zone = zones[g.targetZone]
       area.position.set(zone.x, H + 0.003, -zone.z)
       area.scale.set(zone.width, 1, zone.depth)
     }
+    core.visible = g.precision
+    if (g.precision) {
+      const { x, z } = bullseye(g.targetZone)
+      core.position.set(x, H + 0.005, z)
+    }
     spot.visible = !!g.spot
-    if (g.spot) spot.position.set(g.spot.x, H + 0.006, g.spot.z)
+    if (g.spot) {
+      spot.position.set(g.spot.x, H + 0.006, g.spot.z)
+      spot.material.color.setHex(g.shots.at(-1)?.hit ? 0xffffff : 0xff9556)
+    }
   }
 }

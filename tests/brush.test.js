@@ -5,7 +5,77 @@ import { PerspectiveCamera, Vector3 } from 'three'
 import { turnView, ViewMotion, neutral, styles, serviceStroke } from '../src/motion.js'
 import { blank, dt } from '../src/physics.js'
 import { rallyPath, servicePose } from '../src/strokes.js'
-import { sampleStroke } from '../src/capture.js'
+import { prepareStroke, sampleStroke } from '../src/capture.js'
+
+test('windup reads the same diagonal, high loop, crowded flick and low save as live contact', t => {
+  t.mock.method(Math, 'random', () => .5)
+  for (const [hand, x, y, up, across, expected] of [
+    [1, .41, 1.12, .73, .63, '前冲弧圈'],
+    [1, .41, 1.12, .73, .48, '高调弧圈'],
+    [-1, -.16, 1.04, .72, 0, '拧拉冒高'],
+    [1, .41, .47, .82, 0, '放高球'],
+  ]) {
+    const g = new Game()
+    const z = hand < 0 ? 1.30 : 1.76
+    const ball = { ...blank(x, y, z), vz: 4, vy: .1 }
+    Object.assign(g, {
+      phase: 'play', receiver: 1, remaining: 0, rally: 1, elapsed: .3, time: 1, ball,
+      landing: { x, z: 1.23 }, launch: { stroke: {} }, samples: [{ ...ball, t: .3 }],
+      motion: { ...neutral, up, across, speed: .83 }, held: { hand, start: .8 },
+    })
+    Object.assign(g.human, { x: 0, z: z + .32, crouch: y < .5 ? 1 : 0 })
+    const before = prepareStroke(g)
+    g.tryReturn()
+    assert.equal(g.human.swing?.label, expected)
+    assert.equal(before.label, expected)
+  }
+})
+
+test('a released stroke keeps the brush while waiting for the ball but aim and reversals stay live', t => {
+  t.mock.method(Math, 'random', () => .5)
+  for (const sign of [-1, 1]) {
+    const g = new Game()
+    Object.assign(g, { phase: 'play', receiver: 1, remaining: 0, elapsed: 0,
+      ball: { ...blank(.39, 1.15, 1.21), vz: 3.5, vy: .1 }, samples: [{ z: 2 }] })
+    g.human.x = 0
+    g.motion = { ...neutral, up: sign * .78, speed: .85 }
+    g.press(1)
+    g.time += .23
+    g.release(1)
+    assert.ok(g.queue)
+    Object.assign(g.motion, { ...neutral, aim: .55 })
+    for (let i = 0; i < 100 && !g.human.swing; i++) g.tick(dt)
+    assert.equal(g.human.swing?.brush.y, sign * .78)
+    assert.ok(g.ball.top * sign > 0)
+    assert.ok(g.landing.x > .15)
+    assert.equal(g.strokeMotion.up, 0)
+  }
+})
+
+test('assisted early serve saves a cut, allows a later reversal and clears it after contact', t => {
+  t.mock.method(Math, 'random', () => .5)
+  for (const reverse of [false, true]) {
+    const g = new Game()
+    g.easyServe = true
+    g.start(.35)
+    g.motion = { ...neutral, speed: .7, up: -.72 }
+    g.press(1)
+    g.release(1)
+    assert.ok(g.pendingServe)
+    g.motion = { ...neutral, aim: .4 }
+    g.tick(dt)
+    if (reverse) {
+      g.motion.up = .6
+      g.tick(dt)
+      g.motion.up = 0
+    }
+    for (let i = 0; i < 350 && g.phase === 'toss'; i++) g.tick(dt)
+    assert.equal(g.phase, 'play')
+    assert.ok(reverse ? g.launch.stroke.top > 35 : g.launch.stroke.top < -35)
+    assert.ok(g.launch.stroke.aim > .15)
+    assert.equal(g.strokeMotion.up, 0)
+  }
+})
 
 test('screen and pointer travel agree across both FOVs, aspect ratios and diagonal motion', () => {
   for (const fov of [39, 45, 67])

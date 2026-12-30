@@ -304,7 +304,6 @@ window.verifyServePalm = () => {
 window.verifyDraw = () => {
   const root = scene.children.find((o) => o.isGroup)
   const bat = root.getObjectByName('Racket')
-  const grip = root.getObjectByName('Grip')
   const joint = (name) => root.getObjectByName('Bip01_' + name).getWorldPosition(v())
   const results = []
   for (const track of [1, -1])
@@ -352,7 +351,8 @@ window.verifyDraw = () => {
               report.displacement = wrist.distanceTo(start)
               report.tip = v(0, 1, 0).applyQuaternion(q).y
               report.red = v(0, 0, 1).applyQuaternion(q).z
-              report.pinch = grip.morphTargetInfluences[0]
+              // The fitted hand replaces the stock grip when a new player enters.
+              report.pinch = bat.getObjectByName('Grip').morphTargetInfluences[0]
               if (kind === 2) {
                 const span = (name) =>
                   joint('R_' + name)

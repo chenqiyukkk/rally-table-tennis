@@ -178,6 +178,37 @@ try {
   await step(2)
   assert.match(await text('lessonStatus'), /已击球.*(弧圈|拉下旋)/)
 
+  // Precision uses a sticky aiming pad even with tilt movement. It must
+  // reflow with the other controls, including after a rotation in the lesson.
+  await tap('homeButton')
+  await tap('homeCamp')
+  await page.tap('#campModes [data-value="precision"]')
+  await tap('campStart')
+  await step(1,true)
+  for(const [width,height] of [[320,568],[568,320],[844,390],[390,844]]) {
+    await page.setViewportSize({width,height})
+    await step(2,true)
+    assert.ok(await page.isVisible('html.tilt-play #touchStick.aim-pad'))
+    const pad=await page.locator('#touchStick').boundingBox()
+    const problems=await page.evaluate(()=>{
+      const a=document.getElementById('touchStick').getBoundingClientRect()
+      const others=document.querySelectorAll('#touchJump,#touchCrouch,#touchCenter,#servePanel,#tiltLeft,#tiltRight')
+      return Array.from(others).filter(node=>{
+        const b=node.getBoundingClientRect()
+        return b.width&&a.left<b.right&&a.right>b.left&&a.top<b.bottom&&a.bottom>b.top
+      }).map(node=>node.id)
+    })
+    if(process.env.RALLY_SCREENSHOTS)await page.screenshot({path:process.env.RALLY_SCREENSHOTS+'/'+width+'-tilt-aim.png'})
+    assert.ok(pad.x>=0&&pad.x+pad.width<=width+.5&&pad.y>=0&&pad.y+pad.height<=height+.5,
+      'tilt aiming pad offscreen '+JSON.stringify({pad,width,height}))
+    assert.deepEqual(problems,[],'tilt layout '+width+': '+problems)
+    await page.touchscreen.tap(pad.x+pad.width*.8,pad.y+pad.height*.5)
+    assert.match(await page.locator('#touchThumb').evaluate(e=>e.style.transform),/translate\([1-9]/)
+  }
+  await tap('homeButton')
+  await tap('homeQuick')
+  await step(1,true)
+  assert.ok(await page.isHidden('#touchStick'))
   await tiltSettings()
   await tap('useStick')
   await tap('closeControls')

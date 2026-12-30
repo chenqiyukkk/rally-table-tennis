@@ -31,11 +31,10 @@ export function playerEffects(scene) {
     let lastHit,
       pulse = 0,
       time = 0
-    return (g, side, reaction, elapsed, hide, shout) => {
-      group.visible = !hide && !g.training
+    return (g, side, reaction, elapsed, hide, p, c) => {
+      group.visible = !hide && !g.training && !!c
       if (!group.visible) return
-      const p = side === 1 ? g.human : g.ai
-      const c = g.conditions[side === 1 ? 0 : 1]
+      const shout = p.shoutAge
       const profile = conditionProfile(c)
       const tired = c.stamina <= 0.3 * profile.stamina
       const inverse = profile.skill === heartSkill
@@ -125,8 +124,19 @@ export function playerEffects(scene) {
   }
   const me = build(),
     them = build()
-  return (g, reaction, elapsed, first, reduced, shoutAges) => {
-    me(g, 1, reaction, elapsed, reduced || first, shoutAges[0])
-    them(g, -1, reaction, elapsed, reduced, shoutAges[1])
+  let partner, far
+  return (g, reaction, elapsed, first, reduced) => {
+    const d = g.doubles
+    if (d) {
+      partner ??= build()
+      far ??= build()
+    }
+    const swap = d && d.rival !== (d.seat + 1) % 4
+    me(g, 1, reaction, elapsed, reduced || first, g.human, g.conditions[0])
+    const rival = swap ? far : them
+    rival(g, -1, reaction, elapsed, reduced, g.ai, g.conditions[1])
+    partner?.(g, 1, reaction, elapsed, reduced || !d, g.partner, g.partnerCondition)
+    const other = swap ? them : far
+    other?.(g, -1, reaction, elapsed, reduced || !d, g.rivalPartner, g.rivalPartnerCondition)
   }
 }

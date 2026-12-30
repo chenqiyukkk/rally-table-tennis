@@ -1,20 +1,25 @@
+import { updateClothNormals } from './cloth-normals.js'
 import * as T from 'three'
 import { mesh, texture } from './arena.js'
 
 // UV layout: centre of back at 1/4, centre of chest at 3/4. Ink follows
 // the rotating shoulder yoke and the waist independently.
 const maps = new Map()
-function fabric(ma) {
-  if (maps.has(ma)) return maps.get(ma)
-  const map = texture(1536, 768, (c, w, h) => {
+function fabric(look, name) {
+  if (maps.has(look)) return maps.get(look)
+  // Draw at 2x design coordinates. One mipmapped print is shared by all
+  // seats, replay and preview rigs for the same character.
+  const map = texture(768, 384, (c) => {
+    const w = 1536, h = 768
+    c.scale(0.5, 0.5)
     const main = c.createLinearGradient(0, 0, 0, h)
-    const colors = ma
-      ? ['#064676', '#00abd2', '#087da9', '#073459']
-      : ['#080e1b', '#263044', '#151c2a', '#090d18']
+    const kit = new T.Color(look.kit)
+    const tone = (k) => kit.clone().multiplyScalar(k).getStyle()
+    const colors = [tone(0.38), tone(0.98), tone(0.65), tone(0.19)]
     colors.forEach((col, i) => main.addColorStop([0, 0.19, 0.56, 1][i], col))
     c.fillStyle = main
     c.fillRect(0, 0, w, h)
-    const accent = ma ? '#93f6ff' : '#ffba66'
+    const accent = new T.Color(look.trim).getStyle()
     const stripe = (points, color, width) => {
       c.strokeStyle = color
       c.lineWidth = width
@@ -31,7 +36,7 @@ function fabric(ma) {
         stripe(
           [
             [42, y - 135],
-            [332, y + 31],
+            [384, y + 31],
             [724, y - 188],
           ],
           j % 4 ? '#ffffff10' : '#050c2438',
@@ -58,7 +63,7 @@ function fabric(ma) {
             [276, 519],
             [253, 382],
           ],
-          ma ? '#04d5e4' : '#ee4535',
+          tone(1),
           14,
         )
         stripe(
@@ -112,43 +117,31 @@ function fabric(ma) {
     c.fillRect(0, 0, w, 73)
     c.fillStyle = accent
     c.fillRect(0, 72, w, 6)
-    c.fillStyle = '#ffffff4a'
-    c.fillRect(0, 714, w, 2)
-    c.fillRect(0, 720, w, 2)
+    // The shirt tucks under the waistband. Both use the shorts dye so that
+    // the two moving thigh panels meet cleanly during a deep, wide stance.
+    c.fillStyle = '#19263e'
+    c.fillRect(0, 644, w, 124)
+    c.fillStyle = '#ffffff38'
+    c.fillRect(0, 634, w, 2)
+    c.fillRect(0, 640, w, 2)
     c.textAlign = 'center'
     c.fillStyle = '#f8fdff'
     c.shadowColor = '#00122c88'
     c.shadowOffsetY = 3
-    c.font = '900 65px Arial'
-    c.fillText(ma ? '小蓝' : '小橙', 384, 266, 421)
-    c.font = '900 102px Arial'
-    c.fillText('CHN', 384, 370)
+    c.font = 'bold 62px "Microsoft YaHei", sans-serif'
+    c.fillText(name, 384, 260, 395)
+    c.font = 'italic 900 96px Arial'
+    c.fillText('RALLY', 384, 368)
     c.shadowOffsetY = 0
     c.fillStyle = accent
     c.fillRect(324, 397, 120, 5)
-    c.fillStyle = '#eb302c'
-    c.fillRect(1236, 196, 88, 59)
-    c.fillStyle = '#ffdf4a'
-    for (const [x, y, r] of [
-      [1253, 213, 10],
-      [1269, 202, 3],
-      [1275, 209, 3],
-      [1275, 217, 3],
-      [1269, 224, 3],
-    ]) {
-      c.beginPath()
-      for (let i = 0; i < 10; i++) {
-        const a = (i * Math.PI) / 5,
-          radius = i % 2 ? r * 0.43 : r
-        c.lineTo(x + radius * Math.sin(a), y - radius * Math.cos(a))
-      }
-      c.fill()
-    }
+    c.save()
+    c.transform(1, 0, -0.24, 1, 0, 0)
+    for (let i = 0; i < 3; i++) c.fillRect(1300 + i * 22, 215 - i * 12, 16, 26 + i * 12)
+    c.restore()
     c.fillStyle = 'white'
-    c.font = 'italic 900 32px Arial'
-    c.fillText('RALLY', 1025, 242, 94)
-    c.font = 'italic 900 57px Arial'
-    c.fillText('CHINA', 1152, 368)
+    c.font = 'italic 900 72px Arial'
+    c.fillText('RALLY', 1152, 365)
     stripe(
       [
         [1052, 389],
@@ -159,20 +152,20 @@ function fabric(ma) {
     )
   })
   map.wrapS = T.RepeatWrapping
-  maps.set(ma, map)
+  maps.set(look, map)
   return map
 }
 
 const sections = [
   [-0.076, 0.01, 0.01],
-  [-0.069, 0.168, 0.115],
-  [-0.044, 0.181, 0.121],
-  [0.01, 0.179, 0.119],
-  [0.07, 0.183, 0.125],
-  [0.13, 0.176, 0.12],
-  [0.19, 0.171, 0.119],
-  [0.27, 0.164, 0.116],
-  [0.34, 0.163, 0.114],
+  [-0.069, 0.161, 0.104],
+  [-0.044, 0.172, 0.118],
+  [0.01, 0.169, 0.121],
+  [0.07, 0.166, 0.117],
+  [0.12, 0.164, 0.115],
+  [0.135, 0.171, 0.119],
+  [0.21, 0.165, 0.116],
+  [0.31, 0.159, 0.114],
   [0.41, 0.166, 0.118],
   [0.5, 0.175, 0.123],
   [0.6, 0.182, 0.13],
@@ -186,7 +179,7 @@ const sections = [
   [1.16, 0.067, 0.066],
   [1.17, 0.001, 0.001],
 ]
-const ring = 48
+const ring = 28
 const stride = ring + 1
 const sin = Array.from({ length: ring }, (_, i) => Math.sin(2 * Math.PI * (i / ring - 0.25)))
 const cos = Array.from({ length: ring }, (_, i) => Math.cos(2 * Math.PI * (i / ring - 0.25)))
@@ -212,7 +205,7 @@ export function jersey(root) {
   geo.setAttribute('position', positions)
   geo.setAttribute('uv', new T.Float32BufferAttribute(uv, 2))
   geo.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
-  const material = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.89, map: fabric(true) })
+  const material = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.89 })
   const shirt = mesh(geo, material, root)
   shirt.name = 'Jersey'
   shirt.frustumCulled = false
@@ -225,9 +218,13 @@ export function jersey(root) {
     point = new T.Vector3()
   const middle = new T.Vector3(),
     y = new T.Vector3(0, 1, 0)
-  return (body, hipYaw, left, right, track) => {
-    const ma = track > 0
-    material.map = fabric(ma)
+  function select(look, name, lefty) {
+    material.map = fabric(look, name)
+    // Mirror each panel about its own centre when the pose is reflected.
+    material.map.repeat.x = lefty ? -1 : 1
+    material.map.offset.x = lefty ? 0.5 : 0
+  }
+  function update(body, hipYaw, left, right, build) {
     hips.setFromAxisAngle(y, hipYaw)
     middle.lerpVectors(left, right, 0.5)
     line.subVectors(right, left)
@@ -240,7 +237,7 @@ export function jersey(root) {
       const blend = T.MathUtils.smoothstep(h, 0, 0.96)
       rotation.slerpQuaternions(hips, shoulders, blend)
       center.lerpVectors(body.position, middle, h)
-      const width = w * (ma ? 0.97 : 1.055) * T.MathUtils.lerp(1, breadth, blend)
+      const width = w * T.MathUtils.lerp(build, breadth * (build > 1.12 ? 1.09 : 1), blend)
       const wrinkles = 0.0048 * Math.exp(-((h - 0.21) ** 2) / 0.054)
       for (let i = 0; i < ring; i++) {
         const fold =
@@ -248,7 +245,7 @@ export function jersey(root) {
           (Math.sin((i * 14 * Math.PI) / ring + twist * h * 7) +
             0.73 * Math.sin(35 * h + sin[i] * 4 + twist * 3))
         point
-          .set(sin[i] * (width + fold), 0, cos[i] * (d * (ma ? 0.96 : 1.07) + fold))
+          .set(sin[i] * (width + fold), 0, cos[i] * (d * build + fold))
           .applyQuaternion(rotation)
           .add(center)
         positions.setXYZ(j * stride + i, point.x, point.y, point.z)
@@ -256,7 +253,7 @@ export function jersey(root) {
       }
     }
     positions.needsUpdate = true
-    geo.computeVertexNormals()
+    updateClothNormals(geo)
     const normal = geo.attributes.normal
     for (let j = 0; j < sections.length; j++) {
       const a = j * stride,
@@ -265,4 +262,5 @@ export function jersey(root) {
       for (const i of [a, b]) normal.setXYZ(i, line.x, line.y, line.z)
     }
   }
+  return { select, update }
 }

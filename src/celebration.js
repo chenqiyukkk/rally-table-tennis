@@ -1,4 +1,5 @@
 import { isKeyPoint, longRally } from './condition.js'
+import { actorKey } from './doubles.js'
 
 export const gojoCheers = [
   { kind: 'point', title: '得分', duration: 1.08 },
@@ -17,11 +18,22 @@ export function pointReaction(g) {
     g.phase === 'over' ? (g.hasNextGame ? 'game' : 'match') : key ? 'key' : long ? 'rally' : 'point'
   const clip = gojoCheers.find((clip) => clip.kind === kind)
   const title = clip?.title ?? '赢得比赛'
-  const gojo = kind !== 'match' && (g.winner === 1 ? g.athleteId : g.rivalId) === 'gojo'
+  // All four cameras follow the same scorer, even if that player's
+  // partner happens to be the local character on this device.
+  const d = g.doubles
+  let actor = g.winner === 1 ? 'human' : 'ai'
+  let athleteId = g.winner === 1 ? g.athleteId : g.rivalId
+  if (d?.athleteIds) {
+    const won = ((d.active ^ d.seat) & 1) === 0 ? 1 : -1
+    const seat = won === g.winner ? d.active : (d.active + (g.rally ? 3 : 1)) % 4
+    actor = actorKey(d, seat)
+    athleteId = d.athleteIds[seat]
+  }
+  const gojo = kind !== 'match' && athleteId === 'gojo'
   const duration = !gojo && kind === 'point' ? 0.88 : (clip?.duration ?? 1.8)
-  const winner = g.winner === 1 ? g.human : g.ai
-  const sukuna = kind === 'match' && (g.winner === 1 ? g.athleteId : g.rivalId) === 'sukuna'
-  return { kind, title, duration, side: g.winner, cameraSide: winner.x < 0 ? -1 : 1, age: 0, gojo, ...(sukuna && { sukuna }) }
+  const winner = g[actor]
+  const sukuna = kind === 'match' && athleteId === 'sukuna'
+  return { kind, title, duration, actor, athleteId, side: g.winner, cameraSide: winner.x < 0 ? -1 : 1, age: 0, gojo, ...(sukuna && { sukuna }) }
 }
 
 // Shoulder-space targets go through the same arm, torso and leg solvers as

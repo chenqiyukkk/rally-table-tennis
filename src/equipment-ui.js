@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { inkMode, inkAthlete } from './cel.js'
 import { createGrip } from './details.js'
 import { jpenSkill } from './characters.js'
 import { bladeNames, normalizeEquipment, rubberNames } from './equipment.js'
@@ -31,6 +32,7 @@ function racketPreview(dialog, flipTo) {
   const pivot = new T.Group()
   const bat = new T.Group()
   const grip = createGrip(bat, null)
+  const paintBat = inkAthlete(bat)
   pivot.add(bat)
   scene.add(pivot, light, rim, new T.HemisphereLight(0xffffff, 0xc7ddff, 1.82))
 
@@ -49,6 +51,7 @@ function racketPreview(dialog, flipTo) {
     camera.left = -camera.right
     camera.updateProjectionMatrix()
     pivot.rotation.set(-0.09, angle, 0.48, 'ZXY')
+    paintBat(inkMode())
     renderer.render(scene, camera)
   }
   new ResizeObserver(render).observe(canvas)

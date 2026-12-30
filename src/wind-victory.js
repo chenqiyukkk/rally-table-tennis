@@ -117,7 +117,7 @@ function landscape(c,w,h,t) {
   c.restore()
 }
 
-export function windVictory() {
+export function windVictory(viewport) {
   const root=document.createElement('div'), canvas=document.createElement('canvas')
   const skip=document.createElement('button')
   root.id='shotVictory';root.hidden=true
@@ -145,8 +145,9 @@ export function windVictory() {
       document.body.classList.add('wind-win')
       ctx??=canvas.getContext('2d')
     }
-    const ratio=Math.min(1.5,devicePixelRatio,1600/Math.max(innerWidth,innerHeight))
-    const w=Math.floor(innerWidth*ratio),h=Math.floor(innerHeight*ratio)
+    const {width,height,dpr}=viewport
+    const ratio=Math.min(1.5,dpr,1600/Math.max(width,height))
+    const w=Math.floor(width*ratio),h=Math.floor(height*ratio)
     if (canvas.width!==w || canvas.height!==h) {canvas.width=w;canvas.height=h}
     const c=ctx,t=reaction.age,u=Math.min(w,h)
     c.clearRect(0,0,w,h)

@@ -1,5 +1,6 @@
 import { voidShots } from './striker.js'
 import { deceptiveHook } from './characters.js'
+import { firstReceiver, myServe } from './doubles.js'
 // Times are in real seconds. The ball and both player clocks stay frozen.
 export const replayTiming = { contact: 1.65, verdict: 2.25, end: 3.65, appeal: 3 }
 const seat = side => side === 1 ? 0 : 1
@@ -9,7 +10,10 @@ export const reviewLimit = (opponentId, career) =>
   !career && opponentId === 'captain' ? deceptiveHook.opponentReviews : 2
 
 export function canReview(g, side = 1) {
-  if (!g.hookRules || !g.credits[seat(side)] || g.challenged || g.reviewQueued || g.timeout) return false
+  if (g.spectating || !g.hookRules || !g.credits[seat(side)] || g.challenged || g.reviewQueued || g.timeout) return false
+  // The client sees team-relative ends. Only the two players in the
+  // service exchange can act. The host checks seat IDs before routing input.
+  if (g.doubles?.seat != null && (side !== 1 || !(g.review ? myServe(g) : firstReceiver(g)))) return false
   if (g.review) return g.review.stage === 'call' && side === g.server
   return side === -g.server && (g.phase === 'toss' || (g.phase === 'play' && g.rally === 1))
 }

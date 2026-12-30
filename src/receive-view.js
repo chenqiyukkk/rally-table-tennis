@@ -1,9 +1,10 @@
 import { clamp } from './physics.js'
 import { jumpAge, jumpLift } from './tactics.js'
+import { firstReceiver } from './doubles.js'
 
 // Practice feeds go straight into play without an opposing server.
 export function receivingServe(g) {
-  return !g.training && g.server === -1 && (g.phase === 'ready' || g.phase === 'toss')
+  return !g.training && firstReceiver(g) && (g.phase === 'ready' || g.phase === 'toss')
 }
 
 // Shared by the live camera and the visibility judge. Coordinates belong to

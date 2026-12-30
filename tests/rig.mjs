@@ -16,7 +16,11 @@ try {
   await page.setContent(
     '<!doctype html><html lang="zh-CN"><body style="margin:0;background:#101c2c"></body></html>',
   )
+  const style = process.argv.includes('--anime') ? 'anime' : process.argv.includes('--cel') ? 'cel' : 'classic'
+  const cel = style !== 'classic'
+  if (cel) await page.evaluate(mode => { document.documentElement.dataset.renderStyle = mode }, style)
   await page.addScriptTag({ content: bundle.outputFiles[0].text })
+  if (cel) await page.waitForSelector('html[data-xiaolan="ready"]', { state: 'attached', timeout: 8000 })
   await page.waitForSelector('html[data-athlete="stick"][data-opponent="stick"]', {
     state: 'attached',
     timeout: 8000,
@@ -116,7 +120,7 @@ try {
       if (d.top === 0) assert.ok(d.facing > 0.45 && d.leading > 0, JSON.stringify(d))
     }
     if (d.charge === 1) {
-      assert.ok(d.red > 0.5 && d.pinch > 0.4)
+      assert.ok(d.red > 0.5 && d.pinch > 0.4, JSON.stringify(d))
       if (d.kind === 0) assert.ok(d.displacement > 0.25 && d.tip > 0.7)
       else assert.ok(d.displacement > 0.38 && d.tip < -0.6)
     }

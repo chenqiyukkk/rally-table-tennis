@@ -1,7 +1,8 @@
 import * as T from 'three'
+import { inkMode, inkAthlete } from './cel.js'
 import { makeAthlete } from './athlete.js'
 import { handedness } from './characters.js'
-import { styles } from './motion.js'
+import { styles, brushThreshold } from './motion.js'
 import { demoServe } from './service-motion.js'
 import { trainingBall } from './feedback.js'
 import { lessons } from './tutorial.js'
@@ -13,6 +14,7 @@ export function makeCoach(canvas) {
   const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: true })
   const scene = new T.Scene()
   const ball = trainingBall()
+  const paintBall = inkAthlete(ball, true)
   ball.scale.setScalar(1.36)
   const grid = new T.GridHelper(12, 24, 0x38659b, 0x274564)
   const light = new T.DirectionalLight(0xfffcf2, 2.28)
@@ -103,6 +105,7 @@ export function makeCoach(canvas) {
     if (banana) cam.position.set(dir * 2.7, 2.1, 3.75)
     else cam.position.set(walk ? 0 : dir * (service ? 1.8 : -1.55), 1.4, -1.6)
     cam.lookAt(0, block ? 1.15 : 0.86, block ? 1.67 : 1.86)
+    paintBall(inkMode())
     renderer.render(scene, cam)
     return walk
       ? p.vx < 0
@@ -140,7 +143,9 @@ function summary() {
 }
 export function homeControls(home, toggleSound) {
   summary()
-  const choices = [...home.querySelectorAll('.mode-tile:not(:disabled)')]
+  const tiles = [...home.querySelectorAll('.mode-tile')]
+  const choices = tiles.filter(btn => !btn.disabled)
+  tiles.forEach((btn, i) => btn.setAttribute('aria-keyshortcuts', String(i + 1)))
   let current = 0
   const select = (i) => {
     current = i
@@ -151,6 +156,21 @@ export function homeControls(home, toggleSound) {
     btn.onfocus = () => select(i)
   })
   home.addEventListener('keydown', (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return
+    const shortcut = e.code === 'KeyP' ? get('homeQuick') :
+      e.code === 'KeyR' && !get('homeContinue').hidden ? get('homeContinue') :
+      /^[1-9]$/.test(e.key) ? tiles[Number(e.key) - 1] : null
+    if (shortcut && !shortcut.disabled) {
+      // Starting a match closes the dialog synchronously. Its key must not
+      // bubble to the court and trigger a remapped action on the same event.
+      e.preventDefault()
+      e.stopPropagation()
+      if (!e.repeat) {
+        shortcut.focus()
+        shortcut.click()
+      }
+      return
+    }
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault()
       const i = (choices.length + current + (e.key === 'ArrowUp' ? -1 : 1)) % choices.length
@@ -163,6 +183,7 @@ export function homeControls(home, toggleSound) {
       }
     } else if (e.key === 'Enter' && (e.target === home || e.target.matches('.mode-tile'))) {
       e.preventDefault()
+      e.stopPropagation()
       choices[current].click()
     }
   })
@@ -211,8 +232,51 @@ function lessonKeys(i, row, direction, touch, scheme) {
   return [zone, row.brush ? (row.brush > 0 ? '↑ 向上刷' : '↓ 向下切') : flat]
 }
 
+function lessonBeat(game,touch,scheme) {
+  const row=game.currentLesson
+  const tilt=scheme==='tilt', swipe=scheme==='swipe'
+  const forehand=row.hand===1
+  const key=touch?(forehand?'正手':'反手'):(forehand?'左键':'右键')
+  const button=tilt?(forehand?'右半屏':'左半屏'):swipe?(forehand?'右上方':'左上方'):key
+  if(game.playerCut)return ['hit',2,'已击球 · '+game.playerCut.label]
+  if(row.serve!=null) {
+    if(game.phase==='toss') {
+      if(game.pendingServe)return ['queued',2,'已预击 · 等球下落']
+      if(!game.held)return ['toss',1,'按住'+button+'，等球下落']
+      if(game.ball.vy>0)return ['toss',1,'保持引拍 · 等球下落']
+      return ['swing',2,row.serve===2 ? (game.direction<0?'← 向左短扫':'→ 向右短扫'):'保持到触球']
+    }
+    const manual=!touch || get('lessonFeed').classList.contains('is-pressed')
+    return ['wind',0,manual?(touch?'松手抛球':'松开空格抛球'):'按住自动发球']
+  }
+  if(game.queue)return ['queued',2,'已预击 · 等球到拍']
+  if(!game.held) {
+    if(!game.remaining && game.ball.z>=game.human.z)return ['late',2,'球已过身 · 下次提前引拍']
+    return ['wait',0,(game.elapsed<.24?'准备':'按住')+button+(game.elapsed<.24?'引拍':'')]
+  }
+  if(game.held.hand!==row.hand)return ['wind',1,'这球用'+(forehand?'正手':'反手')]
+  if(!row.brush) {
+    if(game.power<.32)return ['wind',1,'平稳蓄力到四成']
+    return ['swing',2,'现在松开 · 保持平稳']
+  }
+  if(game.remaining && game.elapsed<.37)return ['wind',1,'保持引拍 · 等球落台']
+  if(game.strokeMotion.up*row.brush>=brushThreshold)return ['swing',2,'已刷球 · 现在松开']
+  return ['swing',2,row.brush>0?(touch?'↑ 上滑松手':'↑ 向上刷，再松开'):(touch?'↓ 下滑松手':'↓ 向下切，再松开')]
+}
+
+function controllerCue(row,direction) {
+  if (!row.hand) return '左摇杆先向左推，再向右推。轻推走位，推到外圈快移。B 下蹲。'
+  const key=row.hand>0?'RT':'LT'
+  const loan=row.cue.includes('借用')?'本课借用教学横板。':''
+  if(row.serve!=null)return loan+'按住空格，松开抛球，再按住 RT。'+
+    (row.serve===2?'球下落时向'+(direction<0?'左':'右')+'快拨右摇杆。':'等球下落自动触球。')
+  if(row.brush)return loan+'按住 '+key+'，球快落台时向'+(row.brush>0?'上':'下')+'快拨右摇杆，再松开。'
+  return '球快落台时按住 '+key+' 约 0.3 秒，右摇杆保持不动，蓄力四成松开。'
+}
+
 export function createLessons(select) {
-  let demo, displayed, keysVersion, lastScheme
+  let demo, displayed, keysVersion, lastScheme, unavailable=false
+  const flow=get('lessonFlow')
   const map = [],
     road = []
   for (const [i, row] of lessons.entries()) {
@@ -243,7 +307,8 @@ export function createLessons(select) {
       } catch {}
       summary()
     }
-    const touch = document.documentElement.classList.contains('touch-play')
+    const pad=document.documentElement.classList.contains('pad-mode')
+    const touch = !pad && document.documentElement.classList.contains('touch-play')
     const scheme = touch && get('tiltPane').dataset.scheme
     const tilt = scheme === 'tilt', swipe = scheme === 'swipe'
     if (row !== displayed || completed || keysVersion !== bindingVersion || lastScheme !== scheme) {
@@ -264,13 +329,16 @@ export function createLessons(select) {
       }
       set('lessonCount', '新手教程　' + String(i + 1).padStart(2, '0') + ' / ' + lessons.length)
       set('lessonTitle', row.name)
-      let cue = touch ? row.touchCue : row.cue
+      let cue = pad ? controllerCue(row,game.direction) : touch ? row.touchCue : row.cue
       if (tilt) cue = !i ? '先向左倾，再向右倾，回正停步。大幅倾斜可向八个方向快移。点准星重新校准。'
         : cue.replace('「正手」', '右半屏（正手）').replace('「反手」', '左半屏（反手）')
       if (swipe) cue = !i ? '推左下摇杆，先向左走再向右走。轻推走位，推到底快移。上方滑动挥拍，左反手、右正手。'
         : cue.replace('「正手」', '右上方（正手）').replace('「反手」', '左上方（反手）')
       set('lessonCue', game.direction < 0 ? cue.replace('向右短扫', '向左短扫') : cue)
       const keys = lessonKeys(i, row, game.direction, touch, scheme)
+      const steps=row.serve!=null?['引拍','抛球',row.serve===2?'侧扫':'击球']:
+        [row.hand===1?'正手':'反手','引拍',!row.brush?'松手':row.brush>0?'上刷':'下切']
+      for(const [index,name] of steps.entries())flow.children[index].textContent=name
       get('lessonKeys').replaceChildren(
         ...keys.map((label) => {
           const k = document.createElement('kbd')
@@ -284,27 +352,30 @@ export function createLessons(select) {
     const count = i === 0 ? game.steps.size : game.hits
     const panel = get('lessonPanel')
     if (panel.classList.contains('busy') !== busy) panel.classList.toggle('busy', busy)
-    if (!busy) {
-      demo ??= makeCoach(get('coachDemo'))
-      const tag = demo(performance.now() / 1000, i, track, game.athleteId, row)
+    if (!busy && !unavailable) {
+      // The court may have the only WebGL context this device can allocate.
+      if (!demo) {
+        try { demo = makeCoach(get('coachDemo')) }
+        catch {
+          unavailable = true
+          get('coachScreen').hidden = true
+        }
+      }
+      const tag = demo?.(performance.now() / 1000, i, track, game.athleteId, row)
       if (tag) set('coachBeat', '▶ ' + tag)
     }
-    const pending = game.receiver === 1 && game.phase === 'play'
-    const stroke = game.playerCut
-    const hint = busy
-      ? pending
-        ? game.remaining
-          ? (touch ? (row.hand > 0 ? '准备按正手' : '准备按反手') : '准备引拍')
-          : (touch && row.brush ? (row.brush > 0 ? '↑ 上滑松手' : '↓ 下滑松手') : '现在击球')
-        : stroke
-          ? '已击球 · ' + stroke.label
-          : game.phase === 'toss'
-            ? (tilt ? '右半屏正手，等待球下落' : swipe ? '按住右上方，等球下落' : touch ? '按住正手，等球下落' : '左键蓄力，等待球下落')
-            : (touch ? (get('lessonFeed').classList.contains('is-pressed') ? '松手抛球' : '按住自动发球') : '松开空格抛球')
-      : ''
+    const [step,index,hint]=busy?lessonBeat(game,touch,scheme):
+      [game.done?'done':game.result&&!game.accepted?'retry':'ready',-1,'']
+    if(panel.dataset.step!==step)panel.dataset.step=step
+    if(flow.hidden===busy)flow.hidden=!busy
+    if(busy)for(let j=0;j<3;j++) {
+      flow.children[j].classList.toggle('active',j===index)
+      flow.children[j].classList.toggle('passed',j<index || step==='hit')
+    }
+    const advance=game.done && !touch ? (i===lessons.length-1?' · 空格返回':' · 空格继续') : ''
     set(
       'lessonStatus',
-      hint || game.result || (i === 0 ? '移动完成 ' : serve ? '有效发球 ' : '有效回球 ') + count + ' / 2',
+      (hint || game.result || (i === 0 ? '移动完成 ' : serve ? '有效发球 ' : '有效回球 ') + count + ' / 2') + advance,
     )
     for (const [j, bar] of [...get('lessonGauge').children].entries()) bar.classList.toggle('done', count > j)
     get('lessonPrev').disabled = i === 0

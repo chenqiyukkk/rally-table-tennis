@@ -63,7 +63,9 @@ export function encodeSnapshot(ws, game, seat, start = false, frame) {
     if (key === 'events') {
       if (previous && value === '[]' && previous.get('events') === '[]') continue
     } else if (previous?.get(key) === value) continue
-    if (ws.compact && previous && (key === 'human' || key === 'ai' || key === 'conditions')) {
+    if (ws.compact && previous && (key === 'human' || key === 'ai' ||
+        key === 'partner' || key === 'rivalPartner' || key === 'conditions' ||
+        key === 'partnerCondition' || key === 'rivalPartnerCondition')) {
       const delta = nestedChange(key, previous, fields)
       if (delta) {
         changes ??= {}

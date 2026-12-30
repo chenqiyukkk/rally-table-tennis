@@ -5,6 +5,65 @@ import { dt } from '../src/physics.js'
 import { prepareStroke } from '../src/capture.js'
 import { normalizeEquipment } from '../src/equipment.js'
 import { MatchTape } from '../src/replay.js'
+import { pointIndex } from '../src/recap.js'
+
+test('marathon points retain contacts, bounces and the last score in a bounded, readable tape', async () => {
+  const tape = new MatchTape(), g = new Game()
+  tape.capture(g, 0)
+  const probes = []
+  for (let pt = 0; pt < 11; pt++) {
+    g.phase = 'toss'
+    g.rally = 0
+    tape.capture(g, .06)
+    g.phase = 'play'
+    for (let shot = 1; shot <= 640; shot++) {
+      g.rally = shot
+      const player = shot % 2 ? g.human : g.ai
+      player.swing = {
+        label: '前冲弧圈', time: g.time, hand: 1, x: .413456789, y: 1.135121, z: -1.8143,
+        power: .788, top: 121, side: 15.8492, impact: 1, originX: .011, originZ: 1.94,
+        brush: { x: .12, y: .71 }, recoveryScale: 1,
+      }
+      for (let frame = 0; frame < 18; frame++) {
+        g.time += 1 / 24
+        g.remaining = frame < 9 ? 1 : 0
+        g.ball.vy = frame === 9 ? 3.2 : -.2
+        if (shot === 311 && frame === 4) tape.hitNet({surface:'clipnet', x:.2, y:.13, vz:5})
+        tape.capture(g, 1 / 24)
+        if (shot === 311 && [0,4,9].includes(frame)) probes.push({
+          frame, time:Math.fround(tape.clock), contact:g.human.swing.time, pt,
+        })
+      }
+    }
+    g.point(1, '回球得分')
+    if (g.timeout) g.tick(g.timeout.remaining + .01)
+    tape.capture(g, .03)
+    if (pt < 10) {
+      g.ready()
+      tape.capture(g, .06)
+    }
+  }
+  tape.finish(g)
+  assert.equal(!!tape.full, false)
+  assert.ok(tape.count <= 65536 && tape.parts.length <= 256)
+  const file = tape.file()
+  assert.ok(file.size <= 2 ** 21 + 65536 * tape.width * 4)
+  const copy = await MatchTape.open(file)
+  const index = pointIndex(copy)
+  assert.equal(index.complete, true)
+  assert.equal(index.points.length, 11)
+  assert.equal(index.points[10].hits, 640)
+  assert.deepEqual(copy.sample(copy.duration).score, [11,0])
+  for (const {frame, time, contact, pt} of probes) {
+    const row = copy.sample(time)
+    assert.equal(row.score[0], pt)
+    assert.equal(row.rally, 311)
+    assert.ok(Math.abs(row.human.swing.time - contact) < .001)
+    assert.equal(row.human.swing.label, '前冲弧圈')
+    if (frame === 4) assert.equal(copy.netAt(time).surface, 'clipnet')
+    if (frame === 9) close(row.ball.vy, 3.2)
+  }
+})
 
 const close = (a, b) => assert.ok(Math.abs(a - b) < 1e-5, a + ' ≈ ' + b)
 

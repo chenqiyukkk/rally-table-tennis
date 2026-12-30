@@ -42,14 +42,15 @@ export function anatomy(root, s, shoe, glove, base, trim, dark, white) {
   const piping = link(root, trim, 0.033, 0.35, 0.407),
     forearm = link(root, dark, 0.026, 0, 1, 0.84)
   const cuff = link(root, s > 0 ? base : glove, 0.029, 0.72, 0.9)
-  const shoulder = new T.Object3D()
-  root.add(shoulder)
   const prefix = s === 1 ? 'Right' : 'Left'
   const hip = pivot(root, dark, 0.048, prefix + 'Hip')
   const knee = pivot(root, base, 0.039, prefix + 'Knee')
   const elbow = pivot(root, base, 0.036, prefix + 'Elbow')
   const wrist = pivot(root, glove, 0.026, prefix + 'Wrist')
   const cap = pivot(root, base, 0.05, prefix + 'Shoulder')
+  // Fitting the clavicles can move this point after drawArm. Both
+  // the visible sleeve and the rig marker must follow the same joint.
+  const shoulder = cap.mesh
   let size = 1, upperSize = 1, lowerSize = 1
   function drawLeg(a, k) {
     hip(a, size)
@@ -58,7 +59,6 @@ export function anatomy(root, s, shoe, glove, base, trim, dark, white) {
     for (const f of [calf, sock, stripe]) f(k, shoe.position, lowerSize)
   }
   function drawArm(a, e, h) {
-    shoulder.position.copy(a)
     cap(a, upperSize)
     elbow(e, lowerSize)
     wrist(h, size)

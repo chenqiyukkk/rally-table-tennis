@@ -172,7 +172,7 @@ export function watchCamera(camera, seat, game) {
     // after running back to the corner closest to this section.
     let left = Math.atan2(-2.5 - z, x)
     let right = Math.atan2(2.5 - z, x)
-    for (const p of [game?.human, game?.ai]) {
+    for (const p of [game?.human, game?.ai, game?.partner, game?.rivalPartner]) {
       if (!p) continue
       const a = Math.atan2(p.z - z, x - side * p.x)
       left = Math.min(left, a - 0.08)
@@ -185,8 +185,11 @@ export function watchCamera(camera, seat, game) {
     camera.position.set(-1 - 3.85 * wide, 5.35, 6.45 - 2.6 * wide)
     camera.lookAt(0, 0.71, 0)
   }
+  frameCourt(camera, game, seated ? Math.max(0.342, 0.607 / camera.aspect) : 0.422)
+}
+
+export function frameCourt(camera, game, tan, ball=game?.ball) {
   camera.updateMatrixWorld()
-  let tan = seated ? Math.max(0.342, 0.607 / camera.aspect) : 0.422
   function include(p, y, width, height) {
     if (!p) return
     point.set(p.x, y, p.z).applyMatrix4(camera.matrixWorldInverse)
@@ -197,13 +200,12 @@ export function watchCamera(camera, seat, game) {
       (Math.abs(point.y) + height) / depth,
     )
   }
-  for (const player of [game?.human, game?.ai]) {
+  for (const player of [game?.human, game?.ai, game?.partner, game?.rivalPartner]) {
     include(player, 0, 0.51, 0.28)
     include(player, 1.77, 0.56, 0.28)
   }
   // A missed smash can fly well past the players before it touches down.
   // Do not follow it out of play or zoom through the seats behind the camera.
-  const ball = game?.ball
   if (
     ball &&
     (game.phase === 'play' || game.phase === 'toss') &&

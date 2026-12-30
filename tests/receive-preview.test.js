@@ -202,15 +202,121 @@ test('incremental delta clears Gojo local preview held and queue when server str
   assert.equal(view.power, 0)
 })
 
-test('spectators, the other seat, serves, and players without Six Eyes never predict a stroke', () => {
-  for (const mode of ['spectator', 'other', 'serve', 'ma']) {
-    const { view, input, render, accept } = client(0, mode === 'ma' ? 'ma' : 'gojo')
+test('spectators, a doubles partner, the other seat and servers never predict a receive', () => {
+  for (const mode of ['spectator', 'other', 'serve', 'partner']) {
+    const { view, input, render, accept } = client(0, 'ma')
     if (mode === 'spectator') view.spectating = true
     if (mode === 'other') accept(1, { patch: { receiver: -1 } })
     if (mode === 'serve') accept(1, { patch: { phase: 'toss' } })
+    if (mode === 'partner') {
+      const partner = { ...view.human }
+      accept(1, { patch: { doubles: { seat: 0, active: 2, rival: 1 }, partner } })
+    }
     input('press', -1, 2)
     render(16)
     assert.equal(view.held, null)
     assert.equal(view.queue, null)
   }
+})
+
+test('ordinary rackets react on the next frame while only the server can hit the ball', () => {
+  for (const id of ['ma', 'waixie', 'liuge', 'sukuna', 'captain']) {
+    const { view, input, render, accept, playback, m } = client(0, id)
+    const baseline = structuredClone(playback.snapshot)
+    const original = client(0, id)
+    input('press', -1, 1)
+    render(17)
+    assert.equal(view.human.grip, -1, id)
+    assert.ok(view.human.wind > 0)
+    input('release', -1, 40, { ...neutral, up: .71, speed: .8 })
+    render(50)
+    original.render(17)
+    original.render(50)
+    assert.equal(view.queue?.hand, -1)
+    assert.ok(view.power > 0)
+    assert.equal(view.strokeMotion.up, .71)
+    assert.deepEqual(playback.snapshot, baseline)
+    assert.equal(view.human.swing, null)
+    assert.deepEqual(view.ball, original.view.ball)
+    m.input(0, { op: 'press', v: -1 })
+    m.input(0, { op: 'release', v: -1 })
+    accept(68)
+    render(75)
+    assert.ok(view.queue)
+    assert.equal(view.queue.preview, undefined)
+    // A rejected repeat must not begin charging a second time.
+    input('press', -1, 77)
+    render(88)
+    assert.equal(view.held, null)
+  }
+})
+
+test('the fast hand correction is visible before the older hand echoes, including released strokes', () => {
+  for (const acknowledged of [false, true]) for (const released of [false, true]) {
+    const { m, view, playback, input, render, accept } = client(1, 'waixie')
+    input('press', 1, 0)
+    m.input(1, {op: 'press', v: 1})
+    m.update(.06)
+    render(60)
+    if (released) {
+      input('release', 1, 60)
+      m.input(1, {op: 'release', v: 1})
+    }
+    if (acknowledged) accept(64)
+    render(80)
+    const power = view.power
+    input('press', -1, 80)
+    input('release', 1, 81)
+    accept(82)
+    const baseline = structuredClone(playback.snapshot)
+    render(85)
+    assert.equal(view.held?.hand, -1)
+    assert.equal(view.human.grip, -1)
+    assert.equal(view.queue, null)
+    assert.ok(Math.abs(view.power - power) < .035, [view.power, power].join(' / '))
+    assert.deepEqual(playback.snapshot, baseline)
+    m.input(1, {op:'press', v:-1})
+    accept(95)
+    render(98)
+    assert.equal(view.held?.hand, -1)
+    input('release', -1, 105)
+    render(106)
+    assert.equal(view.queue?.hand, -1)
+    m.input(1, {op:'release', v:-1})
+    accept(120)
+    render(123)
+    assert.equal(view.queue?.hand, -1)
+    assert.equal(view.queue.preview, undefined)
+  }
+})
+
+test('pause hides even an acknowledged queue immediately and ignores a delayed echo', () => {
+  const { m, view, input, render, accept } = client(0, 'ma')
+  m.input(0, {op:'press', v:1})
+  m.update(.06)
+  m.input(0, {op:'release', v:1})
+  accept(65)
+  render(70)
+  assert.ok(view.queue)
+  input('pause', true, 71)
+  render(74)
+  assert.equal(view.queue, null)
+  accept(85)
+  render(92)
+  assert.equal(view.queue, null)
+  m.input(0, {op:'pause', v:true})
+  accept(100)
+  render(105)
+  assert.equal(view.queue, null)
+  assert.equal(view.power, 0)
+})
+
+test('a local step combo reaches the receiver snapshot and is withdrawn on expiry or cancel', () => {
+  const {g, view, accept} = client(0, 'ma')
+  g.chain = {x:1, z:0, until:g.time + .3}
+  accept(18)
+  assert.deepEqual(view.chain, g.chain)
+  g.stopInput()
+  accept(32)
+  assert.equal(view.chain, null)
 })

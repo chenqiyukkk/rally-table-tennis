@@ -1,5 +1,6 @@
 import { curseSkill, strikerShots, techniques } from './characters.js'
 import { conditionProfile, setCurse, shiftMorale } from './condition.js'
+import { myServe } from './doubles.js'
 
 // Only the game that owns the ball may commit a hit. Both PvP views address
 // the same seat objects, so a handoff cannot spend an ability twice.
@@ -24,7 +25,7 @@ export function canArm(game, state, kind) {
   if (!state || !shots.has(kind) || state[kind] || game.training || game.waiting || game.spectating) return false
   if (!state.curse) return game.phase === 'play' && !game.review && !game.timeout && game.diveCut == null
   const serving = (game.phase === 'ready' || game.phase === 'toss') &&
-    game.server === (state === game.striker ? 1 : -1)
+    (state === game.striker ? myServe(game) : game.server === -1)
   return ['ready','toss','play','point'].includes(game.phase) && (!serving || kind === 'fire')
 }
 
@@ -41,11 +42,18 @@ export function armShot(game, kind, state = game.striker, caster = game) {
 }
 
 export function tickCurse(g, seconds) {
-  for (const state of [g.striker, g.rivalStriker]) {
-    if (!state?.curse) continue
-    if (state.veil) state.veil = Math.max(0, state.veil - seconds)
-    if (state.flare) state.flare = Math.max(0, state.flare - seconds)
+  if (g.courtSeats) {
+    for (const seat of g.courtSeats) tickEffects(seat.striker, seconds)
+  } else {
+    tickEffects(g.striker, seconds)
+    tickEffects(g.rivalStriker, seconds)
   }
+}
+
+function tickEffects(state, seconds) {
+  if (!state?.curse) return
+  if (state.veil) state.veil = Math.max(0, state.veil - seconds)
+  if (state.flare) state.flare = Math.max(0, state.flare - seconds)
 }
 
 export function stackCurse(state, c) {
@@ -100,6 +108,10 @@ export function finishShots(state, condition, scored) {
 }
 
 export function voidShots(g) {
+  if (g.courtSeats) {
+    for (const p of g.courtSeats) finishShots(p.striker, p.condition, false)
+    return
+  }
   if (!g.striker && !g.rivalStriker) return
   finishShots(g.striker, g.conditions[0], false)
   finishShots(g.rivalStriker, g.conditions[1], false)

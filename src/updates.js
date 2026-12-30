@@ -23,21 +23,34 @@ export function muteStamp(id, date = new Date()) {
   return [id, date.getFullYear(), date.getMonth() + 1, date.getDate()].join('/')
 }
 
-export function setupUpdates(home) {
+export function setupUpdates(home, showPartners) {
   const $ = id => document.getElementById(id)
   const dialog = $('updateDialog')
   const list = $('updateList')
   const mute = $('muteUpdates')
   const latest = $('latestUpdate')
+  const preview = document.createElement('button')
+  const local = location.protocol === 'file:' || !!document.querySelector('meta[name="rally-desktop-preview"],meta[name="rally-phone-preview"]')
   const history = $('updateHistory')
   const archive = releases.slice(1)
   const seen = readSeen()
   const version = 'v' + release.version
   dialog.dataset.release = release.id
   $('homeUpdates').title = '更新公告 · ' + version
-  if (location.protocol === 'file:') {
-    document.title = 'RALLY · 本机版 ' + version
-    document.querySelector('.home-rail strong span').textContent = '本机版 ' + version
+  if (local) {
+    document.title = 'RALLY · 滨江夜场 · 本机版'
+    document.querySelector('.home-rail strong span').textContent = '本机版 · 夜场试玩'
+    $('homeUpdates').title = '夜场试玩与更新公告'
+    $('homeUpdates').setAttribute('aria-label', $('homeUpdates').title)
+    $('homeUpdates').querySelector('span').textContent = '试玩指南'
+    latest.textContent = '版本公告'
+    mute.parentElement.hidden = true
+    preview.id = 'previewUpdate'
+    preview.type = 'button'
+    preview.textContent = '夜场试玩'
+    preview.setAttribute('aria-controls','updateList')
+    latest.before(preview)
+    dialog.classList.add('local-guide')
   }
 
   function remember(id) {
@@ -56,9 +69,11 @@ export function setupUpdates(home) {
     $('unreadUpdates').textContent = unread + ' 未读'
     $('historyLabel').textContent = view === 'past' ? '‹ 返回目录' : '历史公告'
     latest.setAttribute('aria-pressed', String(view === 'latest'))
-    history.setAttribute('aria-pressed', String(view !== 'latest'))
+    history.setAttribute('aria-pressed', String(view === 'history' || view === 'past'))
+    preview.setAttribute('aria-pressed', String(view === 'preview'))
+    dialog.classList.toggle('show-preview',view==='preview')
     $('updateTitle').textContent = title
-    $('updateDate').hidden = view === 'history'
+    $('updateDate').hidden = view === 'history' || view === 'preview'
     list.setAttribute('aria-label', title)
     list.replaceChildren()
     list.scrollTop = 0
@@ -84,6 +99,62 @@ export function setupUpdates(home) {
     }
   }
 
+  // The guide and direct links share the same setup dialogs.
+  function tryMode(target) {
+    if (target === 'precision') {
+      $('homeCamp').click()
+      $('campModes').querySelector('[data-value="precision"]').click()
+    } else if (target === 'feel') {
+      $('homeSettings').click()
+      $('editFeel').click()
+    } else if (target === 'library') {
+      $('homeReplay').click()
+    } else {
+      $('homeSolo').click()
+      if (target === 'rival') $('soloRival').click()
+      else if (target === 'partners') $('soloPartners').click()
+      else if (target === 'duo') {
+        // Show the illustrated lineup. A1 keeps the player's current pick.
+        // Only starting a game commits this selection to local storage.
+        showPartners(false, { lineup: [null, 'fan', 'sukuna', 'dazuo'], first: 2, level: 1 })
+      } else $('endgameList').querySelector('button').focus()
+    }
+  }
+
+  function showPreview() {
+    setView('preview','滨江夜场')
+    delete list.dataset.notice
+    $('updateVersion').textContent = '本机试玩 · 12.30'
+    $('updateArt').src = 'assets/rally-night.webp'
+    const entries = [
+      ['rival','自选对手','在人机对战点「选对手」，指定球员、难度和先发方。也能跟同角色过招。'],
+      ['partners','搭档练习','自选双打阵容。点「同屏双打」，两人共用键盘或接手柄，在同一台电脑组队。'],
+      ['pressure','决胜时刻','从 10∶8、10∶10 或 8∶10 开局。先选难度，再试试连救两个赛点。'],
+      ['precision','九宫挑战','发九球，逐格瞄准。靶心和连续命中都有加分，每天还有一条新路线。'],
+      ['','合作双打','开双打房间，邀请一位好友。两人到齐后，房主可以选择难度，组队挑战电脑。'],
+      ['library','来球加练','在录像馆选一局，再选一分点「练这球」，重接五次。整局回放还可以点「练失分」。'],
+      ['feel','击球手感','操作设置可以试挥和调灵敏度。暂停时可调画质，在音量设置里开启震动。'],
+    ]
+    for (const [target,title,copy] of entries) {
+      const row = document.createElement(target ? 'button' : 'div')
+      row.className = 'preview-entry'
+      if (target) {
+        row.type = 'button'
+        row.dataset.try = target
+        row.onclick = () => {
+          dialog.close()
+          tryMode(target)
+        }
+      }
+      const heading = document.createElement('b')
+      heading.textContent = title
+      const text = document.createElement('p')
+      text.textContent = copy
+      row.append(heading,text)
+      list.append(row)
+    }
+  }
+  preview.onclick = showPreview
   latest.onclick = () => showNotice(release)
   history.onclick = () => {
     const previous = list.dataset.notice
@@ -132,12 +203,16 @@ export function setupUpdates(home) {
   }
   function show() {
     mute.checked = muted()
-    showNotice(release)
+    if (local) showPreview()
+    else showNotice(release)
     dialog.showModal()
   }
   $('homeUpdates').onclick = show
   $('acceptUpdate').onclick = $('closeUpdate').onclick = () => dialog.close()
-  // Invitation links have already opened the lobby. Never interrupt a match
-  // or show a second modal when the player returns to the menu.
-  if (home.open && /^https?:$/.test(location.protocol) && !muted()) show()
+  // Invitations have already opened the lobby. A direct guide link only
+  // opens a setup screen and never commits a lineup, joins or starts a game.
+  if (!home.open) return
+  const target = location.hash.match(/^#try=(duo|rival|pressure|precision|feel|library)$/)
+  if (target) tryMode(target[1])
+  else if (!local && /^https?:$/.test(location.protocol) && !muted()) show()
 }

@@ -1,4 +1,5 @@
 import { mountBindings } from './keybindings.js'
+import { setupFeel } from './feel-panel.js'
 import { controls, arrangeControls, buttonBox, fitBox, layoutBounds, readLayout, savePosition, swipeBoundary, techniqueBoxes } from './touch-layout.js'
 
 const storage = 'rally.touchLayout.v1'
@@ -29,10 +30,11 @@ function previewButton(id) {
   return button
 }
 
-export function setupControlSettings(touchMode) {
+export function setupControlSettings(touchMode, barMoved, look) {
   const dialog = $('controlSettings'), targets = $('layoutTarget'), hint = $('layoutHint')
   const size = $('layoutSize'), fade = $('layoutFade')
   const keyboard = mountBindings($('keyboardPane'))
+  const feel = setupFeel(look, touchMode)
   let raw
   try { raw = localStorage.getItem(storage) } catch { /* Private browsing. */ }
   let saved = readLayout(raw), draft, frame, bounds, mode, drag, owner, boxes
@@ -118,7 +120,10 @@ export function setupControlSettings(touchMode) {
   }
   function apply() {
     if (!touchMode) return
-    const layout = arrangeControls(bounds, saved[mode], scheme)
+    // Tilt replaces footwork, but in the placement circuit the same pad
+    // controls the landing point. Reserve space for it even after rotation.
+    const liveScheme = scheme === 'tilt' && $('touchStick').classList.contains('aim-pad') ? 'swipe' : scheme
+    const layout = arrangeControls(bounds, saved[mode], liveScheme)
     for (const [id, rect] of Object.entries(layout)) place($(id), rect)
     const techniques = techniqueBoxes(bounds, layout)
     for (const [kind, rect] of Object.entries(techniques)) {
@@ -128,7 +133,7 @@ export function setupControlSettings(touchMode) {
     }
     // Keep the labels inside the matching swipe area. They don't catch taps.
     const occupied = [...Object.values(layout), techniques.red, techniques.purple]
-    const swipe = scheme === 'swipe'
+    const swipe = liveScheme === 'swipe'
     const area = swipe ? { ...bounds, h: height * swipeBoundary - frame.top } : bounds
     for (const id of ['tiltLeft', 'tiltRight']) {
       const left = id === 'tiltLeft'
@@ -139,6 +144,7 @@ export function setupControlSettings(touchMode) {
       if (rect) place($(id), rect)
     }
     const bar = layout.servePanel
+    barMoved?.(frame.top + bar.y)
     const style = document.documentElement.style
     style.setProperty('--feedback-x', (frame.left + bar.x + bar.width / 2) + 'px')
     style.setProperty('--feedback-b', (innerHeight - frame.top - bar.y - bar.height) + 'px')
@@ -218,10 +224,13 @@ export function setupControlSettings(touchMode) {
     dialog.dataset.pane = pane
     $('editTouch').setAttribute('aria-pressed', String(touch))
     $('editKeys').setAttribute('aria-pressed', String(pane === 'keys'))
+    $('editFeel').setAttribute('aria-pressed', String(pane === 'feel'))
     $('editTilt').setAttribute('aria-pressed', String(pane === 'tilt'))
     $('tiltPane').hidden = pane !== 'tilt'
     $('touchPane').hidden = $('resetLayout').hidden = $('saveLayout').hidden = $('layoutMode').hidden = !touch
     $('keyboardPane').hidden = pane !== 'keys'
+    $('feelPane').hidden = pane !== 'feel'
+    if (pane === 'feel') feel()
     if (touch) paint()
   }
   function open(e) {
@@ -237,6 +246,7 @@ export function setupControlSettings(touchMode) {
   $('editTilt').onclick = () => tab('tilt')
   $('editTouch').onclick = () => tab('touch')
   $('editKeys').onclick = () => tab('keys')
+  $('editFeel').onclick = () => tab('feel')
   $('saveLayout').onclick = () => {
     endDrag()
     saved = readLayout(JSON.stringify(draft))
@@ -255,13 +265,14 @@ export function setupControlSettings(touchMode) {
   }
   measure()
   document.addEventListener('touchschemechange', measure)
+  document.addEventListener('touchpadchange', apply)
   // Safe-area insets can change without a change in window dimensions.
   new ResizeObserver(() => {
     const next = $('controlBounds').getBoundingClientRect()
     if (['width', 'height', 'left', 'top'].some(key => next[key] !== frame[key])) measure()
   }).observe($('controlBounds'))
   // A rotation can reach the game loop before the resize observer callback.
-  return () => {
-    if (width !== innerWidth || height !== innerHeight) measure()
+  return viewport => {
+    if (width !== viewport.width || height !== viewport.height) measure()
   }
 }

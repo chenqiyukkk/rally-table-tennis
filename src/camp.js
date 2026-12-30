@@ -1,26 +1,10 @@
 import { Game } from './game.js'
-import { blank, drive, predict, L, W } from './physics.js'
+import { blank, drive, predict, L } from './physics.js'
 import { spinName } from './motion.js'
-import { shortDepth, longDepth } from './tactics.js'
+import { zones, landingZone } from './court-zones.js'
+import { precisionRoute, precisionScore, precisionTip, localDay } from './precision.js'
 
-// Rows are measured from the net on either side. Left/right always refer to the player.
-const edges = [0, shortDepth, longDepth, L]
-export const zones = Array.from({ length: 9 }, (_, id) => {
-  const row = Math.floor(id / 3),
-    col = id % 3
-  return {
-    name: ['左', '中', '右'][col] + ['短', '半长', '长'][row],
-    x: (col - 1) * ((2 * W) / 3),
-    z: (edges[row] + edges[row + 1]) / 2,
-    width: (2 * W) / 3,
-    depth: edges[row + 1] - edges[row],
-    row,
-  }
-})
-export function landingZone({ x, z }) {
-  const depth = Math.abs(z)
-  return (depth < edges[1] ? 0 : depth < edges[2] ? 3 : 6) + (x < -W / 3 ? 0 : x > W / 3 ? 2 : 1)
-}
+export { zones, landingZone }
 
 export const spins = [
   { label: '不转', top: 0, side: 0 },
@@ -38,7 +22,8 @@ export function machineBall(zone, spin, speed) {
   const { x, row } = zones[zone]
   const { top, side } = spins[spin]
   // Leave extra flight time for the rising force of backspin on a short ball.
-  const time = speed === 3 ? 1.12 : top < 0 && row === 0 ? [0.67, 0.57, 0.42][speed] : [0.58, 0.455, 0.33][speed]
+  const time =
+    speed === 3 ? 1.12 : top < 0 && row === 0 ? [0.67, 0.57, 0.42][speed] : [0.58, 0.455, 0.33][speed]
   return drive(outlet, x * 0.85, [0.33, 0.78, 1.14][row], time, top, side, 0.028)
 }
 
@@ -47,9 +32,19 @@ export class Camp extends Game {
     super(event)
     this.training = true
     this.settings = { ...settings }
-    this.machine = settings.mode === 'machine'
+    this.precision = settings.mode === 'precision'
+    this.shots = []
+    this.total = 0
+    if (this.precision) {
+      this.settings.day ??= localDay()
+      this.route = precisionRoute(this.settings.course, this.settings.day)
+      this.settings.count = this.route.length
+    }
+    this.drill = settings.mode === 'replay' ? settings.drill : null
+    this.sequence = this.drill && settings.sequence?.length ? settings.sequence : null
+    this.machine = settings.mode === 'machine' || !!this.drill
     this.server = this.machine ? -1 : 1
-    this.kind = settings.kind
+    this.kind = settings.kind ?? 0
     this.attempts = this.valid = this.hits = this.streak = this.best = 0
     this.arm()
   }
@@ -60,13 +55,24 @@ export class Camp extends Game {
     return this.attempts >= this.settings.count
   }
   get targeted() {
-    return !this.machine && this.settings.zone >= 0
+    return !this.machine && this.targetZone >= 0
   }
   arm() {
     const player = this.human
     this.ready()
     this.spot = null
+    this.touchAim = null
+    this.targetZone = this.precision ? this.route[this.attempts] : this.settings.zone
     if (!this.machine) return
+    if (this.drill) {
+      if (this.sequence) this.drill = this.sequence[this.attempts % this.sequence.length]
+      // Start each attempt at the original stance, with a fresh ball.
+      Object.assign(this.human, this.drill.stance)
+      this.feedZone = this.drill.zone
+      this.loaded = { ...this.drill.ball }
+      this.ball = { ...this.loaded }
+      return
+    }
     // Keep footwork continuous, even when a new ball is loaded.
     if (this.attempts) this.human = player
     else this.human.z = 1.92
@@ -92,10 +98,12 @@ export class Camp extends Game {
     this.ball = { ...this.loaded }
     this.phase = 'play'
     this.clock = this.elapsed = 0
-    this.receiver = this.remaining = this.rally = 1
-    this.last = '发球机'
-    this.spin = spins[this.feedSpin].label
-    const path = predict(this.ball, 1, 1)
+    this.receiver = 1
+    this.remaining = this.drill?.remaining ?? 1
+    this.rally = this.drill?.rally ?? 1
+    this.last = this.drill?.last || '发球机'
+    this.spin = this.drill?.spin ?? spins[this.feedSpin].label
+    const path = predict(this.ball, 1, this.remaining)
     this.landing = path.landing
     this.samples = path.samples
     this.event('feed')
@@ -104,9 +112,18 @@ export class Camp extends Game {
     if (!this.machine && cause === '回球出界') cause = '发球出界'
     const valid = winner === 1 && this.receiver === -1 && this.remaining === 0
     this.attempts++
-    this.spot = valid ? { x: this.ball.x, z: this.ball.z } : null
+    this.spot = valid ? { ...this.tableImpact } : null
     const zone = valid ? landingZone(this.spot) : null
-    const success = valid && (!this.targeted || zone === this.settings.zone)
+    const success = valid && (!this.targeted || zone === this.targetZone)
+    const score = this.precision ? precisionScore(this.targetZone, this.spot, this.streak) : null
+    this.shots.push({
+      zone,
+      spot: this.spot,
+      hit: success,
+      target: this.targeted ? this.targetZone : null,
+      ...score,
+    })
+    if (score) this.total += score.points
     if (valid) this.valid++
     if (success) this.hits++
     this.streak = success ? this.streak + 1 : 0
@@ -130,6 +147,17 @@ export class Camp extends Game {
         ? this.last
         : '抛球后点击鼠标击球'
     this.cause = (valid ? zones[zone].name + ' · ' : '') + detail
+    if (score && valid) {
+      this.outcome = (score.core ? '正中靶心' : success ? '命中目标' : '发球上台') + '  +' + score.points
+      this.cause =
+        zones[zone].name +
+        ' · ' +
+        (success
+          ? score.bonus
+            ? this.streak + ' 连中 · 加成 +' + score.bonus
+            : '目标达成'
+          : precisionTip(this.targetZone, zone))
+    }
     this.phase = 'point'
     this.clock = 0
     this.held = this.queue = this.pendingServe = this.landing = null

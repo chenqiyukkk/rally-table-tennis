@@ -59,7 +59,7 @@ function startHost() {
     peer.seen = Date.now()
     if (!packet) return
     const msg = JSON.parse(packet)
-    if (msg.op === 'ping') send(peer, '{"pong":true}')
+    if (msg.op === 'ping') send(peer, JSON.stringify({pong:true,seq:msg.seq}))
     else lobby.input(peer, msg)
   }
   let release

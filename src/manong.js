@@ -1,5 +1,6 @@
 import { manongSkills } from './characters.js'
 import { clamp, drive } from './physics.js'
+import { criticalTarget } from './shot-target.js'
 
 // One state per 11-point game. A let and a successful appeal both replay
 // the SAME point, so ready() must not advance either passive.
@@ -12,8 +13,8 @@ export function newManong() {
 export const criticalSpeed = 20
 export const criticalSpin = 360
 export function criticalDrive(ball, aimX, side = -1) {
-  const x = clamp(aimX, -0.57, 0.57)
-  const z = -side * 1.18
+  const {aim:x,depth} = criticalTarget(aimX)
+  const z = -side * depth
   const duration = Math.hypot(x - ball.x, z - ball.z) / criticalSpeed
   return drive(ball, x, z, duration, criticalSpin, 0, 0.024)
 }

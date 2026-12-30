@@ -1,3 +1,4 @@
+import { updateClothNormals } from './cloth-normals.js'
 import * as T from 'three'
 import { mesh } from './arena.js'
 import { form, sweep, combine } from './details.js'
@@ -125,7 +126,7 @@ export function panel(root, name, material, rows, n, section) {
       }
     }
     position.needsUpdate = true
-    geo.computeVertexNormals()
+    updateClothNormals(geo)
   }
 }
 

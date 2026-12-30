@@ -3,6 +3,7 @@ node_modules/
 .pose-deps/
 *.mp4
 .deploy/
+outputs/
 __pycache__/
 rankings.json
 rankings.json.tmp

@@ -239,6 +239,10 @@ try {
   await dismissUpdate(page)
   await page.click('#homeSolo')
   await page.click('#soloPractice')
+  assert.equal(await page.evaluate(() => window.courtForTest().stands.theme), 'night')
+  await page.click('#pause')
+  await page.click('#arenaTheme [data-arena="christmas"]')
+  await page.click('#resume')
   const score = await matchPoint(true)
   const length = await duration()
   assert.ok(length > 1)
@@ -318,7 +322,9 @@ try {
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('http://localhost/index.html?touch=1')
   await dismissUpdate(page)
-  const [picker] = await Promise.all([page.waitForEvent('filechooser'), page.click('#homeReplay')])
+  await page.click('#homeReplay')
+  await page.waitForSelector('#replayLibrary[open]')
+  const [picker] = await Promise.all([page.waitForEvent('filechooser'), page.click('#openRecording')])
   assert.equal(await picker.element().getAttribute('id'), 'replayFile')
   await picker.setFiles({
     name: first.file.name,

@@ -84,6 +84,8 @@ const swipeGuide = {
 
 export function setTouchScheme(tilt, split = tilt) {
   const overrides = tilt ? tiltGuide : split ? swipeGuide : guide
+  document.querySelector('#precisionControls').textContent = '左摇杆瞄准，上长下短，松手锁定。' +
+    (split || tilt ? '长按上半屏发球，松手控制力度。' : '长按正手或反手发球，松手控制力度。')
   document.querySelector('.home-foot > div').textContent = tilt ? '倾斜走位 · 左反手 · 右正手' :
     split ? '左下摇杆 · 左上反手 · 右上正手' : '摇杆走位 · 右下按键挥拍'
   document.querySelector('.camp-instructions p').textContent = tilt ?

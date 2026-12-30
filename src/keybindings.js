@@ -66,25 +66,39 @@ function apply(bind) {
 try { apply(normalizeBindings(JSON.parse(localStorage.getItem(storageKey)))) }
 catch { apply(defaultBindings) }
 
+export const physicalLabel = code => label[code] ?? code
 const canonicalKey = code => code === 'ShiftRight' ? 'ShiftLeft' : code
 export function actionFor(code) {
   if (code === 'Escape' || code === 'AltLeft' || code === 'AltRight') return code
   const action = assigned.get(canonicalKey(code))
   return action === 'ShiftLeft' && code === 'ShiftRight' ? 'ShiftRight' : action
 }
-export const bindingLabel = id => label[bindings[id]]
+const padLabels = {
+  Forehand:'RT', Backhand:'LT', KeyF:'LT', Space:'A', KeyQ:'LB', KeyE:'RB', KeyB:'↑',
+  KeyW:'摇杆↑', KeyA:'摇杆←', KeyS:'摇杆↓', KeyD:'摇杆→', ShiftLeft:'B',
+  KeyC:'Y', KeyR:'X', KeyT:'↓', KeyV:'View', ArrowLeft:'←', ArrowRight:'→',
+}
+let usingPad=false, refreshPad
+export function setPadLabels(active) {
+  if(active===usingPad)return
+  usingPad=active
+  bindingVersion++
+  refreshPad?.()
+}
+export const bindingLabel = id => usingPad && padLabels[id] || label[bindings[id]]
 
 const tokens = { '鼠标左键': 'Forehand', '左键': 'Forehand', '右键': 'Backhand', '空格': 'Space', Shift: 'ShiftLeft' }
 for (const [id] of rows) if (id.startsWith('Key')) tokens[id.slice(3)] = id
 export function bindingText(text) {
-  if (!custom) return text
+  if (!custom && !usingPad) return text
+  if (usingPad) text=text.replace(/右键或 F|右键 或 F/g,'右键').replace(/鼠标左键/g,'左键')
   return text.replace(/鼠标左键|左键|右键|空格|Shift|\b[WASDFQEBCRTVMH]\b/g,
     token => bindingLabel(tokens[token]))
 }
 const fields = new Set(['stage', 'brush', 'hint', 'powerText', 'smashAction', 'skillStatus', 'campTask',
   'outcome', 'pointReason', 'timeoutReason', 'reason', 'lessonFeed', 'lessonCue', 'lessonStatus', 'callInfo'])
 export function bindingHint(id, value) {
-  if (!custom || typeof value !== 'string' || !fields.has(id)) return value
+  if ((!custom && !usingPad) || typeof value !== 'string' || !fields.has(id)) return value
   if (value === '左正手 · 右反手') return bindingLabel('Forehand') + '正手 · ' + bindingLabel('Backhand') + '反手'
   return bindingText(value)
 }
@@ -98,23 +112,27 @@ function watchLabels() {
     '#feet .sub, #force .sub, #prev, #next, #hookOption, #start kbd, #challengeServe kbd, #emoteMenu > p, .emote-prompt'
   for (const target of document.querySelectorAll(targets)) {
     const walker = document.createTreeWalker(target, NodeFilter.SHOW_TEXT)
-    while (walker.nextNode()) parts.push([walker.currentNode, walker.currentNode.data])
+    while (walker.nextNode()) {
+      if(!walker.currentNode.parentElement.closest('[data-pad-guide]'))
+        parts.push([walker.currentNode, walker.currentNode.data])
+    }
   }
   const titles = ['campEdit', 'sound', 'help'].map(id => document.getElementById(id)).filter(Boolean)
     .map(button => [button, button.title])
   return () => {
     for (const [node, text] of parts) {
       let result = bindingText(text)
+      if (usingPad && text.includes('← → 切课')) result = result.replace('Alt 鼠标','Start 暂停')
       if (custom && text.includes('← → 切课')) result = result.replace('← →', bindingLabel('ArrowLeft') + ' ' + bindingLabel('ArrowRight'))
       if (custom && text === '左右键击球') result = '正手与反手'
       if (node.data !== result) node.data = result
     }
     for (const [button, title] of titles) button.title = bindingText(title)
     for (const icon of document.querySelectorAll('#force .mouse'))
-      icon.hidden = bindings.Forehand !== 'Mouse0' || bindings.Backhand !== 'Mouse2'
+      icon.hidden = usingPad || bindings.Forehand !== 'Mouse0' || bindings.Backhand !== 'Mouse2'
     const skill = document.getElementById('skillKey')
     if (skill) skill.textContent = bindingLabel('KeyC')
-    for (const [id, code] of [['challengeServe', 'Space'], ['skillButton', 'KeyC']]) {
+    for (const [id, code] of [['challengeServe', 'Space'], ['skillButton', 'KeyC'], ['view', 'KeyV']]) {
       const button = document.getElementById(id)
       if (!button || button.classList.contains('passive')) continue
       const key = bindings[code]
@@ -126,6 +144,7 @@ function watchLabels() {
 
 export function mountBindings(container) {
   const refreshLabels = watchLabels()
+  refreshPad=refreshLabels
   refreshLabels()
   container.innerHTML =
     '<div class="bind-toolbar"><p id="bindingStatus" role="status"></p>' +
@@ -168,7 +187,7 @@ export function mountBindings(container) {
     for (const [id, button] of buttons) {
       button.classList.toggle('changed', bindings[id] !== defaultBindings[id])
       button.setAttribute('aria-pressed', editing === id)
-      button.lastChild.textContent = editing === id ? (candidate ? label[candidate] : '请按键') : bindingLabel(id)
+      button.lastChild.textContent = editing === id ? (candidate ? label[candidate] : '请按键') : label[bindings[id]]
     }
   }
   function cancel(message = guide) {

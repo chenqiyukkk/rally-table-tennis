@@ -40,7 +40,8 @@ import {
   winner,
 } from './career.js'
 
-const key = 'rally.career.v1'
+import { saveId as key, commitSeason, previousSeason } from './career-files.js'
+import { setupCareerFiles } from './career-file-ui.js'
 const $ = (id) => document.getElementById(id)
 const text = (id, value) => {
   $(id).textContent = value
@@ -398,6 +399,24 @@ export function setupCareer({ start, home, pick }) {
     conflict = false,
     corrupt = false
   const dialog = $('careerMenu')
+  let memory = null, priorMemory = null
+  function describe(s) {
+    const m = currentMatch(s)
+    const stage = s.rank ? '第 ' + s.rank + ' 名' : m?.title ?? '轮空'
+    const games = s.checkpoint ? '　局分 ' + line(s.checkpoint.scores) : ''
+    return label(s) + ' · ' + eventName(s) + '\n' + weekLabel(s) + ' · ' + stage +
+      '\n属性 ' + total(s.build.ratings) + games
+  }
+  const files = setupCareerFiles({
+    current: () => corrupt ? null : season,
+    previous() {
+      if (priorMemory) return decodeSeason(priorMemory)
+      try { return previousSeason(localStorage) } catch { return null }
+    },
+    describe,
+    replace,
+    temporary: () => !!memory && raw === null,
+  })
   function caption() {
     if (season) text('careerCaption', eventName(season) + '　/　' + weekLabel(season))
   }
@@ -410,6 +429,7 @@ export function setupCareer({ start, home, pick }) {
       return
     }
     if (data === raw && !conflict) return
+    memory = priorMemory = null
     try {
       season = data ? decodeSeason(data) : null
       raw = data
@@ -418,8 +438,9 @@ export function setupCareer({ start, home, pick }) {
     } catch {
       raw = data
       season = null
+      conflict = false
       corrupt = true
-      warning = '存档异常 · 请先确认重置'
+      warning = '存档异常 · 可尝试恢复'
     }
     caption()
   }
@@ -432,21 +453,49 @@ export function setupCareer({ start, home, pick }) {
     } catch {
       return true
     }
+    return changed()
+  }
+  function changed() {
     conflict = true
+    corrupt = false
     warning = '其他窗口已更新进度，请重新载入'
     return false
   }
-  function save() {
-    if (!isCurrent()) return
-    try {
-      const data = encodeSeason(season)
-      localStorage.setItem(key, data)
+  function write(s, replacing) {
+    const data = encodeSeason(s)
+    let result
+    try { result = commitSeason(localStorage, raw, data, replacing) } catch { /* Private session. */ }
+    if (result?.conflict) return changed()
+    if (result?.ok) {
       raw = data
-      warning = ''
-    } catch {
-      warning = '无法写入存档 · 仅本次有效'
+      memory = priorMemory = null
+      warning = result.missedBackup ? '已保存 · 上一版未更新' : ''
+      return true
     }
+    if (replacing && (raw !== null || memory === null)) {
+      warning = '存储不足 · 未替换进度'
+      return false
+    }
+    if (memory !== data) priorMemory = memory
+    memory = data
+    warning = '无法写入存档 · 仅本次有效'
+    return true
+  }
+  function save() {
+    if (isCurrent() && write(season, false)) caption()
+  }
+  function replace(next) {
+    if (conflict || !write(next, true)) {
+      if (conflict) files.close()
+      render()
+      return false
+    }
+    files.close()
+    season = next
+    corrupt = false
     caption()
+    open()
+    return true
   }
   function renderDetail() {
     const s = season
@@ -558,7 +607,7 @@ export function setupCareer({ start, home, pick }) {
     )
     if (conflict) text('careerPlay', '重新载入赛季　›')
     $('careerPlay').disabled = corrupt
-    $('careerReset').disabled = conflict
+    $('careerReset').disabled = $('careerFiles').disabled = conflict
     $('careerPractice').hidden = s.week !== 6 || !!s.checkpoint || !!(m && m.kind !== 'practice')
     $('careerPractice').disabled = conflict || corrupt
     text('careerPractice', m ? '取消加练，保留轮空' : '安排队内训练赛　›')
@@ -602,8 +651,11 @@ export function setupCareer({ start, home, pick }) {
   $('careerStats').onclick = () => editBuild(false)
   window.addEventListener('storage', (event) => {
     if (event.key !== key && event.key !== null) return
-    if (!season || corrupt || isCurrent()) return
+    if (!season) return
+    try { if (localStorage.getItem(key) === raw) return } catch { return }
+    changed()
     if (dialog.open) {
+      files.close()
       $('careerBuild').close()
       render()
     }
@@ -616,11 +668,8 @@ export function setupCareer({ start, home, pick }) {
     render()
   }
   $('careerReset').onclick = () => {
-    if (!window.confirm('删除本机全部生涯属性、历史成绩和局间存档，从季前集训重新开始？')) return
-    season = newSeason()
-    corrupt = false
-    save()
-    open()
+    if (!window.confirm('重置生涯属性、成绩和局间存档，从季前集训重新开始？建议先导出当前进度。')) return
+    replace(newSeason())
   }
   $('careerPlay').onclick = () => {
     const s = season

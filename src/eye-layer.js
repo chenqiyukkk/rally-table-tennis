@@ -1,15 +1,20 @@
 // The passive ring follows the ball. Keep its footprint even while the
 // overlay is hidden, since hiding a canvas leaves its backing pixels intact.
 export function createEyeLayer() {
-  let scale = 0, full = false
+  let scale = 0, full = false, previousFrame = null
   let left = 0, top = 0, width = 0, height = 0
   return {
-    begin(c, pixelRatio, passive) {
+    begin(c, pixelRatio, passive, frame) {
       // Erase in backing pixels, even if the projection scale has changed.
       // Other techniques can fill the viewport and need one full erase
       // when control returns to the ring.
       c.setTransform(1, 0, 0, 1, 0, 0)
-      if (!passive || full) c.clearRect(0, 0, c.canvas.width, c.canvas.height)
+      // Multiple repaints before presentation can queue thousands of paths
+      // on an accelerated canvas. A full clear lets it discard the previous
+      // drawing. Keep the small erase on ordinary successive display frames.
+      const repeated = frame != null && frame === previousFrame
+      previousFrame = frame
+      if (!passive || full || (width && repeated)) c.clearRect(0, 0, c.canvas.width, c.canvas.height)
       else if (width) c.clearRect(left, top, width, height)
       width = 0
       full = !passive

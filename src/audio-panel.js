@@ -1,6 +1,6 @@
 import { categories, saveLevels } from './audio-mixer.js'
 
-export function audioPanel(levels, apply, toggle, play) {
+export function audioPanel(levels, apply, toggle, play, haptics) {
   const $ = (id) => document.getElementById(id)
   const dialog = document.createElement('dialog')
   dialog.id = 'audioSettings'
@@ -22,6 +22,15 @@ export function audioPanel(levels, apply, toggle, play) {
     'beforeend',
     '<button type="button" id="watchMixer" title="音量设置" aria-label="音量设置">' + icon + '</button>',
   )
+  const vibration=document.createElement('button')
+  vibration.id='hapticLevel'
+  vibration.type='button'
+  vibration.setAttribute('aria-live','polite')
+  vibration.onclick=()=>{
+    haptics.change((haptics.level+1)%3)
+    sync()
+  }
+  $('audioMute').after(vibration)
   for (const key of ['homeMixer', 'pauseMixer', 'watchMixer'])
     $(key).onclick = () => {
       sync()
@@ -33,6 +42,12 @@ export function audioPanel(levels, apply, toggle, play) {
     sync()
   }
   function sync() {
+    vibration.hidden = !haptics?.available()
+    vibration.textContent = '击球震动 · ' + ['关', '轻', '强'][haptics?.level || 0]
+    vibration.dataset.level = String(haptics?.level || 0)
+    const title = vibration.hidden ? '音量设置' : '声音与震动'
+    dialog.querySelector('h2').textContent = title
+    dialog.setAttribute('aria-label',title)
     $('audioMute').textContent = levels.muted ? '开启声音' : '全部静音'
     dialog.dataset.muted = String(levels.muted)
   }
@@ -75,7 +90,7 @@ export function audioPanel(levels, apply, toggle, play) {
         !b ||
         b.disabled ||
         !b.closest('dialog') ||
-        b.matches('#homeAudio,#audioMute,#lockEquipment,[data-watch],#hallSend,#techniqueList button')
+        b.matches('#homeAudio,#audioMute,#hapticLevel,#lockEquipment,[data-watch],#hallSend,#techniqueList button')
       )
         return
       const now = performance.now()

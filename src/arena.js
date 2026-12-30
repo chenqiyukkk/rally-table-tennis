@@ -1,9 +1,13 @@
 import * as T from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { H, L, W, NET } from './physics.js'
+import { makeNet } from './net-cord.js'
 import { makeCourtside, makeCourtsideSeating } from './stands.js'
 import { normalizeArenaTheme, readArenaTheme } from './arena-theme.js'
 import { CHRISTMAS_SCENE_STYLE, buildChristmasArena } from './christmas-arena.js'
+import { NIGHT_SCENE_STYLE, buildNightArena } from './night-arena.js'
+import { paintArena } from './arena-cel.js'
+import { paintAnime } from './arena-anime.js'
 
 export const PI = Math.PI
 export const material = (color, basic = false) =>
@@ -71,12 +75,25 @@ export function shadow(parent, w, h, opacity = 0.7) {
   })
   return decal(parent, radial, 0, 0.003, 0, w, h, true, opacity)
 }
+// Three requires all contributors to a batch to agree on indexing. Preserve
+// shared vertices and hard seams; a flat part needs only a sequential index.
+export function indexedCopy(source) {
+  const g = source.clone()
+  if (!g.index) {
+    const n = g.attributes.position.count
+    const indices = n >= 65536 ? new Uint32Array(n) : new Uint16Array(n)
+    for (let i = 0; i < n; i++) indices[i] = i
+    g.setIndex(new T.BufferAttribute(indices,1))
+  }
+  return g
+}
+
 function batch(group, surface = new T.MeshStandardMaterial({ vertexColors: true })) {
   const set = []
   group.updateMatrixWorld(true)
   group.traverse((o) => {
     if (!o.isMesh) return
-    const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone()
+    const g = indexedCopy(o.geometry)
     g.applyMatrix4(o.matrixWorld)
     if (surface.vertexColors) {
       const cols = new Float32Array(g.attributes.position.count * 3)
@@ -86,7 +103,7 @@ function batch(group, surface = new T.MeshStandardMaterial({ vertexColors: true 
     set.push(g)
   })
   group.clear()
-  mesh(mergeGeometries(set), surface, group)
+  return mesh(mergeGeometries(set), surface, group)
 }
 
 const courtWidth = 8.4,
@@ -203,7 +220,7 @@ function rib(group, color, z, depth, x, y, mid, farY, gauge) {
   )
 }
 
-function pedestal(solid, lights) {
+function pedestal(solid, lights, accent) {
   for (const s of ends) {
     const z = s * 0.96
     // Mount the end frames and the crown of each arch to the underside.
@@ -220,7 +237,7 @@ function pedestal(solid, lights) {
       const y = side > 0 ? 0.095 : 0.515,
         to = side > 0 ? 0.515 : 0.095
       rib(solid, t > 0 ? graphite : black, z + t * 0.04, 0.076, 0.56, y, 0.1, to, 0.105)
-      rib(lights, rose, z + t * 0.04 + s * 0.039, 0.004, 0.56, y + 0.018, 0.118, to + 0.018, 0.012)
+      rib(lights, accent, z + t * 0.04 + s * 0.039, 0.004, 0.56, y + 0.018, 0.118, to + 0.018, 0.012)
     }
     box(solid, black, 0, 0.255, s * 1.051, 0.227, 0.131, 0.024)
     for (let j = -1; j <= 1; j++) {
@@ -228,7 +245,7 @@ function pedestal(solid, lights) {
     }
     for (const [group, color, offset, depth, y, mid, gauge] of [
       [solid, black, 0, 0.1, 0.069, 0.963, 0.11],
-      [lights, rose, 0.052, 0.004, 0.086, 0.98, 0.012],
+      [lights, accent, 0.052, 0.004, 0.086, 0.98, 0.012],
     ]) {
       const part = new T.Group()
       part.position.x = s * (0.48 + offset)
@@ -239,11 +256,11 @@ function pedestal(solid, lights) {
   }
 }
 
-function makeTable(scene, solid, lights) {
-  pedestal(solid, lights)
+function makeTable(scene, solid, lights, { accent = rose, edge = wine, panel, topMaterial } = {}) {
+  pedestal(solid, lights, accent)
   // The top plane, sidelines and net use the collision model's metre coordinates.
   box(solid, 0x081938, 0, H - 0.019, 0, W * 2, 0.037, L * 2)
-  const top = texture(1024, 1536, (c, w, h) => {
+  const top = topMaterial ? null : texture(1024, 1536, (c, w, h) => {
     c.fillStyle = '#073d73'
     c.fillRect(0, 0, w, h)
     for (const s of ends) pool(c, w / 2, h / 2 + s * 477, 800, 655, '#308ada49')
@@ -255,9 +272,10 @@ function makeTable(scene, solid, lights) {
     c.fillStyle = '#eaf6ff'
     c.fillRect((w - line) / 2, 0, line, h)
   })
-  const surface = new T.MeshStandardMaterial({ map: top, roughness: 0.84 })
-  mesh(new T.PlaneGeometry(2 * W, 2 * L), surface, scene, 0, H, 0).rotation.x = -PI / 2
-  const apron = texture(1536, 96, (c, w, h) => {
+  const surface = topMaterial ?? new T.MeshStandardMaterial({ map: top, roughness: 0.84 })
+  const table = mesh(new T.PlaneGeometry(2 * W, 2 * L), surface, scene, 0, H, 0)
+  table.rotation.x = -PI / 2
+  const apron = texture(1536, 96, panel ?? ((c, w, h) => {
     c.fillStyle = '#0a1428'
     c.fillRect(0, 0, w, h)
     for (const s of ends) {
@@ -272,7 +290,7 @@ function makeTable(scene, solid, lights) {
       c.restore()
     }
     word(c, w / 2, h / 2, 73, '#e8edf9')
-  })
+  }))
   const aprons = new T.Group()
   scene.add(aprons)
   for (const s of ends) {
@@ -287,10 +305,10 @@ function makeTable(scene, solid, lights) {
       const rim = (g, color, y, h, d, inset) =>
         (box(g, color, x * (distance - inset), H - y, z * (distance - inset), span - 0.004, h, d).rotation.y =
           angle)
-      rim(lights, rose, 0.021, 0.015, 0.012, 0.005)
+      rim(lights, accent, 0.021, 0.015, 0.012, 0.005)
       rim(solid, black, 0.075, 0.096, 0.064, 0.042)
-      rim(solid, wine, 0.119, 0.012, 0.046, 0.032)
-      rim(lights, rose, 0.114, 0.005, 0.006, 0.008)
+      rim(solid, edge, 0.119, 0.012, 0.046, 0.032)
+      rim(lights, accent, 0.114, 0.005, 0.006, 0.008)
       const pieces = span > 2 ? 2 : 1
       for (let i = 0; i < pieces; i++) {
         const shift = ((i + 0.5 - pieces / 2) * span) / pieces
@@ -312,7 +330,7 @@ function makeTable(scene, solid, lights) {
     box(solid, graphite, s * (W + 0.048), H - 0.043, 0, 0.208, 0.044, 0.065)
     box(solid, black, x, H + 0.048, 0, 0.028, 0.205, 0.036)
     box(solid, alloy, x, NET - 0.006, 0, 0.028, 0.012, 0.04)
-    box(solid, rose, x, H + 0.031, 0, 0.029, 0.021, 0.037)
+    box(solid, accent, x, H + 0.031, 0, 0.029, 0.021, 0.037)
     box(solid, black, s * (W + 0.016), H - 0.097, 0, 0.028, 0.105, 0.046)
     box(solid, graphite, s * (W - 0.006), H - 0.143, 0, 0.078, 0.019, 0.045)
     mesh(new T.CylinderGeometry(0.009, 0.009, 0.075, 10), alloy, solid, s * (W - 0.027), H - 0.158)
@@ -329,15 +347,13 @@ function makeTable(scene, solid, lights) {
     true,
   )
   net.repeat.set(4.75, 1.5)
-  const cloth = decal(scene, net, 0, (H + NET) / 2, 0, 2 * postX - 0.03, NET - H)
-  cloth.material.side = T.DoubleSide
-  cloth.material.forceSinglePass = true
-  box(solid, pearl, 0, NET - 0.006, 0, 2 * postX - 0.043, 0.012, 0.005)
+  table.netCord = makeNet(scene, net, pearl)
   box(solid, graphite, 0, H + 0.003, 0, 2 * postX - 0.039, 0.006, 0.004)
+  return table
 }
 
-function surrounds(scene, solid, lights) {
-  const map = texture(2048, 192, (c, w, h) => {
+function surrounds(scene, solid, lights, { panel, accent = 0x8e375d } = {}) {
+  const map = texture(2048, 192, panel ?? ((c, w, h) => {
     const g = c.createLinearGradient(0, 0, 0, h)
     g.addColorStop(0, '#1c2a4e')
     g.addColorStop(1, '#09152d')
@@ -360,7 +376,7 @@ function surrounds(scene, solid, lights) {
       c.fillStyle = '#01081b77'
       c.fillRect((i * w) / 3, 0, 5, h)
     }
-  })
+  }))
   const screens = new T.Group()
   scene.add(screens)
   for (const s of ends) {
@@ -371,7 +387,7 @@ function surrounds(scene, solid, lights) {
       const x = Math.sin(angle),
         z = Math.cos(angle)
       box(solid, black, -d * x, 0.375, -d * z, span + 0.06, 0.75, 0.065).rotation.y = angle
-      box(lights, 0x8e375d, -d * x, 0.746, -d * z, span, 0.011, 0.071).rotation.y = angle
+      box(lights, accent, -d * x, 0.746, -d * z, span, 0.011, 0.071).rotation.y = angle
       for (let i = 0; i < n; i++) {
         const offset = ((i + 0.5) / n - 0.5) * span
         mesh(
@@ -414,6 +430,7 @@ function spectator(rows) {
 }
 
 function stands(scene, solid, lights) {
+  const audience = []
   const crowdMaterial = new T.MeshBasicMaterial({ vertexColors: true })
   const colors = [0x1b3052, 0x2b3b51, 0x37475f, 0x19263e, 0x354471, 0x682842, 0x266279, 0x30273e, 0x727288]
   const dummy = new T.Object3D(),
@@ -471,6 +488,7 @@ function stands(scene, solid, lights) {
     const capacity = rows * (2 * Math.floor((extent + (rows - 1) * rowDepth) / pitch) + 1)
     const crowd = profiles.map((geo) => new T.InstancedMesh(geo, crowdMaterial, capacity))
     people.add(...crowd)
+    audience.push(crowd)
     let count = 0
     function instance(m, x, y, z, w, h, d, color) {
       dummy.position.set(x, y, z)
@@ -543,6 +561,7 @@ function stands(scene, solid, lights) {
     }
   }
   batch(fascias, new T.MeshBasicMaterial({ map: ribbon }))
+  return audience
 }
 
 function canopy(scene, solid, lights) {
@@ -606,17 +625,17 @@ function buildClassicArena(root) {
     root,
   )
   ground.rotation.x = -PI / 2
-  makeTable(root, solid, lights)
+  const table = makeTable(root, solid, lights)
   surrounds(root, solid, lights)
-  stands(root, solid, lights)
+  const audience = stands(root, solid, lights)
   makeCourtsideSeating(solid, lights, box)
   canopy(root, solid, lights)
-  batch(solid)
+  const structure = batch(solid)
   batch(lights, new T.MeshBasicMaterial({ vertexColors: true }))
-  return { snow: null }
+  return { ground, table, audience, structure }
 }
 
-export function makeArena(scene, initialTheme = readArenaTheme()) {
+export function makeArena(scene, initialTheme = readArenaTheme(), initialLook = false) {
   const hemi = new T.HemisphereLight(CLASSIC_SCENE_STYLE.hemiSky, CLASSIC_SCENE_STYLE.hemiGround, CLASSIC_SCENE_STYLE.hemiIntensity)
   scene.add(hemi)
   const main = new T.DirectionalLight(CLASSIC_SCENE_STYLE.mainColor, CLASSIC_SCENE_STYLE.mainIntensity)
@@ -627,9 +646,16 @@ export function makeArena(scene, initialTheme = readArenaTheme()) {
   scene.add(rim)
 
   const courtside = makeCourtside(scene, null, null, { box, mesh, batch })
-  const helpers = { box, mesh, texture, decal, batch, pool, word, grain, rib, spectator }
+  const helpers = { box, mesh, texture, decal, batch, pool, word, grain, rib, spectator,
+    courtWidth, courtLength, makeTable, surrounds, canopy, makeCourtsideSeating }
+  const themes = {
+    classic: { build: buildClassicArena, style: CLASSIC_SCENE_STYLE },
+    christmas: { build: buildChristmasArena, style: CHRISTMAS_SCENE_STYLE },
+    night: { build: buildNightArena, style: NIGHT_SCENE_STYLE },
+  }
   const built = new Map()
   let activeTheme = null
+  let cel = initialLook
 
   function ensureTheme(name) {
     let entry = built.get(name)
@@ -637,9 +663,9 @@ export function makeArena(scene, initialTheme = readArenaTheme()) {
     const root = new T.Group()
     root.name = 'Arena_' + name
     scene.add(root)
-    const extras = name === 'christmas' ? buildChristmasArena(root, helpers) : buildClassicArena(root)
+    const extras = themes[name].build(root, helpers)
     freezeStatic(root)
-    entry = { root, snow: extras.snow }
+    entry = { root, ...extras }
     built.set(name, entry)
     return entry
   }
@@ -661,13 +687,33 @@ export function makeArena(scene, initialTheme = readArenaTheme()) {
     rim.intensity = style.rimIntensity
   }
 
+  function setCel(enabled) {
+    cel = enabled === 'anime' ? 'anime' : !!enabled
+    const entry = built.get(activeTheme)
+    if (entry.mode === cel) return
+    if (entry.setLook) {
+      entry.setLook(cel)
+      entry.mode = cel
+      return
+    }
+    // Both painters capture the original materials the first time they run.
+    entry.activePaint?.(false)
+    if (cel === 'anime') entry.anime ??= paintAnime(entry, activeTheme, helpers)
+    else if (cel) entry.paint ??= paintArena(entry, activeTheme, helpers)
+    entry.activePaint = cel === 'anime' ? entry.anime : cel ? entry.paint : null
+    entry.activePaint?.(true)
+    entry.mode = cel
+  }
+
   function setTheme(theme) {
     const next = normalizeArenaTheme(theme)
     if (activeTheme === next && built.has(next)) return next
     const target = ensureTheme(next)
+    built.get(activeTheme)?.table.netCord.reset()
     for (const [name, entry] of built) entry.root.visible = name === next
-    applyAtmosphere(next === 'christmas' ? CHRISTMAS_SCENE_STYLE : CLASSIC_SCENE_STYLE)
+    applyAtmosphere(themes[next].style)
     activeTheme = next
+    setCel(cel)
     return target ? next : activeTheme
   }
 
@@ -679,11 +725,22 @@ export function makeArena(scene, initialTheme = readArenaTheme()) {
       return activeTheme
     },
     setTheme,
-    tick(elapsed) {
-      built.get(activeTheme)?.snow?.tick(elapsed)
+    setCel,
+    hitNet(contact) {
+      built.get(activeTheme).table.netCord.hit(contact)
     },
-    setTime(time) {
-      built.get(activeTheme)?.snow?.setTime(time)
+    clearNet() {
+      built.get(activeTheme).table.netCord.reset()
+    },
+    tick(elapsed) {
+      const arena = built.get(activeTheme)
+      arena.snow?.tick(elapsed)
+      arena.table.netCord.tick(elapsed)
+    },
+    setTime(time, contact) {
+      const arena = built.get(activeTheme)
+      arena.snow?.setTime(time)
+      arena.table.netCord.seek(contact,contact ? time-contact.time : 0)
     },
   }
 }

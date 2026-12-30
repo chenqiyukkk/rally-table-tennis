@@ -1,5 +1,17 @@
 import { actionFor, bindingLabel } from './keybindings.js'
 
+// Pointer lock and OS gestures can revoke a pointer in the middle of a
+// trusted event. The window-level up/cancel listeners still work without
+// capture, so a rejected capture should never abort the input handler.
+export function captureCourtPointer(court, event) {
+  if (!event.isTrusted) return
+  try {
+    court.setPointerCapture?.(event.pointerId)
+  } catch (error) {
+    if (error.name !== 'InvalidStateError' && error.name !== 'NotFoundError') throw error
+  }
+}
+
 // Pointer lock is asynchronous. Keep the desired state separate from the actual
 // lock so a late grant cannot recapture the mouse over a menu or after Alt+Tab.
 export function courtPointer(court, look, { onAim, onEscape, touchMode, playable, onPress, onRelease, onCancel, onDown, onUp }) {
@@ -9,6 +21,7 @@ export function courtPointer(court, look, { onAim, onEscape, touchMode, playable
   let active = false,
     alt = false,
     pending = false,
+    observedLock = false,
     exiting = false
   let fallback = !court.requestPointerLock
   const mouse = new Map()
@@ -41,6 +54,18 @@ export function courtPointer(court, look, { onAim, onEscape, touchMode, playable
     e.preventDefault()
     e.stopPropagation()
   }
+  function abortMouse(e) {
+    if (!mouse.size) return
+    look.clearStroke()
+    for (const code of mouse.values()) {
+      const hand = code === 'Forehand' ? 1 : -1
+      if (strokes.get(hand) === code) {
+        strokes.delete(hand)
+        onCancel(hand)
+      } else onUp(e, code, true)
+    }
+    mouse.clear()
+  }
   for (const type of ['contextmenu', 'auxclick']) {
     window.addEventListener(type, e => {
       if (!alt && e.composedPath().includes(court) && (type === 'contextmenu' || actionFor('Mouse' + e.button))) consume(e)
@@ -54,8 +79,7 @@ export function courtPointer(court, look, { onAim, onEscape, touchMode, playable
       e.stopPropagation()
       // Chrome can reject capture after a serve requests pointer lock but
       // before pointerlockchange exposes the new lock to the document.
-      if (!pending && !exiting && !document.pointerLockElement && e.isTrusted)
-        court.setPointerCapture?.(e.pointerId)
+      if (!pending && !exiting && !document.pointerLockElement) captureCourtPointer(court, e)
     }, true)
     window.addEventListener('mousedown', e => {
       if (alt || !playable() || !e.composedPath().includes(court)) return
@@ -79,16 +103,10 @@ export function courtPointer(court, look, { onAim, onEscape, touchMode, playable
       }, true)
     }
     court.addEventListener('pointercancel', e => {
-      if (e.pointerType !== 'mouse' || !mouse.size) return
-      look.clearStroke()
-      for (const code of mouse.values()) {
-        const hand = code === 'Forehand' ? 1 : -1
-        if (strokes.get(hand) === code) {
-          strokes.delete(hand)
-          onCancel(hand)
-        } else onUp(e, code, true)
-      }
-      mouse.clear()
+      if (e.pointerType !== 'touch') abortMouse(e)
+    })
+    court.addEventListener('lostpointercapture', e => {
+      if (e.pointerType !== 'touch' && fallback && !pending && !locked()) abortMouse(e)
     })
   }
 
@@ -131,13 +149,20 @@ export function courtPointer(court, look, { onAim, onEscape, touchMode, playable
   }
   document.addEventListener('pointerlockerror', denied)
   document.addEventListener('pointerlockchange', () => {
-    pending = false
-    look.clearStroke()
+    // Both a grant and a rapid Alt release can be queued before either
+    // notification runs. Both report the current lock. Do not interpret
+    // the same unlock as Escape a second time
+    // or forget the replacement request made during the first callback.
     if (locked()) {
+      if (!observedLock) look.clearStroke()
+      observedLock = true
+      pending = false
       fallback = false
     } else {
-      const escaped = active && !alt && !exiting
-      exiting = false
+      if (!observedLock && !exiting) return
+      const escaped = observedLock && active && !alt && !exiting
+      observedLock = exiting = pending = false
+      look.clearStroke()
       if (escaped) onEscape()
     }
     sync()
@@ -165,8 +190,9 @@ export function courtPointer(court, look, { onAim, onEscape, touchMode, playable
       return alt
     },
     enter, press, release,
-    holdAlt(held) {
+    holdAlt(held, event) {
       if (alt === held) return
+      if (held) abortMouse(event)
       alt = held
       strokes.clear()
       look.clearStroke()

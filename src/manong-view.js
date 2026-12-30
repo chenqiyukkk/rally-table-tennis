@@ -1,10 +1,18 @@
 import * as T from 'three'
 import { athletes, skillsOf, swapSkill } from './characters.js'
 import { skillColor, skillIcon } from './skill-icons.js'
+import { actorKey, incomingStriker } from './doubles.js'
 
-export const criticalFlight = g =>
-  g.phase === 'play' && (g.ball?.critical || g.hell && g.receiver === 1) &&
-    !!(g.receiver === -1 ? g.human : g.ai).swing?.critical
+// In doubles the team that just hit may be represented by either racket.
+// Resolve the contact once so the HUD and trail agree across all four views.
+export function criticalSwing(g) {
+  if (g.phase !== 'play' || !(g.ball?.critical || g.hell && g.receiver === 1)) return null
+  const d = g.doubles
+  const hitter = d ? g[actorKey(d, (d.active + 3) % 4)] : g.receiver === -1 ? g.human : g.ai
+  return hitter?.swing?.critical ? hitter.swing : null
+}
+
+export const criticalFlight = g => !!criticalSwing(g)
 
 // Sample the real ball at physics frequency. The two tapered ribbons keep
 // the kink at the bounce, even if several ticks pass between rendered frames.
@@ -67,14 +75,15 @@ const $ = id => document.getElementById(id)
 export function drawManong(g, camera, reduced, set) {
   const state = g.hell && g.manong
   const status = $('hellStatus')
-  if (!state && status.hidden && !g.rivalStriker?.shock && $('shockShade').hidden) return
+  const shock = !g.spectating && incomingStriker(g)?.shock
+  if (!state && status.hidden && !shock && $('shockShade').hidden) return
   const inversion = $('inversion')
   const shade = $('shockShade')
   status.toggleAttribute('hidden', !state)
   const swapping = state?.swapFrom && g.phase === 'point'
   inversion.toggleAttribute('hidden', !swapping)
   const live = g.phase === 'toss' || g.phase === 'play'
-  const shaking = (state?.shock || g.rivalStriker?.shock) && live && !g.review && !g.timeout && g.diveCut == null
+  const shaking = (state?.shock || shock) && live && !g.review && !g.timeout && g.diveCut == null
   shade.toggleAttribute('hidden', !shaking)
   if (swapping) {
     set('scoreBefore', state.swapFrom.join(' ∶ '))

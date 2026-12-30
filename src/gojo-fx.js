@@ -4,8 +4,9 @@ import { force, sixEyes } from './gojo-energy.js'
 import { purple } from './gojo-purple.js'
 import { domain } from './gojo-domain.js'
 import { createEyeLayer } from './eye-layer.js'
+import { actorKey } from './doubles.js'
 
-export function gojoEffects(reduceMotion, parent) {
+export function gojoEffects(reduceMotion, parent, viewport) {
   // A single transparent layer, separate from #court's WebGL canvas and its
   // touch handlers. Don't allocate its backing store until a technique fires.
   const canvas = document.createElement('canvas')
@@ -43,18 +44,20 @@ export function gojoEffects(reduceMotion, parent) {
     },
     victory(g, reaction) {
       if (reaction?.kind !== 'match' || g.hasNextGame || reduceMotion.matches) return
-      if ((g.winner === 1 ? g.athleteId : g.rivalId) !== 'gojo') return
+      if (reaction.athleteId !== 'gojo') return
       reaction.domain = true
       reaction.duration = 4.45
     },
     draw(g, camera, delta, reaction) {
       const expanded = reaction?.domain && reaction.age < reaction.duration
-      const own = g.gojo?.field,
-        rival = g.rivalGojo?.field
-      const mine = (g.striker?.flare || 0) > (g.rivalStriker?.flare || 0)
-      const flare = (g.phase === 'play' || g.phase === 'point') && (mine ? g.striker : g.rivalStriker)?.flare
+      const own = g.gojo?.field, partner = g.partnerGojo?.field
+      const rival = g.rivalGojo?.field, other = g.rivalPartnerGojo?.field
+      const near = Math.max(g.striker?.flare || 0, g.partnerStriker?.flare || 0)
+      const far = Math.max(g.rivalStriker?.flare || 0, g.rivalPartnerStriker?.flare || 0)
+      const mine = near > far
+      const flare = (g.phase === 'play' || g.phase === 'point') && Math.max(near, far)
       const fire = flare && !g.purpleActive && { kind: 'fire', age: Math.max(.045, .9 - flare), duration: .9 }
-      const field = own || rival || fire
+      const field = own || rival || partner || other || fire
       // Only reveal the court once the server and receiver are back in place.
       // The last painted frame is passive and never intercepts a new serve.
       if (
@@ -72,8 +75,8 @@ export function gojoEffects(reduceMotion, parent) {
       if ((!field && !expanded && !g.sixEyes) || g.review || g.diveCut != null) return clear()
       const reduced = reduceMotion.matches
       const kind = expanded ? 'domain' : (fire?.kind ?? field?.kind ?? 'sixEyes')
-      const w = parent ? parent.clientWidth : innerWidth
-      const h = parent ? parent.clientHeight : innerHeight
+      const w = parent ? parent.clientWidth : viewport.width
+      const h = parent ? parent.clientHeight : viewport.height
       if (!w || !h) return clear()
       if (canvas.dataset.technique !== kind) {
         dissolve = 0
@@ -82,14 +85,20 @@ export function gojoEffects(reduceMotion, parent) {
         canvas.hidden = false
         canvas.style.zIndex = !parent && (expanded || kind === 'purple') ? '9' : '1'
       }
-      const scale = Math.min(devicePixelRatio, 1.6, Math.sqrt(1750000 / (w * h)))
+      const scale = Math.min(viewport?.dpr ?? devicePixelRatio, 1.6, Math.sqrt(1750000 / (w * h)))
       if (canvas.width !== Math.round(w * scale)) canvas.width = Math.round(w * scale)
       if (canvas.height !== Math.round(h * scale)) canvas.height = Math.round(h * scale)
       c ??= canvas.getContext('2d')
-      eyeLayer.begin(c, scale, !parent && kind === 'sixEyes')
+      eyeLayer.begin(c, scale, !parent && kind === 'sixEyes', document.timeline?.currentTime)
 
       if (expanded) return domain(c, reduced ? 3.1 : reaction.age, w, h)
-      if (kind === 'purple') return purple(c, field, w, h, !!own, reduced)
+      if (kind === 'purple') {
+        // Only the caster and the next seat lose resources on a void point.
+        const d = g.doubles
+        const incoming = d && (actorKey(d, (d.seat + 3) % 4) === 'ai' ? rival : other)
+        const affected = !g.spectating && (!d || own || incoming)
+        return purple(c, affected ? field : { ...field, losses: null }, w, h, !!own, reduced)
+      }
       elapsed += delta
       camera.updateMatrixWorld()
       light.copy(g.ball).applyMatrix4(camera.matrixWorldInverse)
@@ -107,6 +116,8 @@ export function gojoEffects(reduceMotion, parent) {
       if (g.sixEyes) sixEyes(c, x, y, radius, reduced ? 0 : elapsed * 4, g.ballRate)
       if (own) force(c, own, w, h, x, y, radius, true, reduced)
       if (rival) force(c, rival, w, h, x, y, radius, false, reduced)
+      if (partner) force(c, partner, w, h, x, y, radius, true, reduced)
+      if (other) force(c, other, w, h, x, y, radius, false, reduced)
       if (fire && g.ball.critical) force(c, fire, w, h, x, y, radius, mine, reduced)
       // Preserve the original ball and its spin seam, even when both seats
       // cast at once or a player's camera moves in very close.

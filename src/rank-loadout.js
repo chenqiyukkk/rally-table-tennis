@@ -1,5 +1,6 @@
 import { athlete, playableId } from './characters.js'
 import { equipmentName, normalizeEquipment } from './equipment.js'
+import { setCard } from './card-art.js'
 import { playerKey } from './player-profiles.js'
 
 // Local two-window games share a storage area. Identify the seat by its
@@ -41,7 +42,7 @@ export function setupSoloPicks(roster, editor, defaults, accountName) {
   let owner, draft, unnamed
   function render() {
     const profile = athlete(draft.athleteId)
-    $('rankPortrait').src = 'assets/' + profile.id + '.webp'
+    setCard($('rankPortrait'), profile.id)
     $('rankPlayer').textContent = profile.name
     $('rankKit').textContent = equipmentName(draft.equipment)
     $('rankFront').style.backgroundColor = draft.equipment.forehand.color

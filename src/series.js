@@ -10,6 +10,11 @@ export class Series {
   get opener() {
     return this.scores.length % 2 ? -1 : 1
   }
+  serverAt([me, them]) {
+    const total = me + them
+    const turns = total >= 20 ? total : Math.floor(total / 2)
+    return this.opener * (turns % 2 ? -1 : 1)
+  }
   get finished() {
     return Math.max(...this.wins) >= this.target
   }

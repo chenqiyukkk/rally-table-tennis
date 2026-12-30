@@ -27,7 +27,7 @@ const trim = {
   shout: -4.3,
 }
 export function courtVoices(getAudio) {
-  const sequences = [null, null]
+  const sequences = Array(4).fill(null)
   function stop(seat) {
     getAudio()?.cancel((n) => n.tag === 'seat' + seat)
   }
@@ -48,8 +48,7 @@ export function courtVoices(getAudio) {
     )
   }
   return {
-    shout(mine) {
-      const seat = mine ? 0 : 1
+    shout(mine, seat = mine ? 0 : 1) {
       sequences[seat] = null
       play('shout', seat)
     },
@@ -64,8 +63,7 @@ export function courtVoices(getAudio) {
       else stop(seat)
     },
     silence() {
-      stop(0)
-      stop(1)
+      sequences.forEach((_, seat) => stop(seat))
     },
     reset() {
       this.silence()

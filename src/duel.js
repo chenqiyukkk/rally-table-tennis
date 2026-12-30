@@ -1,8 +1,11 @@
 import { athlete, jpenSkill, playableId, skillsOf } from './characters.js'
+import { cardArt, setCard } from './card-art.js'
 import { showChoice } from './roster.js'
 import { skillColor, skillIcon } from './skill-icons.js'
 import { bladeNames, normalizeEquipment, rubberNames } from './equipment.js'
 import { lastRankedPick } from './rank-loadout.js'
+import { seatCode } from './doubles.js'
+import { partnerLevels } from './partner-practice.js'
 const $ = id=>document.getElementById(id)
 const lobby=$('lobby')
 const text=(id,value)=>{ $(id).textContent=value }
@@ -11,25 +14,47 @@ const storageKey=fromDisk?'rally.offline.name':'rally.onlineName'
 const reduced=matchMedia('(prefers-reduced-motion: reduce)')
 const likes=n=>'获赞 '+n
 const points=player=>(player.rating??1500)+' 分'
-const mode=pair=>pair.rated?'排位赛':pair.random?'随机匹配':'好友约战'
+const mode=pair=>pair.coop!=null?'合作双打 · '+partnerLevels[pair.coop]:pair.doubles?(pair.random?'双打匹配':'双打约战'):pair.rated?'排位赛':pair.random?'随机匹配':'好友约战'
 
-// The server publishes both locked loadouts in table order. Do not mirror
-// the seats on player two's screen or use a local, unconfirmed racket draft.
-function lineup(player,seat,mine,serving) {
+function showTeams(names,seat,first) {
+  $('doublesTeams').replaceChildren(...names.map((name,i)=>{
+    const slot=document.createElement('div')
+    const number=document.createElement('b')
+    const player=document.createElement('strong')
+    number.textContent=seatCode(i)
+    player.title=player.textContent=name || '等待加入'
+    slot.classList.toggle('empty',!name)
+    slot.append(number,player)
+    if(i===seat || i===first) {
+      const badge=document.createElement('span')
+      badge.textContent=i===seat?(i===first?'你先发':'你'):'先发'
+      slot.append(badge)
+    }
+    return slot
+  }))
+}
+
+// Preserve server seat order and the confirmed equipment in every view.
+function lineup(player,seat,viewer,pair) {
+  const mine=seat===viewer
   const kit=normalizeEquipment(player.equipment)
   const profile=athlete(player.athleteId,kit)
   const card=$('lineupTemplate').content.firstElementChild.cloneNode(true)
   const part=name=>card.querySelector('.lineup-'+name)
   card.dataset.seat=seat
+  card.dataset.team=seat%2
   card.dataset.mine=mine
-  card.querySelector('img').src='assets/'+profile.id+'.webp'
+  setCard(card.querySelector('img'), profile.id)
   part('character').textContent=profile.name
-  part('seat').textContent='P'+(seat+1)+(mine?' · 你':' · 对手')
+  part('seat').textContent=pair.doubles
+    ? seatCode(seat)+(mine?' · 你':seat%2===viewer%2?' · 队友':' · 对手')
+    : 'P'+(seat+1)+(mine?' · 你':' · 对手')
   part('name').textContent=player.name
   part('rating').textContent=points(player)
-  part('serve').hidden=!serving
+  part('serve').hidden=pair.doubles?seat!==pair.first:mine!==pair.serve
   const skills=skillsOf(profile)
   for(const skill of skills) {
+    if(pair.doubles && skill.passive) continue
     const item=document.createElement('span')
     const type=document.createElement('b')
     type.textContent=skill.passive?'被动':'主动'
@@ -39,7 +64,12 @@ function lineup(player,seat,mine,serving) {
     item.append(skillIcon(skill),type,(skill.label ?? skill.name)+(inactive?'（未生效）':''))
     part('skills').append(item)
   }
-  if(!skills.length) part('skills').textContent='无专属技能'
+  if(pair.doubles) {
+    const abilities=part('skills')
+    if(abilities.childElementCount) card.append(abilities)
+    else abilities.remove()
+    part('rating').replaceWith(part('serve'))
+  } else if(!skills.length) part('skills').textContent='无专属技能'
   part('blade').textContent=bladeNames[kit.blade]
   for (const [side,label,face] of [['front','正手',kit.forehand],['back','反手',kit.backhand]]) {
     const rubber=part(side)
@@ -52,9 +82,10 @@ function lineup(player,seat,mine,serving) {
 function reveal({players,seat,duration},pair) {
   const stage=$('showdown').querySelector('.showdown-stage')
   const mark=stage.querySelector('.showdown-vs')
-  stage.replaceChildren(...players.map((player,i)=>lineup(player,i,i===seat,(i===seat)===pair.serve)),mark)
+  stage.replaceChildren(...players.map((player,i)=>lineup(player,i,seat,pair)),mark)
   $('showdown').style.setProperty('--intro-duration',duration+'ms')
   text('showdownMode',mode(pair))
+  text('showdownFormat',pair.doubles?'11 分制双打':'11 分制单打')
   $('showdown').focus({preventScroll:true})
 }
 
@@ -64,7 +95,6 @@ export function duelUI({send,login,logout,roster,equipmentEditor,selectedAthlete
   if (fromDisk) {
     lobby.querySelector('.arena-bar small').textContent = 'RALLY　 /　 LOCAL'
     $('accountForm').querySelector('small').textContent = '本机账号和成绩只保存在当前浏览器。多个窗口可用不同的用户名对战、聊天和观战。'
-    $('invite').querySelector('small').textContent = '在第二个窗口用另一昵称登录，输入房间码即可加入。'
     text('standingsTitle', '本机排位积分榜')
     $('secondSeat').onclick = () => {
       const link = new URL(location.href)
@@ -74,11 +104,12 @@ export function duelUI({send,login,logout,roster,equipmentEditor,selectedAthlete
   }
   try { $('playerName').value=localStorage.getItem(storageKey) || localStorage.getItem('rally.rankNickname') || '' } catch {}
   const status = message=>text('roomStatus',message)
-  function screen(name,message) {
+  function screen(name,message,doubles=pair?.doubles) {
     clearInterval(timer)
     roster.closePick()
     equipmentEditor.closePick()
     lobby.dataset.screen=name
+    lobby.classList.toggle('doubles',!!doubles)
     const duel=name==='intro'||name==='pick', showdown=name==='showdown'
     $('accountForm').hidden=name!=='account'
     $('identity').hidden=!me||duel||showdown
@@ -88,6 +119,11 @@ export function duelUI({send,login,logout,roster,equipmentEditor,selectedAthlete
     $('profileActions').hidden=name!=='profile'
     $('searching').hidden=name!=='queue'
     $('invite').hidden=name!=='invite'
+    $('coopOffer').hidden=true
+    $('coopChoice').onclick=null
+    $('doublesTeams').hidden=!doubles || !(duel || name==='invite')
+    $('doublesLocks').hidden=!doubles || name!=='pick'
+    $('duel').querySelector('.versus').hidden=!!doubles
     $('duel').hidden=!duel
     $('showdown').hidden=!showdown
     $('ratedRules').hidden=!duel||!pair?.rated
@@ -95,7 +131,12 @@ export function duelUI({send,login,logout,roster,equipmentEditor,selectedAthlete
     $('cancelPair').hidden=!duel && name!=='invite' && name!=='queue'
     text('cancelPair',duel?'退出对战':name==='invite'?'关闭房间':'取消匹配')
     $('backSolo').hidden=showdown||!$('cancelPair').hidden
-    text('lobbyTitle',({intro:'找到对手',pick:'盲选出场角色',queue:'正在匹配',invite:'等待好友',showdown:'匹配成功'})[name] || (fromDisk?'本机双窗对战':'联机对战'))
+    const titles={
+      intro:pair?.coop!=null?'合作双打':doubles?'四人到齐':'找到对手',pick:'盲选出场角色',showdown:'匹配成功',
+      queue:doubles?'四人双打匹配':'正在匹配',invite:doubles?'双打邀请房间':'等待好友',
+    }
+    text('lobbyTitle',titles[name] || (fromDisk?'本机多窗对战':'联机对战'))
+    if(fromDisk) text('secondSeat',doubles?'打开新窗口 ↗':'打开第二个窗口 ↗')
     status(message)
     if (!lobby.open) lobby.showModal()
   }
@@ -118,7 +159,7 @@ export function duelUI({send,login,logout,roster,equipmentEditor,selectedAthlete
       text('profileRating',points(me))
       text('profileLikes',likes(me.likes))
       if(destination==='pvp') {
-        screen('idle',message||($('roomCode').value?'已填入邀请码，点击「加入房间」。':'11 分制单打　·　开赛后可在大厅观战'))
+        screen('idle',message||($('roomCode').value?'已填入邀请码，点击「加入房间」。':'11 分制　·　普通匹配和好友约战不计积分'))
       } else {
         screen('profile',message||'大厅、联机对战与人机排位已共用此账号。')
         text('lobbyTitle',fromDisk?'本机球员账号':'球员账号')
@@ -144,7 +185,7 @@ export function duelUI({send,login,logout,roster,equipmentEditor,selectedAthlete
   }
   function choose(id) {
     picked=athlete(playableId(id))
-    $('duelMe').parentElement.style.setProperty('--portrait','url("assets/'+picked.id+'.webp")')
+    $('duelMe').parentElement.style.setProperty('--portrait','url("' + cardArt(picked.id) + '")')
     showChoice($('pickCharacter'), picked)
     showEquipment()
   }
@@ -183,17 +224,19 @@ export function duelUI({send,login,logout,roster,equipmentEditor,selectedAthlete
     text('lockEquipment',ready?'已锁定 ✓':lockPending==='equipment'?'锁定中…':'锁定装备')
   }
   const progress=(id,ready)=>id?athlete(id).name+(ready?' · 已锁定':' · 选装备'):'选择角色'
-  function locks([mine],[ready,rivalReady]=[false,false],rivalLocked=false) {
+  function locks([mine],[ready,rivalReady]=[false,false],rivalLocked=false,{pickCount=0,readyCount=0}={}) {
     if (!pair) return
     const firstPick=mine && !ready && picks.dataset.step==='character'
     if ((mine && lockPending==='character') || ready) lockPending=null
     picks.dataset.step=ready?'ready':mine?'equipment':'character'
     text('leftLock',progress(mine,ready))
     text('rightLock',rivalReady?'已锁定':rivalLocked?'选装备':'选择角色')
+    if (pair.doubles) text('doublesLocks','已选角色 '+pickCount+'/4　·　装备就绪 '+readyCount+'/4')
     updateButtons()
     if (!mine) return
     text('lobbyTitle',ready?'准备就绪':'选择本局装备')
-    if (ready) status(rivalReady?'双方即将亮相…':'已锁定，等待对手一起亮相…')
+    if (ready && pair.doubles) status(readyCount===4?'全员即将亮相…':'已锁定，等待其他球员就绪…')
+    else if (ready) status(rivalReady?'双方即将亮相…':'已锁定，等待对手一起亮相…')
     else status('本局装备不会更改主菜单的配置。')
     if (firstPick) {
       $('pickEquipment').focus({preventScroll:true})
@@ -211,15 +254,29 @@ export function duelUI({send,login,logout,roster,equipmentEditor,selectedAthlete
     text('duelRival',pair.rival.name)
     text('duelMeBadge','我方　/　'+points(me))
     text('duelRivalBadge','对手　/　'+points(pair.rival))
+    if (pair.doubles) showTeams(pair.players.map(player=>player.name),pair.seat,pair.first)
     choose(pair.again && picked ? picked.id : last?.athleteId ?? selectedAthlete())
-    locks([null,null])
-    const title=mode(pair)+'　·　'+(pair.serve?'我方先发':'对手先发')
+    locks([null,null],undefined,false,pair.coop!=null?{pickCount:2,readyCount:2}:undefined)
+    const title=mode(pair)+'　·　'+(pair.doubles?seatCode(pair.first)+' 先发':pair.serve?'我方先发':'对手先发')
     screen('intro',title)
     if (pair.again) text('lobbyTitle','再战一局')
     timer=setTimeout(()=>{
-      screen('pick',title+'　·　双方锁定装备后同时亮相')
+      screen('pick',pair.doubles?'右半台斜线发球，队友轮流击球。技能独立冷却，接发人可质疑遮挡。':title+'　·　双方锁定装备后同时亮相')
       $('pickCharacter').focus({preventScroll:true})
     },reduced.matches?150:1200)
+  }
+  function cooperation({seat,coop}) {
+    const host=seat===0, offered=coop.level!=null
+    const select=$('coopLevel'), button=$('coopChoice')
+    $('coopOffer').hidden=false
+    select.hidden=!host || offered
+    button.hidden=!host && !offered
+    const level=offered ? partnerLevels[coop.level] : ''
+    text('coopHint',offered ? level+' · '+(host?'等待队友确认':'房主邀你挑战电脑')
+      :host?'组队挑战电脑':'房主可邀请你一起挑战电脑')
+    text('coopChoice',host?(offered?'撤回邀请':'邀请队友'):'接受邀请')
+    button.onclick=()=>send('coop',host?{id:coop.id,level:offered?null:Number(select.value)}
+      :{id:coop.id,accept:true})
   }
   function update(data,g) {
     if(data.profile) {
@@ -239,8 +296,13 @@ export function duelUI({send,login,logout,roster,equipmentEditor,selectedAthlete
       else status(data.notice)
     }
     if(data.queued) {
-      screen('queue', fromDisk ? '等待第二个窗口选择「'+(data.rated?'排位赛':'随机匹配')+'」…'
-        : data.rated?'排位赛 · 正在寻找实力接近的对手…':'随机匹配 · 正在寻找在线球友…')
+      const message=data.doubles
+        ? '已匹配 '+data.count+'/4　·　'+(fromDisk?'请用不同昵称在其他窗口选择「四人双打」':'正在寻找队友和对手…')
+        : fromDisk ? '等待第二个窗口选择「'+(data.rated?'排位赛':'随机匹配')+'」…'
+          : data.rated?'排位赛 · 正在寻找实力接近的对手…':'随机匹配 · 正在寻找在线球友…'
+      // Keep the original wait time when another doubles player joins or leaves.
+      if(data.doubles && lobby.dataset.screen==='queue') return status(message)
+      screen('queue',message,data.doubles)
       const start=Date.now()
       text('queueTime','00:00')
       timer=setInterval(()=>{
@@ -249,14 +311,24 @@ export function duelUI({send,login,logout,roster,equipmentEditor,selectedAthlete
       },1000)
     }
     if(data.room) {
-      screen('invite',fromDisk?'打开第二个窗口可自动填入房间码。':'把下面的房间码发给好友')
+      const message=data.doubles?'已加入 '+data.players.filter(Boolean).length+'/4　·　首位好友与房主同队'
+        :fromDisk?'打开第二个窗口可自动填入房间码。':'把下面的房间码发给好友'
+      screen('invite',message,data.doubles)
+      if(data.doubles) {
+        showTeams(data.players,data.seat,0)
+        if(data.coop) cooperation(data)
+        if(data.seat!==0) text('cancelPair','退出房间')
+      }
       text('shareCode',data.room)
       text('copyRoom',fromDisk?'复制房间码':'复制邀请链接')
+      text('inviteHint',data.coop?'也可以继续邀请两位好友，打四人双打。':data.doubles && data.players.filter(Boolean).length===1
+        ?'先邀请一位队友，即可一起挑战电脑。四人到齐可对战。':fromDisk?'在其他窗口用不同昵称登录，输入房间码即可加入。'
+        :data.doubles?'分享链接或房间码。四人到齐后选角，房主先发球。':'分享链接或房间码。双方锁定角色和装备后，房主先发球。')
     }
     if(data.paired)paired(data.paired)
-    if(data.locked)locks(data.locked,data.equipmentLocked,data.rivalLocked)
+    if(data.locked)locks(data.locked,data.equipmentLocked,data.rivalLocked,data)
     if(data.showdown && pair) {
-      screen('showdown','双方已锁定角色和装备。')
+      screen('showdown','全员已锁定角色和装备。')
       reveal(data.showdown,pair)
     }
     if(data.rating) {
@@ -268,9 +340,14 @@ export function duelUI({send,login,logout,roster,equipmentEditor,selectedAthlete
     }
     if(data.left) {
       if(g?.phase==='over')g.disconnected=true
-      else open('对手已离开，可以重新匹配。')
+      else open(lobby.classList.contains('doubles')?'有球员离开了房间，可以重新匹配。':'对手已离开，可以重新匹配。')
     }
-    if(data.votes && g) [g.voted,g.requested]=data.votes
+    if(data.votes && g) {
+      g.voted=data.votes[0]
+      g.requested=data.votes.slice(1).some(Boolean)
+      g.voteCount=data.votes.filter(Boolean).length
+      g.voterCount=data.votes.length
+    }
     if(data.likes!==undefined && me) {
       me.likes=data.likes
       text('profileLikes',likes(me.likes))
@@ -294,8 +371,10 @@ export function duelUI({send,login,logout,roster,equipmentEditor,selectedAthlete
     logout()
   }
   $('findMatch').onclick=()=>{if(pending())send('queue')}
+  $('findDoubles').onclick=()=>{if(pending())send('queue','doubles')}
   $('findRated').onclick=()=>{if(pending())send('queue','rated')}
   $('createRoom').onclick=()=>{if(pending())send('create')}
+  $('createDoubles').onclick=()=>{if(pending())send('create','doubles')}
   $('cancelPair').onclick=()=>send('leave')
   $('lockPlayer').onclick=()=>{
     if (!pair || lockPending || picks.dataset.step!=='character') return

@@ -87,6 +87,23 @@
         border-radius: 14px;
         overflow: hidden;
       }
+      #comparison[inert] #stage:before {
+        content: '正在载入动作…';
+        position: absolute;
+        inset: 0;
+        display: grid;
+        place-items: center;
+        z-index: 1;
+        color: #d5ff40;
+        background: #102336;
+      }
+      #compareProblem { display:none }
+      #comparison[inert] ~ #compareProblem {
+        display:block; position:fixed; inset:0; margin:auto; z-index:2;
+        height:fit-content; max-width:min(360px, 90%); padding:24px; border-radius:10px;
+        color:#f2f7ff; background:#10263d; line-height:1.6; box-shadow:0 0 0 100vmax #030b19cf;
+      }
+      #compareProblem button { display:block; margin-top:16px; color:#0b1b2e; background:#d5ff40; min-height:42px; font-size:15px; padding:0 18px }
       #stage:after {
         content: '';
         position: absolute;
@@ -204,7 +221,7 @@
     </style>
   </head>
   <body>
-    <main id="comparison">
+    <main id="comparison" inert aria-busy="true">
       <header>
         <h1><em>RALLY</em>双人动作对照</h1>
         <a href="index.html">进入比赛 ↗</a>
@@ -270,6 +287,10 @@
       </footer>
       <p id="focus"></p>
     </main>
-    <script src="rally.js?v=2.3.0"></script>
+    <script src="rally.js?v=2.7.0"></script>
+    <form id="compareProblem">
+      动作页没有载入。请检查网络，或确认 rally.js 和 compare.html 放在一起。
+      <button type="submit">重新加载</button>
+    </form>
   </body>
 </html>

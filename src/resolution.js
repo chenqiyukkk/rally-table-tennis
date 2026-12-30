@@ -14,6 +14,7 @@ export function createResolutionScaler() {
       return pending
     },
     step(now, seconds, midRally, hidden = false) {
+      if (hidden) return null
       if (pending != null) {
         if (midRally) return null
         scale = pending
@@ -21,7 +22,7 @@ export function createResolutionScaler() {
         lastChange = now
         return scale
       }
-      if (hidden || seconds < 0.002 || now - lastChange < 3500) return null
+      if (seconds < 0.002 || now - lastChange < 3500) return null
       frameSum += seconds
       if (++frameCount < 72) return null
       const average = frameSum / frameCount

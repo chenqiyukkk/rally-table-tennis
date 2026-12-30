@@ -293,7 +293,7 @@ test('a charged held backhand keeps a recent brush through the slow approach, wi
   assert.ok(g.human.z - g.ball.z > 0.48)
 })
 
-test('buffered brushes can be redirected and do not leak into the next rally or other players', () => {
+test('released brushes can be redirected on every racket and do not leak into the next rally or another seat', () => {
   for (const id of ['gojo', 'ma']) {
     const g = solo()
     g.athleteId = id
@@ -305,11 +305,18 @@ test('buffered brushes can be redirected and do not leak into the next rally or 
     g.tick(dt)
     Object.assign(g.motion, { up: 0, speed: 0, aim: -0.6 })
     g.tick(dt)
-    assert.equal(g.strokeMotion.up, id === 'gojo' ? -0.7 : 0)
+    assert.equal(g.strokeMotion.up, -0.7)
     assert.equal(g.strokeMotion.aim, -0.6)
     g.ready()
     assert.equal(g.strokeMotion.up, 0)
   }
+  const match = new Match(['ma', 'gojo', 'ma', 'gojo'])
+  incomingDrive(match.current, 1.1)
+  match.input(0, { op: 'press', v: 1 })
+  match.input(0, { op: 'release', v: 1, m: { ...neutral, up: .81, speed: .83 } })
+  match.input(0, { op: 'motion', m: neutral })
+  assert.equal(match.current.strokeMotion.up, .81)
+  for (const seat of [1, 2, 3]) assert.equal(match.games[seat].strokeMotion.up, 0)
 })
 
 test('both PvP seats see the same early draw, even on a zero-power tap', () => {

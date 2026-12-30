@@ -25,7 +25,7 @@ function createMeters(prefix) {
     const pop = row.querySelector('output')
     const slide = createMeterMotion()
     const popAnim = createPopAnimator(pop)
-    let previous, lastNumber
+    let previous, lastNumber, ratio
     return (target, max, low, state, elapsed, clock, delta, gain, from, inverse = false) => {
       if (state !== 'live' || delta || gain) popAnim.cancel()
       if ((delta || gain) && state !== 'reset') {
@@ -43,13 +43,19 @@ function createMeters(prefix) {
       const value = slide(target, elapsed, state, clock, from, reduced.matches)
       if (value === previous) return
       fill.classList.toggle('refill', value < target && value > previous)
-      fill.style.transform = 'scaleX(' + value / max + ')'
+      // Avoid sub-pixel DOM churn during passive recovery. Always paint
+      // the exact endpoint, including a change of player or equipment.
+      const next = value / max
+      if (ratio == null || value === target || Math.abs(next-ratio) >= 1/512) {
+        ratio = next
+        fill.style.transform = 'scaleX(' + ratio + ')'
+      }
       previous = value
       const current = Math.round(value)
       if (current === lastNumber) return
       lastNumber = current
       row.setAttribute('aria-valuenow', current)
-      row.setAttribute('aria-valuemax', max)
+      if (row.getAttribute('aria-valuemax') !== String(max)) row.setAttribute('aria-valuemax', max)
       row.title = label + ' ' + current + '/' + max + (inverse ? ' · 大心脏，士气越低越稳' : '')
       row.classList.toggle('low', inverse ? current >= 80 : current / max <= low)
       row.classList.toggle('clutch', inverse && current <= 35)
@@ -60,12 +66,13 @@ function createMeters(prefix) {
   summary.className = 'resource-summary'
   summary.toggleAttribute('hidden', true)
   resources.append(summary)
-  let lastGame, lastCondition, lastScore, lastContact, lastMood, breakSeat, resting, lastFire = 0
+  let lastGame, lastCondition, lastScore, lastContact, lastMood, lastSeat, breakSeat, resting, lastFire = 0
   return (g, c, swing, set, elapsed) => {
     const score = g.score[0] + g.score[1]
     // Restarting a 0:0 solo game replaces the conditions. Network snapshots
     // also replace them, so only use identity to detect local restarts.
-    const reset = g !== lastGame || lastCondition?.id !== c.id || lastCondition?.blade !== c.blade ||
+    const playerSeat = prefix === 'my' ? g.doubles?.seat : g.doubles?.rival
+    const reset = g !== lastGame || playerSeat !== lastSeat || lastCondition?.id !== c.id || lastCondition?.blade !== c.blade ||
       score < lastScore || (!g.online && c !== lastCondition)
     const scored = !reset && score > lastScore && !!c.lastPoint
     const struck = !reset && swing?.cost > 0 && swing.time !== lastContact
@@ -129,6 +136,7 @@ function createMeters(prefix) {
     }
     summary.toggleAttribute('hidden', reset || !c.lastPoint || g.warning || !['point', 'over'].includes(g.phase))
     lastGame = g
+    lastSeat = playerSeat
     lastCondition = c
     lastScore = score
     lastContact = swing?.time

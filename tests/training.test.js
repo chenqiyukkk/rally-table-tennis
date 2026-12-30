@@ -63,6 +63,15 @@ test('the two equal hemispheres turn with topspin, underspin and sidespin withou
   let white = 0
   for (let i = 0; i < colors.count; i++) if (colors.getZ(i) === 1) white++
   assert.equal(2 * white, colors.count)
+  const positions = ball.geometry.getAttribute('position')
+  const faces = ball.geometry.index
+  assert.equal(faces.count, 40*46*3)
+  assert.ok(positions.count < 1200, 'only duplicate vertices at the seam')
+  for (let i = 0; i < faces.count; i += 3) {
+    const vertices = [faces.getX(i),faces.getX(i+1),faces.getX(i+2)]
+    const front = vertices.reduce((sum,j) => sum+positions.getZ(j),0) > 0
+    for (const j of vertices) assert.equal(colors.getZ(j) === 0, front, 'positive Z is the yellow side used by the spin lens')
+  }
   for (const vz of [-5, 5])
     for (const top of [-100, 100])
       for (const side of [-50, 50]) {
@@ -105,6 +114,26 @@ test('contact feedback originates at the hit, scales with power and fades withou
   assert.equal(burst.visible, false)
   assert.equal(camera.position.length(), 0)
   assert.equal(camera.quaternion.w, 1)
+})
+
+test('ink impact keeps the contact ring, replaces all ten flecks and restores them on switch', () => {
+  const scene = new T.Scene(), camera = new T.PerspectiveCamera()
+  const fx = contactEffect(scene)
+  const burst = scene.children[0]
+  const visible = () => burst.children.filter(part => part.visible)
+  const classic = visible()
+  fx.setCel(true)
+  fx.hit(new T.Vector3(0, 1, 1), 1, 8)
+  fx.draw(camera, .05)
+  const [strokes, ring] = visible()
+  assert.equal(visible().length, 2)
+  assert.equal(ring, classic.at(-1))
+  assert.equal(strokes.geometry.attributes.color.count, 72)
+  const initial = strokes.scale.x
+  fx.draw(camera, .05)
+  assert.ok(strokes.scale.x > initial && strokes.material.opacity < 1)
+  fx.setCel(false)
+  assert.deepEqual(visible(), classic)
 })
 
 test('the normal ball trail uses one tapered batch and clears its previous path on reset', () => {

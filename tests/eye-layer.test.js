@@ -42,3 +42,22 @@ test('full-screen techniques and demos erase the whole surface, including on ret
   layer.begin(c, 1, true)
   assert.deepEqual(c.clears.at(-1), [156, 158, 88, 64])
 })
+
+test('back-to-back ring draws discard pending paint but normal frames keep small erases', () => {
+  const c = context(), layer = createEyeLayer()
+  layer.begin(c, 1, true, 0)
+  layer.track(200, 190, 6)
+  layer.begin(c, 1, true, 0)
+  assert.deepEqual(c.clears.at(-1), [0, 0, 1600, 900])
+  for (let t = 1; t <= 65; t++) {
+    layer.track(200, 190, 6)
+    layer.begin(c, 1, true, t)
+    assert.deepEqual(c.clears.at(-1), [156, 158, 88, 64])
+  }
+  Object.assign(c.canvas, { width: 568, height: 320 })
+  layer.track(200, 190, 6)
+  layer.begin(c, 1, true, 65)
+  assert.deepEqual(c.clears.at(-1), [0, 0, 568, 320])
+  layer.begin(c, 1, true, 65)
+  assert.equal(c.clears.length, 67, 'no redraws while off screen')
+})

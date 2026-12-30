@@ -1,9 +1,9 @@
 export const ARENA_THEME_KEY = 'rally.arena.v1'
-export const DEFAULT_ARENA_THEME = 'christmas'
-export const ARENA_THEMES = Object.freeze(['classic', 'christmas'])
+export const DEFAULT_ARENA_THEME = 'night'
+export const ARENA_THEMES = Object.freeze(['night', 'classic', 'christmas'])
 
 export function normalizeArenaTheme(value) {
-  return value === 'classic' || value === 'christmas' ? value : DEFAULT_ARENA_THEME
+  return ARENA_THEMES.includes(value) ? value : DEFAULT_ARENA_THEME
 }
 
 export function readArenaTheme(storage) {

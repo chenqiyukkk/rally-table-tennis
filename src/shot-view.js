@@ -7,12 +7,13 @@ import { visualRadius } from './physics.js'
 import { shotIcons } from './shot-icons.js'
 import { windVictory } from './wind-victory.js'
 import { prepareShrine } from './sukuna-domain.js'
+import { incomingStriker, seatCode } from './doubles.js'
 
 const $ = id => document.getElementById(id)
 const slots = ['blue', 'red', 'purple']
 const label = (id, kind) => (id === 'sukuna' ? techniques : strikerShots).find(s => s.kind === kind)?.name
 
-export function shotView(select, touch, reduced) {
+export function shotView(select, touch, reduced, viewport) {
   const court = $('court'), dock = $('shotDock'), lite = $('liteShots')
   const setting = 'rally.shots.lite'
   try { lite.checked = localStorage.getItem(setting) === '1' } catch {}
@@ -51,14 +52,17 @@ export function shotView(select, touch, reduced) {
   let version, message = '', count = -1, lastProfile
   function hud(game, show) {
     if (dock.hidden === show) dock.hidden = !show
-    const me = game.striker, them = game.rivalStriker
-    if ((me || them) && game.phase === 'ready' && (game.athleteId === 'sukuna' || game.rivalId === 'sukuna')) prepareShrine()
+    const me = game.striker, them = incomingStriker(game)
+    const d = game.doubles
+    if (game.phase === 'ready' && (d ? d.athleteIds.includes('sukuna') : me?.curse || them?.curse)) prepareShrine()
     const casting = me?.curse && (me.armed || me.veil) || them?.curse && (them.armed || them.veil)
     if ((!me && !them) || game.training || game.phase === 'over' || (game.phase !== 'play' && !casting) || game.review) {
       if (!info.hidden) info.hidden = true
     } else {
       const own = me ? '连击 ' + me.stacks + '/' + me.maxStacks + (me.armed ? ' · ' + label(game.athleteId,me.armed) + '待发' : '') : ''
-      const rival = them ? '对方 ' + them.stacks + '/' + them.maxStacks + (them.armed ? ' · ' + label(game.rivalId,them.armed) : '') : ''
+      const opponent = d ? seatCode((d.seat + 3) % 4) : '对方'
+      const rival = them ? opponent + ' ' + them.stacks + '/' + them.maxStacks +
+        (them.armed ? ' · ' + label(them.curse ? 'sukuna' : 'striker', them.armed) : '') : ''
       const cut = game.ball.slash
       const hint = cut ? (cut > 0 ? '　落台后 →' : '　← 落台后') : ''
       const status = me?.veil ? ' · 解已发动' : them?.veil ? ' · 解遮蔽' : them?.shock ? ' · 震荡' :
@@ -117,7 +121,7 @@ export function shotView(select, touch, reduced) {
     return el
   }
   const slash = sprite('q-cut'), grid = sprite('e-grid'), fire = sprite('c-trail')
-  const win = windVictory()
+  const win = windVictory(viewport)
   const mark = new Vector3(), pos = new Vector3(), next = new Vector3(), center = new Vector3()
   let last, seq, clock = 0, hit = null, bounce = false, sign = 1
   function clear() {
@@ -155,11 +159,12 @@ export function shotView(select, touch, reduced) {
     camera.updateMatrixWorld()
     pos.copy(kind === 'fire' ? ball : mark).project(camera)
     if (Math.abs(pos.z) > 1) { hit.hidden = true; return }
-    const x = (pos.x + 1) * .5 * innerWidth, y = (1 - pos.y) * .5 * innerHeight
+    const {width,height}=viewport
+    const x = (pos.x + 1) * .5 * width, y = (1 - pos.y) * .5 * height
     let angle = 0
     if (kind === 'fire') {
       next.set(ball.x - ball.vx * .015, ball.y - ball.vy * .015, ball.z - ball.vz * .015).project(camera)
-      angle = Math.atan2((next.y - pos.y) * innerHeight, (pos.x - next.x) * innerWidth)
+      angle = Math.atan2((next.y - pos.y) * height, (pos.x - next.x) * width)
     }
     if (hit.hidden) hit.hidden = false
     const scale = kind === 'fire' ? 1 : .65 + age / duration * .6
@@ -169,11 +174,11 @@ export function shotView(select, touch, reduced) {
       scale * mirror + ',' + scale + ') translate(-' + pivot + ',-50%)'
     // Mask the real screen-space ball even when its impact cue stays behind.
     center.copy(ball).applyMatrix4(camera.matrixWorldInverse)
-    const radius = visualRadius * .5 * innerHeight * camera.projectionMatrix.elements[5] / Math.max(.05, -center.z)
+    const radius = visualRadius * .5 * height * camera.projectionMatrix.elements[5] / Math.max(.05, -center.z)
     const gap = Math.max(radius + 3, 1.7 * radius)
     center.applyMatrix4(camera.projectionMatrix)
-    const dx = (center.x - pos.x) * innerWidth * .5 * mirror / scale
-    const dy = (pos.y - center.y) * innerHeight * .5 / scale
+    const dx = (center.x - pos.x) * width * .5 * mirror / scale
+    const dy = (pos.y - center.y) * height * .5 / scale
     hit.style.maskImage = 'radial-gradient(circle at calc(' + pivot + ' + ' + dx + 'px) calc(50% + ' +
       dy + 'px),transparent ' + gap / scale + 'px,#000 ' + (gap + 1) / scale + 'px)'
     hit.style.opacity = String(.9 * (1 - age / duration))

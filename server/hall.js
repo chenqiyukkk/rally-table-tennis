@@ -5,6 +5,8 @@ const live = room => room.game && room.game.current.phase !== 'over'
 const summary = room => ({
   id: room.id,
   players: room.players.map(p => p.profile.name),
+  ...(room.doubles && { doubles: true }),
+  ...(room.coop != null && { coop:room.coop }),
   score: room.game.score.slice(),
   rated: room.rated,
   random: room.random,
@@ -55,7 +57,7 @@ export function createHall({ users, rooms, queue, send, sendState }) {
     const seats = Array(seatCount).fill(null)
     for (const [peer, seat] of room.viewers) if (seat !== null) seats[seat] = peer.profile.name
     const data = { id: room.id, seats, viewers: room.viewers.size, mirrored: false }
-    room.players.forEach((player, i) => send(player, { audience: { ...data, mirrored: i === 1 } }))
+    room.players.forEach((player, i) => send(player, { audience: { ...data, mirrored: i % 2 === 1 } }))
     for (const peer of room.viewers.keys()) send(peer, { audience: data })
   }
   function watch(ws, id) {
@@ -107,8 +109,7 @@ export function createHall({ users, rooms, queue, send, sendState }) {
     // The first player and viewers share one court orientation. Serialize it
     // once per tick, while retaining independent baselines for slow clients.
     const frame = room.viewers?.size ? {} : undefined
-    sendState(room.players[0], room.game, 0, false, frame)
-    sendState(room.players[1], room.game, 1, false)
+    room.players.forEach((player, seat) => sendState(player, room.game, seat, false, seat === 0 ? frame : undefined))
     if (frame) for (const ws of room.viewers.keys()) sendState(ws, room.game, 0, false, frame)
   }
   function input(ws, { op, v }) {

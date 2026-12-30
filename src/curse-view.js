@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { techniques } from './characters.js'
 import { jumpAge, jumpLift } from './tactics.js'
+import { incomingStriker } from './doubles.js'
 
 const duration = techniques.find(s => s.kind === 'slice').duration
 const tau = 2 * Math.PI
@@ -82,16 +83,23 @@ export function curseView(scene) {
     veil.append(slash)
   }
   document.body.append(veil)
-  let own, rival
+  function slot() {
+    let draw
+    return (p, state, visible, time, reduced) => {
+      const stacks = visible && state?.curse ? state.stacks : 0
+      if (stacks) draw ??= aura(scene)
+      draw?.(p, stacks, time, reduced)
+    }
+  }
+  const own = slot(), rival = slot(), partner = slot(), other = slot()
   return (g, first, hidden, reduced) => {
-    const me = g.striker, them = g.rivalStriker
     const count = !hidden && g.phase === 'play' && !g.training
-    if (me?.curse && me.stacks) own ??= aura(scene)
-    if (them?.curse && them.stacks) rival ??= aura(scene)
-    own?.(g.human, count && !first && me?.curse ? me.stacks : 0, g.time, reduced)
-    rival?.(g.ai, count && them?.curse ? them.stacks : 0, g.time, reduced)
-    const left = g.spectating || g.training || g.phase === 'over' ? 0 : them?.veil
-    veil.hidden = !left
+    own(g.human, g.striker, count && !first, g.time, reduced)
+    rival(g.ai, g.rivalStriker, count, g.time, reduced)
+    partner(g.partner, g.partnerStriker, count && g.doubles, g.time, reduced)
+    other(g.rivalPartner, g.rivalPartnerStriker, count && g.doubles, g.time, reduced)
+    const left = g.spectating || g.training || g.phase === 'over' ? 0 : incomingStriker(g)?.veil
+    veil.toggleAttribute('hidden', !left)
     if (!left) return
     veil.style.opacity = Math.min(1, left * 6)
     for (let i = 0; i < veil.children.length; i++) {

@@ -3,6 +3,7 @@ import { mixer } from './audio-mixer.js'
 import { pointReaction } from './celebration.js'
 import { jumpTiming } from './tactics.js'
 import { replayTiming } from './review.js'
+import { actorKey, castKey } from './doubles.js'
 
 const serves = ['serve.fh', 'serve.bh', 'serve.hook', 'serve.axe']
 export function strokeGroup({ kind, label = '', power = 0 }) {
@@ -93,8 +94,8 @@ export function courtAudio(ctx, project, levels) {
       if (g.machine && g.done) play('feed.stop', null, 0.76, 0.32)
       return
     }
-    const player = won ? g.human : g.ai
-    const winnerId = won ? g.athleteId : g.rivalId
+    const player = g[reaction.actor]
+    const winnerId = reaction.athleteId
     const gojo = winnerId === 'gojo'
     if (winnerId === 'sukuna') sukuna.celebrate(kind, player)
     if (g.manong?.swapFrom) play('manong.swap', null, 0.8, 0.16, 'cheer')
@@ -125,11 +126,13 @@ export function courtAudio(ctx, project, levels) {
     if (name === 'bat') {
       const s = hit ?? (g.receiver === -1 ? g.human : g.ai).swing
       if (!s) return
-      const id = s.z < 0 ? g.rivalId : g.athleteId
-      const seat = s.z < 0 ? 1 : 0
+      const seat = s.seat ?? (s.z < 0 ? 1 : 0)
+      const id = g.doubles?.athleteIds?.[seat] ?? (s.z < 0 ? g.rivalId : g.athleteId)
+      const key = g.doubles ? actorKey(g.doubles, seat) : s.z < 0 ? 'ai' : 'human'
+      const condition = key === 'human' ? g.conditions?.[0] : key === 'ai' ? g.conditions?.[1] : g[key + 'Condition']
       const variant = hit?.seq == null ? undefined : Math.floor(hit.seq / 2)
       play(strokeGroup(s), s, 0.75 + 0.25 * (s.power ?? 0.5), 0, '', false, variant)
-      sukuna.bat(s, g)
+      sukuna.bat(s, g, id, key)
       if (s.label === '削球' && id === 'xiaozhan') play('chop.scrape', s, 0.9)
       else if (s.spin > 135 || /搓球|削球|劈长|拧拉$/.test(s.label)) play('brush', s, 0.7)
       if (s.critical) play('manong.critical', s, 0.9, 0.045, 'rally')
@@ -139,7 +142,7 @@ export function courtAudio(ctx, project, levels) {
       }
       if (s.kind == null && !once.has(id + seat)) {
         const bonus =
-          id === 'heart' && g.conditions?.[seat]?.morale < 55
+          id === 'heart' && condition?.morale < 55
             ? 'passive.pulse'
             : id === 'waixie'
               ? 'recover.fast'
@@ -173,7 +176,7 @@ export function courtAudio(ctx, project, levels) {
     else if (name === 'gojo') ability(value.kind, g.ball)
     else if (name === 'skillCast' && value.athleteId === 'sukuna') sukuna.cast(value)
     else if (name === 'skillCast' && value.athleteId === 'captain')
-      play('captain.hide', value.mine ? g.human : g.ai, 0.92, 0, 'rally')
+      play('captain.hide', g[castKey(g, value)], 0.92, 0, 'rally')
   }
   function foot(g, p, i) {
     const f = feet[i],

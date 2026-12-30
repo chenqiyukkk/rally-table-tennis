@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { setCard } from './card-art.js'
 import { makeAthlete } from './athlete.js'
 import { athlete, athletes, captainSkill, reachSkill, shoutSkill, chopSkill, heartSkill, jpenSkill, leftHandSkill, playerModel, rivalModel, playableId, resilienceSkill, skillsOf } from './characters.js'
 import { skillColor, skillIcon } from './skill-icons.js'
@@ -6,6 +7,7 @@ import { skillBinding } from './gojo-hud.js'
 import { conditionProfile, form, shoutBoost } from './condition.js'
 import { shoutDuration } from './emotes.js'
 import { bindingLabel, bindingText } from './keybindings.js'
+import { seatCode } from './doubles.js'
 
 const $ = (id) => document.getElementById(id)
 const key = 'rally.athlete'
@@ -64,7 +66,7 @@ function showSkills(profile) {
 
 export function showChoice(button, profile, subtitle) {
   button.style.setProperty('--player', profile.color)
-  button.querySelector('img').src = 'assets/' + profile.id + '.webp'
+  setCard(button.querySelector('img'), profile.id)
   button.querySelector('b').textContent = profile.name + '　' + profile.type
   button.querySelector('small').textContent = subtitle ?? profile.style
 }
@@ -142,7 +144,7 @@ export function setupRoster(onSelect, getEquipment, showcase) {
     const pic = element('img')
     pic.loading = 'lazy'
     pic.alt = ''
-    pic.src = 'assets/' + profile.id + '.webp'
+    setCard(pic, profile.id)
     const caption = element('span')
     caption.append(element('b', profile.name), element('small', profile.type))
     const marker = element('strong', profile.cpuOnly ? '人机专属' : '✓ 出场')
@@ -167,10 +169,10 @@ export function setupRoster(onSelect, getEquipment, showcase) {
 
   function select(profile) {
     selected = profile
-    $('homePortrait').src = 'assets/' + profile.id + '.webp'
+    setCard($('homePortrait'), profile.id)
     $('homeCharacterName').textContent = profile.name
     const poster = ['captain', 'heart', 'xiaozhan', 'dazuo', 'gibbon', 'liuge', 'gojo', 'striker', 'sukuna'].includes(profile.id) ? profile.id : 'ma'
-    document.querySelector('.blue-shot').src = 'assets/' + poster + '-shot.webp'
+    setCard(document.querySelector('.blue-shot'), poster, true)
     $('roomCharacters').textContent = '出场角色　' + profile.name + '　›'
     showChoice($('soloCharacters'), profile)
     onSelect(profile)
@@ -366,8 +368,8 @@ export function showPlayers(game) {
   $('scoreboard').style.setProperty('--rival', rival.color)
   $('swapMotion').checked = mine.id === 'fan'
   $('motionSetting').hidden = !!game.online || !!game.ranked || !!game.career || !!mine.skill
-  $('motionSetting').querySelector('label').textContent = game.training ? '使用小橙动作' : '小橙出场（换角重开）'
-  const settings = game.online && !game.ranked ? '设置 · 比赛继续' : '暂停'
+  $('motionSetting').querySelector('label').textContent = game.training ? '使用小橙动作' : '换小橙并重开'
+  const settings = game.isPvp && !game.localPractice ? '设置 · 比赛继续' : '暂停'
   $('pause').title = document.documentElement.classList.contains('touch-play') ? settings : settings + ' (Esc)'
   $('pause').setAttribute('aria-label', settings)
 }
@@ -436,11 +438,14 @@ export function skillHud(game, set, gojoHud, shotHud) {
       set('skillStatus', '无法击球 · ' + (Math.ceil((shoutDuration - game.human.shoutAge) * 10) / 10).toFixed(1) + ' 秒')
       return
     }
-    const [me, rival] = game.conditions
-    const gain = Math.min(shoutBoost(game.conditions), 100 - Math.round(me.morale))
+    const me = game.conditions[0]
+    const target = game.doubles && (game.doubles.seat + 1) % 4
+    const rival = game.doubles && game.doubles.rival !== target ? game.rivalPartnerCondition : game.conditions[1]
+    const gain = Math.min(shoutBoost([me, rival]), 100 - Math.round(me.morale))
     const loss = Math.min(skill.loss, Math.round(rival.morale))
     const energy = Math.min(skill.stamina, conditionProfile(me).stamina - Math.round(me.stamina))
-    const preview = '士气 +' + gain + ' / −' + loss + (energy ? '　体力 +' + energy : '')
+    const preview = '士气 +' + gain + ' / ' + (game.doubles ? seatCode(target) + ' ' : '') +
+      '−' + loss + (energy ? '　体力 +' + energy : '')
     set('skillStatus', game.skillCooldown ? '冷却 ' + game.skillCooldown + ' 回合'
       : game.skillActive ? '本分已发动' : ready ? preview : '等待开球')
     return

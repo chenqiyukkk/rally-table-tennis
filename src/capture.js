@@ -1,8 +1,8 @@
 import { applyCycle } from './cycles.js'
 import { bananaFlickPath, rallyPath, shortAndDefensivePath } from './strokes.js'
 import { diveTiming, swingAge } from './motion.js'
-import { overTable, rallyChargeSeconds, returnDepth, technique } from './game.js'
-import { airShot, jumpAge, jumpTiming } from './tactics.js'
+import { overTable, rallyChargeSeconds, returnDepth, returnStroke } from './game.js'
+import { jumpAge, jumpTiming } from './tactics.js'
 import { athlete, opponentOf, handedness, extraReach } from './characters.js'
 import { penBackhand } from './equipment.js'
 import { cleavesSpin } from './striker.js'
@@ -12,6 +12,7 @@ import clips from '../assets/strokes.json' with { type: 'json' }
 import practice from '../assets/training.json' with { type: 'json' }
 import { clamp, mix } from './physics.js'
 import { timeToSample } from './gojo.js'
+import { myReturn } from './doubles.js'
 
 const smooth = T.MathUtils.smoothstep
 const vec = (row, i) => new T.Vector3(row[i] * 0.001, row[i + 1] * 0.001, row[i + 2] * 0.001)
@@ -53,17 +54,18 @@ export function prepareStroke(game) {
   if (game.phase !== 'play' || !game.samples?.length) return null
   const s = game.receiver
   const cpu = s === -1
-  const player = cpu ? game.ai : game.human
+  const partner = game.doubles && !cpu && !myReturn(game)
+  const player = cpu ? game.ai : partner ? game.partner : game.human
   if (player.swing?.label === '倒地爆冲' && game.time - player.swing.time < diveTiming.ready) return null
   // Online snapshots expose the opponent's selected grip and loading,
   // but do not contain the solo AI plan. Use only that visible windup.
-  const remote = cpu && game.online
+  const remote = (cpu || partner) && game.online
   const input = remote
     ? player.windup ?? (player.wind > .04 ? {hand:player.grip,power:player.wind} : null)
     : cpu ? game.plan : game.held || game.queue
   if (cpu && !remote && (!input || game.elapsed < input.delay)) return null
-  const equipment = cpu ? game.rivalEquipment : game.equipment
-  const profile = cpu ? opponentOf(game) : athlete(game.athleteId, equipment)
+  const equipment = cpu ? game.rivalEquipment : partner ? game.doubles.equipment[game.doubles.active] : game.equipment
+  const profile = cpu ? opponentOf(game) : athlete(partner ? game.doubles.athleteIds[game.doubles.active] : game.athleteId, equipment)
   const id = profile.id
   const extra = extraReach(id)
   let contact = predictedContact(game, player, extra)
@@ -79,7 +81,7 @@ export function prepareStroke(game) {
   // still a long way from contact. Only the forward swing waits for it.
   let poseAge = age
   const loading = game.sixEyes && (remote ? input && !input.released : !cpu && game.held)
-  if ((cpu ? game.rivalGojo : game.gojo) && Number.isFinite(input?.start)) {
+  if ((cpu ? game.rivalGojo : partner ? game.partnerGojo : game.gojo) && Number.isFinite(input?.start)) {
     const held = (game.time - input.start) / game.rate
     poseAge = Math.max(age, mix(-0.32, -0.16, smooth(held, 0, 0.12)))
     if (loading) {
@@ -104,40 +106,31 @@ export function prepareStroke(game) {
   // hand stays back, never advancing the stroke to its contact frame.
   const hand = input?.hand ?? (lateral > 0.1 ? 1 : -1)
   if (!input && player.swing && swingAge(player.swing, game.time) < 0.31) return null
-  const motion = cpu ? game.plan?.motion : game.strokeMotion ?? game.motion
+  const motion = cpu || partner ? game.plan?.motion : game.strokeMotion ?? game.motion
   const charge = cpu && !remote ? input.charge ?? 0.55 : input?.power ?? game.power ?? 0
   const power = clamp(charge + (motion?.speed ?? 0) * 0.38, 0, 1)
   // Anticipate the held technique. Switching from a block to a drive
   // halfway through a long windup makes the hand jump across the body.
   const over = overTable(contact, s)
+  const cleaving = partner ? game.partnerStriker?.curse && game.partnerStriker.armed === 'drive' : cleavesSpin(game, s)
   const penAttack = penBackhand(equipment, hand) && profile.jpenBackhandAttack
   const previewPower =
     (loading || (!cpu && game.held && hand < 0 && (over || penAttack))) && age < 0
       ? clamp(power - age / (rallyChargeSeconds * (game.pace ?? 1)), 0, 1)
       : power
-  let label = technique(
-    player.z * s,
-    over,
-    hand,
-    previewPower,
-    contact.y > 1.39,
-    cleavesSpin(game, s) ? 0 : contact.top,
-    motion?.up,
-    cpu ? profile.skill : game.skill,
-    equipment, profile,
-  )
-  if (hand===1 && /弧圈|拉下旋/.test(label) && motion?.speed>.22)
-    label = motion.up>.62 && motion.up>Math.abs(motion.across) ? '高调弧圈' : '前冲弧圈'
-  if (!cpu && label === '反手拧拉' && game.chain?.z === -1 && game.chain.until >= game.time - age)
+  let { label, air, lob } = returnStroke(game, player, s, contact, hand, previewPower, {
+    motion, profile, equipment, skill: cpu || partner ? profile.skill : game.skill,
+    age: jumpAge(player, game.time - age), top: cleaving ? 0 : contact.top,
+    plan: cpu && !remote ? input : null,
+  })
+  if (!cpu && !partner && label === '反手拧拉' && game.chain?.z === -1 && game.chain.until >= game.time - age)
     label = '上步拧拉'
-  const air = !penBackhand(equipment, hand) && airShot(jumpAge(player, game.time - age), hand, contact.y)
-  if (air) label = air
-  else if (cpu && input?.lob && player.z * s > 2.23) label = '放高球'
   return {
     ...contact,
     label,
     hand,
     power: air ? Math.max(power, 0.92) : power,
+    forcedLob: !!lob,
     tracking: !input,
     age: Math.min(input ? 0 : -0.16, poseAge),
   }

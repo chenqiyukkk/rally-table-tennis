@@ -12,23 +12,23 @@ export const lessons = [
   },
   {
     name: '正手攻球',
-    cue: '来球到正手侧。鼠标不要刷，按住左键约 0.2 秒，球弹起后在身前触球。',
-    touchCue: '点「送一球」。球快落台时按住「正手」约 0.2 秒，手指别滑，球弹起后松手。',
+    cue: '球快落台时按住左键约 0.3 秒。保持鼠标平稳，蓄力到四成左右松开。',
+    touchCue: '点「送一球」。球快落台时按住「正手」约 0.3 秒，手指别滑，蓄力四成松手。',
     hand: 1,
     spin: 0,
     tags: ['正手攻球'],
   },
   {
     name: '反手攻球',
-    cue: '来球到反手侧。鼠标保持平稳，按住右键约 0.2 秒。游戏里这板叫反手快拨。',
-    touchCue: '按住「反手」约 0.2 秒，手指别滑。球弹到身前时松手，打出反手快拨。',
+    cue: '球快落台时按住右键或 F 约 0.3 秒。鼠标保持平稳，蓄力四成松开，打出反手快拨。',
+    touchCue: '按住「反手」约 0.3 秒，手指别滑。蓄力四成松手，打出反手快拨。',
     hand: -1,
     spin: 0,
     tags: ['反手快拨'],
     penhold: {
       name: '反手推挡',
-      cue: '日直用正手这面胶皮推挡。来球到反手侧时，按住右键约 0.2 秒，球弹起后在身前平稳前送。',
-      touchCue: '日直用同一面胶皮推挡。按住「反手」约 0.2 秒，手指别滑，球弹起后松手。',
+      cue: '日直用同一面胶皮推挡。按住右键约 0.3 秒，蓄力四成，平稳松开。',
+      touchCue: '日直用同一面胶皮推挡。按住「反手」约 0.3 秒，别滑动，蓄力四成松手。',
       tags: ['反手推挡'],
     },
   },
@@ -141,6 +141,7 @@ export class Tutorial extends Game {
     this.playerCut = null
     this.note = ''
     this.result = ''
+    this.accepted = false
     this.clock = 0
     this.phase = 'ready'
     if (this.server !== 1) {
@@ -193,12 +194,16 @@ export class Tutorial extends Game {
     this.samples = path.samples
     this.elapsed = 0
   }
-  strike(p, s, hand, label, service, power) {
-    super.strike(p, s, hand, label, service, power)
+  strike(p, s, hand, label, ...args) {
+    const deflected = super.strike(p, s, hand, label, ...args)
     if (s === 1) {
       this.plan = null
-      this.playerCut = { label, hand, up: this.motion.up, across: this.motion.across, side: this.ball.side }
+      // The held or queued gesture can outlive the pointer's velocity.
+      // Score exactly the motion the racket used to launch the ball.
+      const { x: across, y: up } = p.swing.brush
+      this.playerCut = { label, hand, up, across, side: this.ball.side, power:p.swing.power }
     }
+    return deflected
   }
   point(winner, cause) {
     const row = this.currentLesson
@@ -215,21 +220,17 @@ export class Tutorial extends Game {
         this.result = '发球上台了。触球前向' + (this.direction < 0 ? '左' : '右') + '扫快一点，带出侧旋。'
       else {
         this.hits++
+        this.accepted = true
         this.result = '好球！有效发球 ' + this.hits + ' / 2'
       }
       return
     }
-    if (!hit) this.result = '没接到：' + (this.note || '等第一跳后，让球来到身前再击球。')
-    else if (hit.label === '直板反手攻' && row.tags.includes('反手推挡'))
-      this.result = '打出了直板反手攻。下次早点松开右键，力度低于 ' + Math.round(jpenSkill.attackPower * 100) + '% 再推挡。'
-    else if (!row.tags.includes(hit.label) || hit.hand !== row.hand)
-      this.result = '打出了' + hit.label + '。再试一次目标动作。'
-    else if (row.brush && row.brush * hit.up < brushThreshold)
-      this.result = row.brush > 0 ? '击球了，但没刷出足够上旋。' : '击球了，但下切还不够。'
-    else if (winner !== 1) this.result = hit.label + '：' + cause + '。下球稍微瞄向球台中间。'
+    const correction = lessonCorrection(row,hit,this.note,winner,cause)
+    if (correction) this.result = correction
     else {
       this.hits++
-      this.result = '好球：' + row.name + '，有效回球 ' + this.hits + ' / 2。'
+      this.accepted = true
+      this.result = '好球！' + row.name + ' · 有效回球 ' + this.hits + ' / 2'
     }
   }
   tick(t) {
@@ -240,4 +241,27 @@ export class Tutorial extends Game {
       if (this.phase === 'point' && this.letServe && !this.result) this.result = '擦网重发，再来一球。'
     }
   }
+}
+
+// Give one correction, starting with the input that changes the shot family.
+// Use the actual gesture and effort recorded at contact, even after a miss.
+function lessonCorrection(row,hit,note,winner,cause) {
+  if (!hit) return note || '没接到。球快落台时就开始引拍。'
+  if (hit.hand !== row.hand) return '换成' + (row.hand===1?'正手':'反手') + '，在身前迎球。'
+  if (hit.label === '直板反手攻' && row.tags.includes('反手推挡'))
+    return '直板反手攻 · 早点松开，力度低于 ' + Math.round(jpenSkill.attackPower * 100) + '% 再推挡。'
+  if (row.brush && row.brush * hit.up < brushThreshold)
+    return hit.label + ' · 松开前' + (row.brush>0?'向上刷':'向下切') + '一下。'
+  if (!row.tags.includes(hit.label)) {
+    if (!row.brush && Math.abs(hit.up) >= brushThreshold) return hit.label + ' · 保持平稳，别刷球。'
+    if (!row.brush && hit.power < .27) return hit.label + ' · 蓄力太短，到四成再松开。'
+    if (!row.brush && hit.power > .67) return hit.label + ' · 蓄力太长，四成就松开。'
+    return hit.label + (row.short?' · 向前一步，在台内击球。':' · 退半步，让球出台再打。')
+  }
+  if (winner !== 1) {
+    if (cause?.includes('下网')) return '下网 · ' + (row.brush===-1?'下切幅度小一点。':'拍面稍抬高。')
+    if (cause?.includes('出界')) return '出界 · 缩短蓄力，瞄向台内。'
+    return hit.label + ' · ' + cause + '。瞄向球台中间。'
+  }
+  return ''
 }

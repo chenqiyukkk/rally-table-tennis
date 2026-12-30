@@ -126,6 +126,55 @@ function manongPlan(g, service) {
   return { ...plan, motion: { aim, up, across, speed: 0.52, pitch: 0.55 } }
 }
 
+// Normal rallies only. Commit at the opponent's impact, so a human can
+// recover to the open lane or change direction while the ball is travelling.
+export function varyRally(g, plan) {
+  if (!plan || g.rally < 4 || g.level < 1 || g.level > 2 ||
+      plan.attack || plan.retreat || plan.lob || g.online || g.training) return plan
+  const level = g.level
+  const chance = (level === 1 ? .34 : .54) + .21 * clamp((g.rally-5)/13,0,1)
+  const roll = Math.random()
+  if (roll >= chance) return plan
+  const p = g.human
+  const lane = p.x + .13 * p.vx
+  const wide = Math.abs(lane) > .23
+  const flank = wide ? -Math.sign(lane) : (Math.random() < .5 ? -1 : 1)
+  const pace = level === 2 ? .66 : .51
+  const motion = { ...neutral, up:g.ball.top < -27 ? .71 : .16, pitch:.33 }
+  // A short shot can only be played over the tabletop. Walk to a viable
+  // ball and use a real light touch; a long ball still requires a full drive.
+  if (p.z > 2.48 && g.landing && -g.landing.z < .81) {
+    const k = g.samples.find(k => k.z >= -1.13 && k.z <= -.88 && k.y > .82 && k.t > plan.delay+.1)
+    if (k) {
+      const x = k.x + g.cpuDirection * (plan.hand === 1 ? .39 : -.155)
+      return { ...plan, x, z:-1.54, charge:.17, aim:flank*.54, motion:{ ...neutral, up:-brushThreshold*.5 } }
+    }
+  }
+  // A soft return lets the receiver step in and attack on the rise. The
+  // tighter angle and bigger swing cost control and stamina on tired legs.
+  if (g.rally >= 8 && roll < (level === 2 ? .38 : .23) &&
+      g.ball.top > -27 && Math.hypot(g.ball.vx,g.ball.vz) < 7.45) {
+    const early = g.samples.find(k => k.z < -1.33 && k.z > -1.56 && k.y > .88 && k.t > plan.delay+.12)
+    if (early) {
+      const x = early.x + g.cpuDirection * (plan.hand === 1 ? .39 : -.155)
+      const width = level === 2 ? .91 : .7
+      return {
+        ...plan, x, z:early.z - .44, aim:flank*width, charge:level===2 ? .82 : .68,
+        motion:{...neutral, pitch:.63, up:.38, across:flank*.21, speed:.41},
+      }
+    }
+  }
+  // Wrong-foot a fast recovery occasionally. Otherwise target the elbow
+  // when the opponent is tight to the end line or open up the other side.
+  const behind = level === 2 && Math.abs(p.vx)>1.1 && roll < .19
+  if (!behind && !wide && p.z<1.83)
+    return {...plan, aim:clamp((lane + .095 * g.direction)/.659,-.42,.42), motion, charge:pace}
+  const side = behind ? -Math.sign(p.vx) : flank
+  const width = (level === 2 ? .78 : .59) + .1 * Math.random()
+  motion.across = side * .18
+  return { ...plan, aim:side * width, motion, charge:pace }
+}
+
 // Decide once per incoming ball. All targets still have to be reached
 // through ordinary movement and the same bounce/contact tests as a human.
 export function cpuRallyPlan(g, service = false) {

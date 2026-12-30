@@ -2,6 +2,15 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createResolutionScaler } from '../src/resolution.js'
 
+test('pending changes never allocate buffers for a hidden court',()=>{
+  const scaler = createResolutionScaler()
+  for(let i=0;i<72;i++)scaler.step(4000+i*35,.035,true)
+  assert.equal(scaler.pending,.86)
+  assert.equal(scaler.step(7100,.05,false,true),null)
+  assert.equal(scaler.scale,1)
+  assert.equal(scaler.step(7200,.016,false),.86)
+})
+
 test('transient stutter defers downscale out of rallies and recovers on steady 60 Hz frames', () => {
   const scaler = createResolutionScaler()
   assert.equal(scaler.scale, 1)

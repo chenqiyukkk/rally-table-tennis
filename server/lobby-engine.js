@@ -3,11 +3,16 @@ import { playableId } from '../src/characters.js'
 import { normalizeEquipment } from '../src/equipment.js'
 import { playerKey, ratingOf } from '../src/player-profiles.js'
 import { createHall } from './hall.js'
+import { inviteOffer, updateOffer, pickComputers, playComputers } from './coop.js'
 
 const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 const showdownSeconds = 4.6
 const serveLimit = 45
-export function createLobbyEngine(store, send, sendState, {randomInt, randomUUID}) {
+// Opposing teams alternate in court order. The host's first guest is a teammate.
+const invitationOrder = [0, 2, 1, 3]
+export function createLobbyEngine(store, sendPeer, sendSnapshot, {randomInt, randomUUID}) {
+  const send = (ws, data) => { if (!ws.bot) sendPeer(ws, data) }
+  const sendState = (ws, ...args) => { if (!ws.bot) sendSnapshot(ws, ...args) }
   const users = new Map()
   const queue = new Set()
   const rooms = new Map()
@@ -35,9 +40,14 @@ export function createLobbyEngine(store, send, sendState, {randomInt, randomUUID
   }
   function leave(ws, adjudicate = true) {
     hall.leave(ws)
-    queue.delete(ws)
+    if (queue.delete(ws) && ws.queueMode === 'doubles') updateDoublesQueue()
     const room = ws.room
     if (!room) return
+    if (room.invites && ws !== room.players[0]) {
+      room.invites[room.invites.indexOf(ws)] = null
+      ws.room = null
+      return updateInvites(room)
+    }
     if (adjudicate && room.rated && room.game && !ws.result) {
       // A last-packet disconnect must not reverse a match already won.
       if (room.game.current.phase !== 'over') forfeit(room, room.players.indexOf(ws), '中途退出')
@@ -56,42 +66,83 @@ export function createLobbyEngine(store, send, sendState, {randomInt, randomUUID
     leave(ws, adjudicate)
     if (ws.profile && session(ws) === ws) users.delete(playerKey(ws.profile.name))
   }
-  function create(ws, random, rated = false) {
+  function create(ws, {random = false, rated = false, doubles = false} = {}) {
     let code
     do { code = Array.from({length:6},()=>alphabet[randomInt(alphabet.length)]).join('') }
     while (rooms.has(code))
-    const room = {code,random,rated,players:[ws],last:Date.now(),first:0,created:Date.now(),id:randomUUID()}
+    const room = {code,random,rated,doubles,players:[ws],last:Date.now(),first:0,created:Date.now(),id:randomUUID()}
     rooms.set(code,room)
     ws.room = room
     return room
   }
+  function updateInvites(room, rosterChanged = true) {
+    if (rosterChanged) inviteOffer(room, randomUUID)
+    room.players = room.invites.filter(Boolean)
+    if (room.players.length === 4) {
+      room.invites = null
+      return select(room)
+    }
+    const players = room.invites.map(p => p?.profile.name ?? null)
+    room.invites.forEach((p, seat) => {
+      if (p) send(p,{room:room.code,doubles:true,players,seat,...(room.offer && {coop:room.offer})})
+    })
+  }
   function select(room, again = false) {
     room.game = null
     room.id = randomUUID()
-    room.locked = [null,null]
-    room.equipment = [null,null]
-    room.wheels = [null,null]
+    const size = room.players.length
+    room.locked = Array(size).fill(null)
+    room.equipment = Array(size).fill(null)
+    room.wheels = Array(size).fill(null)
     room.showdown = 0
-    room.vs = [false,false]
-    room.votes = [false,false]
+    room.vs = Array(size).fill(false)
+    room.votes = Array(size).fill(false)
+    if (room.coop != null) pickComputers(room, randomInt)
+    const players = room.players.map(p => p.profile)
     room.players.forEach((p,i) => {
       p.result = null
       p.baseline = null
       send(p,{paired:{id:room.id, random:room.random, rated:room.rated, code:room.random?'':room.code,
-        me:p.profile, rival:room.players[1-i].profile, serve:i===room.first, again}})
+        me:p.profile, rival:players[i ^ 1], serve:i===room.first, again,
+        ...(room.coop != null && {coop:room.coop}),
+        ...(room.doubles && {doubles:true,seat:i,players,first:room.first})}})
     })
   }
   function pair(room, ws) {
-    room.players.push(ws)
     room.last = Date.now()
     ws.room = room
+    if (room.invites) {
+      const seat = invitationOrder.find(i => !room.invites[i])
+      room.invites[seat] = ws
+      return updateInvites(room)
+    }
+    room.players.push(ws)
+    select(room)
+  }
+  function updateDoublesQueue() {
+    const waiting = [...queue].filter(p => p.queueMode === 'doubles' && p.readyState === 1)
+    if (waiting.length < 4) {
+      for (const p of waiting) send(p,{queued:true,doubles:true,count:waiting.length})
+      return
+    }
+    // Draw seats without replacement, independently of the first server.
+    const players = []
+    while (players.length < 4) {
+      const [p] = waiting.splice(randomInt(waiting.length), 1)
+      queue.delete(p)
+      players.push(p)
+    }
+    const room = create(players[0], {random:true,doubles:true})
+    room.players = players
+    room.first = randomInt(4)
+    for (const p of players) p.room = room
     select(room)
   }
   function matchQueue(ws, now) {
-    const eligible = p => p !== ws && p.readyState === 1 && p.ratedQueue === ws.ratedQueue
+    const eligible = p => p !== ws && p.readyState === 1 && p.queueMode === ws.queueMode
     const pool = [...queue].filter(eligible)
     let rival
-    if (ws.ratedQueue) {
+    if (ws.queueMode === 'rated') {
       const gap = p => Math.abs(ratingOf(p.profile) - ratingOf(ws.profile))
       // Prioritize close opponents. Widen using the older player's wait
       // so that a small player pool never leaves a lone pair stranded.
@@ -104,7 +155,7 @@ export function createLobbyEngine(store, send, sendState, {randomInt, randomUUID
     if (!rival) return false
     queue.delete(ws)
     queue.delete(rival)
-    const table = create(rival,true,ws.ratedQueue)
+    const table = create(rival,{random:true,rated:ws.queueMode === 'rated'})
     table.first = randomInt(2)
     pair(table,ws)
     return true
@@ -130,11 +181,15 @@ export function createLobbyEngine(store, send, sendState, {randomInt, randomUUID
       // Never allow that packet to bypass the second step of a new lock.
       if (op==='lock') room.equipment[i]=normalizeEquipment(equipment)
     }
-    // Keep the legacy second slot empty. Only showdown or game start reveals both picks.
+    // Reveal only aggregate progress and the player's own pick until showdown.
+    const progress = room.doubles && {
+      pickCount:room.locked.filter(Boolean).length, readyCount:room.equipment.filter(Boolean).length,
+    }
     room.players.forEach((ws,j)=>send(ws,{
       locked:[room.locked[j],null],
-      rivalLocked:!!room.locked[1-j],
-      equipmentLocked:[!!room.equipment[j],!!room.equipment[1-j]],
+      rivalLocked:!!room.locked[j ^ 1],
+      equipmentLocked:[!!room.equipment[j],!!room.equipment[j ^ 1]],
+      ...progress,
     }))
     if (!room.locked.every(Boolean) || !room.equipment.every(Boolean)) return
     if (room.vs.every(Boolean) || room.rated) {
@@ -163,7 +218,7 @@ export function createLobbyEngine(store, send, sendState, {randomInt, randomUUID
   function finish(room) {
     if (room.players[0].result) return
     room.players.forEach((ws,i)=>{
-      ws.result = {id:room.id, rival:room.players[1-i].profile, liked:false}
+      ws.result = room.doubles ? {id:room.id} : {id:room.id, rival:room.players[1-i].profile, liked:false}
     })
     if (!room.rated) return
     const seats = [room.players[room.game.winner], room.players[1-room.game.winner]]
@@ -174,7 +229,7 @@ export function createLobbyEngine(store, send, sendState, {randomInt, randomUUID
   }
   function like(ws, id) {
     const result=ws.result
-    if (!result || result.id!==id || result.liked || result.rival===ws.profile) return
+    if (!result?.rival || result.id!==id || result.liked || result.rival===ws.profile) return
     try { store.like(result.rival) }
     catch { return notice(ws,'点赞未保存，请再试一次。') }
     result.liked = true
@@ -199,28 +254,41 @@ export function createLobbyEngine(store, send, sendState, {randomInt, randomUUID
       if (op==='queue') {
         hall.leave(ws)
         ws.result=null
-        ws.ratedQueue = v === 'rated'
+        ws.queueMode = v === 'doubles' || v === 'rated' ? v : 'single'
+        if (ws.queueMode === 'doubles') {
+          queue.add(ws)
+          return updateDoublesQueue()
+        }
         ws.queuedAt = Date.now()
         if (matchQueue(ws, ws.queuedAt)) return
         queue.add(ws)
-        return send(ws,{queued:true,rated:ws.ratedQueue})
+        return send(ws,{queued:true,rated:ws.queueMode === 'rated'})
       }
       if (op==='create') {
         hall.leave(ws)
         ws.result=null
-        return send(ws,{room:create(ws,false).code})
+        const table = create(ws,{doubles:v === 'doubles'})
+        if (!table.doubles) return send(ws,{room:table.code})
+        table.invites = [ws,null,null,null]
+        return updateInvites(table)
       }
       if (op==='join') {
         const target=rooms.get(v)
         if (!target || target.random || target.players[0].readyState!==1) return notice(ws,'房间不存在或已关闭。')
-        if (target.players.length!==1) return notice(ws,'这个球台已经满员。')
+        if (target.locked) return notice(ws,'这个球台已经满员。')
         hall.leave(ws)
         ws.result=null
         return pair(target,ws)
       }
       return
     }
-    if (room.players.length!==2 || id!==room.id) return
+    if (op==='coop') {
+      if (!room.offer) return
+      if (paused) return notice(ws,'管理员已暂停新开球台，请稍后再试。')
+      if (updateOffer(room,ws,v,randomUUID)) updateInvites(room,false)
+      return
+    }
+    if (!room.locked || id!==room.id) return
     const i=room.players.indexOf(ws)
     if (op!=='motion') room.last=Date.now()
     if (!room.game) {
@@ -232,10 +300,14 @@ export function createLobbyEngine(store, send, sendState, {randomInt, randomUUID
       if (room.rated || op!=='rematch' || !ws.result || room.votes[i]) return
       room.votes[i]=true
       if (room.votes.every(Boolean)) {
-        room.first=1-room.first
+        room.first=(room.first+1)%room.players.length
         return select(room,true)
       }
-      room.players.forEach((p,j)=>send(p,{votes:[room.votes[j],room.votes[1-j]]}))
+      room.players.forEach((p,j)=>{
+        if (p.bot) return
+        const votes = room.votes.slice(j).concat(room.votes.slice(0,j))
+        send(p,{votes:room.coop == null ? votes : [votes[0],votes[2]]})
+      })
       return
     }
     room.game.input(i,msg)
@@ -244,7 +316,7 @@ export function createLobbyEngine(store, send, sendState, {randomInt, randomUUID
   function tick(seconds,frame) {
     if (queue.size > 1 && frame % 40 === 0) {
       const now = Date.now()
-      for (const ws of queue) if (ws.ratedQueue && ws.readyState === 1) matchQueue(ws,now)
+      for (const ws of queue) if (ws.queueMode === 'rated' && ws.readyState === 1) matchQueue(ws,now)
     }
     for (const room of rooms.values()) {
       if (room.showdown) {
@@ -261,7 +333,8 @@ export function createLobbyEngine(store, send, sendState, {randomInt, randomUUID
         } else game.serveTime = serveLimit
       }
       const gesturing = game.games.some(p=>p.shouting || p.human.emote)
-      game.update(seconds)
+      if (room.coop != null) playComputers(room, seconds)
+      else game.update(seconds)
       const ended=game.current.phase==='over'
       if (ended) finish(room)
       const idle = !gesturing && (game.timeout || (game.current.phase==='ready' && !game.games.some(p=>
@@ -305,7 +378,7 @@ export function createLobbyEngine(store, send, sendState, {randomInt, randomUUID
   function stage(r) {
     if (r.showdown) return '出场中'
     if (!r.game) {
-      if (r.players.length===1) return '等候好友'
+      if (!r.locked) return '等候好友'
       return r.locked.every(Boolean)?'选装备中':'选角中'
     }
     return r.game.current.phase==='over'?'已结束':r.game.timeout?'暂停中':'对战中'

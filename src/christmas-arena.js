@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { H, L, W, NET } from './physics.js'
+import { makeNet } from './net-cord.js'
 import { createSnowFlakes, sampleSnowPosition } from './arena-theme.js'
 
 const PI = Math.PI
@@ -194,7 +195,8 @@ function makeChristmasTable(root, solid, lights, helpers) {
     c.fillRect((w - line) / 2, 0, line, h)
   })
   const surface = new T.MeshStandardMaterial({ map: top, roughness: 0.84 })
-  mesh(new T.PlaneGeometry(2 * W, 2 * L), surface, root, 0, H, 0).rotation.x = -PI / 2
+  const table = mesh(new T.PlaneGeometry(2 * W, 2 * L), surface, root, 0, H, 0)
+  table.rotation.x = -PI / 2
 
   const apron = texture(1536, 96, (c, w, h) => {
     const g = c.createLinearGradient(0, 0, 0, h)
@@ -274,11 +276,9 @@ function makeChristmasTable(root, solid, lights, helpers) {
     true,
   )
   net.repeat.set(4.75, 1.5)
-  const cloth = decal(root, net, 0, (H + NET) / 2, 0, 2 * postX - 0.03, NET - H)
-  cloth.material.side = T.DoubleSide
-  cloth.material.forceSinglePass = true
-  box(solid, 0xfff8e8, 0, NET - 0.006, 0, 2 * postX - 0.043, 0.012, 0.005)
+  table.netCord = makeNet(root, net, 0xfff8e8)
   box(solid, pineMid, 0, H + 0.003, 0, 2 * postX - 0.039, 0.006, 0.004)
+  return table
 }
 
 function christmasSurrounds(root, solid, lights, { box, mesh, texture, batch, pool, word }) {
@@ -374,6 +374,7 @@ function christmasSurrounds(root, solid, lights, { box, mesh, texture, batch, po
 }
 
 function christmasStands(root, solid, lights, { box, mesh, texture, batch, pool, word, spectator }) {
+  const audience = []
   const crowdMaterial = new T.MeshBasicMaterial({ vertexColors: true })
   // Festive holiday winter knitwear palette (cranberry, spruce, cream, plum, navy, camel).
   const colors = [
@@ -444,6 +445,7 @@ function christmasStands(root, solid, lights, { box, mesh, texture, batch, pool,
     const capacity = rows * (2 * Math.floor((extent + (rows - 1) * rowDepth) / pitch) + 1)
     const crowd = profiles.map((geo) => new T.InstancedMesh(geo, crowdMaterial, capacity))
     people.add(...crowd)
+    audience.push(crowd)
     let count = 0
     function instance(m, x, y, z, w, h, d, color) {
       dummy.position.set(x, y, z)
@@ -518,6 +520,7 @@ function christmasStands(root, solid, lights, { box, mesh, texture, batch, pool,
     }
   }
   batch(fascias, new T.MeshBasicMaterial({ map: ribbon }))
+  return audience
 }
 
 function christmasCanopy(root, solid, lights, { box, mesh, texture, batch, pool }) {
@@ -1030,14 +1033,14 @@ export function buildChristmasArena(root, helpers) {
     root,
   )
   ground.rotation.x = -PI / 2
-  makeChristmasTable(root, solid, lights, helpers)
+  const table = makeChristmasTable(root, solid, lights, helpers)
   christmasSurrounds(root, solid, lights, helpers)
-  christmasStands(root, solid, lights, helpers)
+  const audience = christmasStands(root, solid, lights, helpers)
   christmasCourtsideSeating(solid, lights, box)
   addFestiveProps(root, solid, lights, helpers)
   christmasCanopy(root, solid, lights, helpers)
-  batch(solid)
+  const structure = batch(solid)
   batch(lights, new T.MeshBasicMaterial({ vertexColors: true }))
   const snow = makeSnowfall(root, texture)
-  return { snow }
+  return { snow, ground, table, audience, structure }
 }

@@ -1,5 +1,6 @@
 import { Game, isMoveKey } from '../src/game.js'
-import { clamp, dt } from '../src/physics.js'
+import { clamp } from '../src/physics.js'
+import { advanceSolo } from '../src/court-clock.js'
 import { neutral } from '../src/motion.js'
 import { normalizeEquipment } from '../src/equipment.js'
 import { shoutSkill } from '../src/characters.js'
@@ -27,7 +28,7 @@ export class RankedGame {
     const g=this.g
     if(op==='pause') {
       this.paused = v===true
-      g.stopInput();g.charging=null;g.queue=null
+      g.stopInput()
       return
     }
     if(g.phase==='over' || this.paused) return
@@ -64,8 +65,7 @@ export class RankedGame {
   update(seconds) {
     const g=this.g
     if(!this.paused && g.phase!=='over') {
-      this.acc+=Math.min(seconds,0.083)*g.rate
-      while(this.acc>=dt){this.acc-=dt;g.tick(dt)}
+      this.acc=advanceSolo(g,seconds,this.acc)
     }
     if(g.phase==='over'&&!this.rankMessage){
       const [mine,cpu]=g.score, diff=mine-cpu
@@ -78,7 +78,7 @@ export class RankedGame {
     }
   }
   state() {
-    const g=this.g, s={events:this.events,rankMessage:this.rankMessage,diveCut:g.diveCut,dash:g.dash,
+    const g=this.g, s={events:this.events,rankMessage:this.rankMessage,diveCut:g.diveCut,dash:g.dash,chain:g.chain,
       pvpHooks:true,credits:g.credits,review:g.review,reviewQueued:g.reviewQueued,challenged:g.challenged,hideServe:g.hideServe,
       equipment:g.equipment,rivalEquipment:g.rivalEquipment,rivalId:g.rivalId,manong:g.manong,gojo:g.gojo,striker:g.striker,
       athleteId:g.athleteId,skillActive:g.skillActive,skillCooldown:g.skillCooldown,conditions:g.conditions,timeout:g.timeout,warning:g.warning}

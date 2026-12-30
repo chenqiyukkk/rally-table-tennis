@@ -22,7 +22,7 @@ try {
   for (const id of ['touchStick', 'touchForehand', 'useStick', 'useButtons', 'enableTilt']) {
     assert.ok(html.includes('id="' + id + '"'), 'Missing mobile control: ' + id)
   }
-  for (const name of ['rally.js?v=touch', 'assets/ma.webp', 'style.css', 'assets/yoshi.mp3']) {
+  for (const name of ['rally.js?v=touch', 'assets/ma.webp', 'style.css', 'assets/yoshi.mp3', 'assets/night-match.js']) {
     const response = await fetch(new URL(name, url), { method: 'HEAD' })
     assert.equal(response.status, 200, name)
   }

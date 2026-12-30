@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   ARENA_THEME_KEY,
+  ARENA_THEMES,
   DEFAULT_ARENA_THEME,
   createSnowFlakes,
   isSafeSnowPosition,
@@ -11,20 +12,23 @@ import {
   saveArenaTheme,
 } from '../src/arena-theme.js'
 
-test('arena theme defaults to christmas and persists valid choices safely', () => {
+test('first visit opens the riverfront, previously chosen arenas still take priority', () => {
   const map = new Map()
   const storage = {
     getItem: (k) => (map.has(k) ? map.get(k) : null),
     setItem: (k, v) => map.set(k, String(v)),
   }
-  assert.equal(DEFAULT_ARENA_THEME, 'christmas')
-  assert.equal(readArenaTheme(storage), 'christmas')
-  assert.equal(normalizeArenaTheme('unknown'), 'christmas')
+  assert.deepEqual(ARENA_THEMES, ['night', 'classic', 'christmas'])
+  assert.equal(DEFAULT_ARENA_THEME, 'night')
+  assert.equal(readArenaTheme(storage), 'night')
+  assert.equal(normalizeArenaTheme('unknown'), 'night')
   assert.equal(saveArenaTheme('classic', storage), 'classic')
   assert.equal(map.get(ARENA_THEME_KEY), 'classic')
   assert.equal(readArenaTheme(storage), 'classic')
   assert.equal(saveArenaTheme('christmas', storage), 'christmas')
   assert.equal(readArenaTheme(storage), 'christmas')
+  assert.equal(saveArenaTheme('night', storage), 'night')
+  assert.equal(readArenaTheme(storage), 'night')
 
   const broken = {
     getItem() {
@@ -34,7 +38,7 @@ test('arena theme defaults to christmas and persists valid choices safely', () =
       throw new Error('blocked')
     },
   }
-  assert.equal(readArenaTheme(broken), 'christmas')
+  assert.equal(readArenaTheme(broken), 'night')
   assert.equal(saveArenaTheme('classic', broken), 'classic')
 
   // Simulate private mode where even reading globalThis.localStorage throws SecurityError.
@@ -46,7 +50,7 @@ test('arena theme defaults to christmas and persists valid choices safely', () =
     },
   })
   try {
-    assert.equal(readArenaTheme(), 'christmas')
+    assert.equal(readArenaTheme(), 'night')
     assert.equal(saveArenaTheme('classic'), 'classic')
   } finally {
     if (desc) Object.defineProperty(globalThis, 'localStorage', desc)

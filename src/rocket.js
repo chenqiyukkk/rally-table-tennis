@@ -7,14 +7,17 @@ import binary from '../assets/athlete.glb'
 const v = (...args) => new T.Vector3(...args)
 const q = () => new T.Quaternion()
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder)
+let sourceModel
 const source = loader.parseAsync(
   binary.buffer.slice(binary.byteOffset, binary.byteOffset + binary.byteLength),
   '',
-)
+).then(({scene}) => sourceModel = scene)
 
 // The runtime meshes use the articulated skeleton and its bind proportions.
-export async function attachAthlete(root) {
-  const model = clone((await source).scene)
+export async function attachAthlete(root, ready) {
+  // A new replay or doubles seat may draw immediately. Use the cached
+  // skeleton synchronously so its very first frame has the fitted body.
+  const model = clone(sourceModel ?? await source)
   model.rotation.y = Math.PI
   model.updateMatrixWorld(true)
   const meshes = []
@@ -43,11 +46,41 @@ export async function attachAthlete(root) {
   // Deltas are in the athlete's court frame, independent of which end they play.
   // Undo the parent's current world rotation before applying each bind rotation.
   const inverse = q()
-  const inCourt = (bone) => bone.node.getWorldPosition(v()).sub(root.position).applyQuaternion(inverse)
+  // Each solve proceeds from the pelvis outwards, parent before child.
+  // Cache only within that pass. When a joint is adjusted again (shoulder
+  // protraction, limb length or fitted pose), mark its transform stale.
+  const solved = new Set()
+  const local = new T.Matrix4(), xyz = v(), worldRotation = q(), worldScale = v()
+  function startPose() {
+    root.updateWorldMatrix(true, false)
+    solved.clear()
+    solved.add(root)
+  }
+  function world(node) {
+    if (!solved.has(node)) {
+      if (node.parent) world(node.parent)
+      node.updateWorldMatrix(false, false)
+      solved.add(node)
+    }
+    return node.matrixWorld
+  }
+  const position = node => v().setFromMatrixPosition(world(node))
+  const inCourt = bone => position(bone.node).sub(root.position).applyQuaternion(inverse)
+  function placeShoulder(node, point) {
+    node.position.copy(point).applyMatrix4(local.copy(world(node.parent)).invert())
+    solved.delete(node)
+  }
   const pose = (bone, delta) => {
     const node = bone.node
-    const parent = node.parent.getWorldQuaternion(q()).invert()
-    node.quaternion.copy(parent).multiply(root.quaternion).multiply(delta).multiply(bone.rotation)
+    world(node.parent).decompose(xyz, worldRotation, worldScale)
+    node.quaternion.copy(worldRotation.invert()).multiply(root.quaternion).multiply(delta).multiply(bone.rotation)
+    solved.delete(node)
+  }
+  function align(bone, child, rest, from, to) {
+    pose(bone, q().setFromUnitVectors(rest.normalize(), to.clone().sub(from).normalize()))
+    world(bone.node).decompose(xyz, worldRotation, worldScale)
+    child.node.position.setLength(from.distanceTo(to) / worldScale.x)
+    solved.delete(child.node)
   }
   function solve([upper, lower, end], target, pole, size, offhand = false) {
     const a = inCourt(upper)
@@ -74,21 +107,26 @@ export async function attachAthlete(root) {
       .clone()
       .addScaledVector(axis, along)
       .addScaledVector(pole, Math.sqrt(l1 * l1 - along * along))
-    for (const [bone, child, rest, from, to] of [
-      [upper, lower, first, a, joint],
-      [lower, end, second, joint, target],
-    ]) {
-      pose(bone, q().setFromUnitVectors(rest.normalize(), to.clone().sub(from).normalize()))
-      child.node.position.setLength(from.distanceTo(to) / bone.node.getWorldScale(v()).x)
-    }
+    align(upper, lower, first, a, joint)
+    align(lower, end, second, joint, target)
     return joint
   }
   model.visible = false
   root.add(model)
-  return (body, head, limbs, hipYaw, elbowPole, first, lumbarYaw = hipYaw, armScale = 1, legScale = 1) => {
+  const update = (
+    body,
+    head,
+    limbs,
+    hipYaw,
+    elbowPole,
+    first,
+    lumbarYaw = hipYaw,
+    armScale = 1,
+    legScale = 1,
+  ) => {
     model.visible = !first
     if (first) return
-    root.updateWorldMatrix(true, false)
+    startPose()
     inverse.copy(root.quaternion).invert()
     pelvis.node.position.copy(body.position).applyQuaternion(model.quaternion.clone().invert())
     const rotation = (lean, yaw, tilt) => q().setFromEuler(new T.Euler(lean, yaw, tilt, 'YXZ'))
@@ -127,21 +165,39 @@ export async function attachAthlete(root) {
       // the elbow. Always start from bind space to avoid drift over rallies.
       const shoulder = arm[0].node
       shoulder.position.copy(arm[0].local)
+      solved.delete(shoulder)
       if (limbs[i].retraction) {
         const shift = v(0, 0.083, 0.119).multiplyScalar(limbs[i].retraction).applyQuaternion(root.quaternion)
-        const retracted = shoulder.getWorldPosition(v()).add(shift)
-        shoulder.position.copy(shoulder.parent.worldToLocal(retracted))
+        placeShoulder(shoulder, position(shoulder).add(shift))
       }
       const reach = wrist.clone().sub(inCourt(arm[0]))
       const travel = T.MathUtils.clamp(reach.length() - 0.525 * armScale, 0, 0.074)
       if (travel > 0) {
         reach.setLength(travel).applyQuaternion(root.quaternion)
-        const projected = shoulder.getWorldPosition(v()).add(reach)
-        shoulder.position.copy(shoulder.parent.worldToLocal(projected))
+        placeShoulder(shoulder, position(shoulder).add(reach))
       }
       const elbow = solve(arm, wrist, s === 1 ? elbowPole : limbs[i].pole, armScale, s < 0)
       limbs[i].drawLeg(inCourt(leg[0]), knee)
       limbs[i].drawArm(inCourt(arm[0]), elbow, wrist)
     })
   }
+  // An athlete with a fitted shoulder span has different clavicle and
+  // elbow positions. Keep the source skeleton registered to that skin.
+  update.fitArms = (limbs) => {
+    startPose()
+    for (const [
+      i,
+      {
+        arm: [upper, lower, end],
+      },
+    ] of chains.entries()) {
+      const { shoulder, elbow, wrist } = limbs[i].joints
+      const anchor = shoulder.clone().applyQuaternion(root.quaternion).add(root.position)
+      placeShoulder(upper.node, anchor)
+      align(upper, lower, lower.pos.clone().sub(upper.pos), shoulder, elbow)
+      align(lower, end, end.pos.clone().sub(lower.pos), elbow, wrist)
+    }
+  }
+  ready?.(update)
+  return update
 }

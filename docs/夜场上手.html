@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>RALLY · 滨江夜场上手指南</title>
+<style>
+:root{--accent:#d5ff40;--ice:#6ff4ff;--ink:#061323;--muted:#b5cadd;--line:#294866;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;color:#f1f7ff;background:#06111f;font-family:"Microsoft YaHei UI","PingFang SC",system-ui,sans-serif;line-height:1.68}
+a{color:inherit;text-decoration:none}a:focus-visible,summary:focus-visible{outline:3px solid #fff;outline-offset:4px}
+.wrapper{width:min(1160px,91%);margin-inline:auto}header,nav,.actions,footer{display:flex;align-items:center;gap:1rem;flex-wrap:wrap}
+header,footer{justify-content:space-between;padding-block:20px}
+.brand{display:flex;align-items:center;font:italic 1000 24px/1 Arial Black,system-ui;letter-spacing:-1px}
+.brand i,.stripe{display:inline-block;width:31px;height:18px;transform:skewX(-18deg);background:repeating-linear-gradient(90deg,var(--accent) 0 7px,transparent 7px 10px);margin-right:10px}
+nav{font-size:.91rem;gap:clamp(12px,3vw,32px);color:var(--muted);font-weight:700}
+nav a:hover,footer a:hover,.inline:hover{color:var(--accent)}
+.cover{isolation:isolate;position:relative;background:#0a2243;display:grid;align-items:center;min-height:430px;padding:5%;overflow:hidden;box-shadow:0 18px 56px #0004}
+.cover:before,.cover:after{position:absolute;content:"";inset:0;z-index:-1}
+.cover:before{background:url(../assets/rally-night.webp) 82% 53%/cover no-repeat}
+.cover:after{background:linear-gradient(90deg,#031020fc,#071b34ed 25%,#0720418c 48%,transparent 71%),linear-gradient(0deg,#061322aa,transparent 40%)}
+.cover>div{max-width:460px}
+h1,h2,h3,p,figure{margin:0}
+h1,h2,h3{line-height:1.28;text-wrap:balance}
+h1{font-size:clamp(48px,6.6vw,82px);font-weight:1000;letter-spacing:-.05em;font-style:italic;margin:12px 0 18px}
+h2{font-size:clamp(26px,3.1vw,41px);font-weight:900;letter-spacing:-.035em}
+h3{font-size:21px;margin-bottom:10px}
+p,li{color:var(--muted);text-wrap:pretty}p b,li b{color:#fff}
+.cover p{font-size:clamp(16px,1.47vw,19px);color:#e0edff;max-width:23em}
+.label,.number{display:block;font-size:13px;letter-spacing:.13em;line-height:1.45;font-weight:900;color:var(--accent);margin:0 0 12px}
+.number{color:var(--ice);display:inline-flex;gap:13px;align-items:center}
+.number:before{content:"";display:inline-block;width:30px;height:3px;background:var(--ice)}
+.actions{margin-top:25px;gap:12px}
+.cta,.secondary{display:inline-flex;align-items:center;gap:18px;min-height:46px;background:var(--accent);color:#061922;padding:12px 24px;font-weight:900;line-height:1.4;border-radius:4px;clip-path:polygon(9px 0,100% 0,calc(100% - 9px) 100%,0% 100%)}
+.secondary{background:#183e60;color:#f2fbff}
+.cta:hover,.secondary:hover{background:#fff;color:#0c2642}
+.cta:focus-visible,.secondary:focus-visible{outline:0;box-shadow:inset 0 0 0 5px #00bbff}
+.inline{color:var(--ice);font-weight:800;padding:10px 0;display:inline-block}
+section{padding-block:clamp(38px,6vw,76px);border-bottom:1px solid var(--line)}
+.two,.trio,.images,.hands,.review{display:grid;gap:clamp(18px,3vw,42px);align-items:center}
+.two{grid-template-columns:0.82fr 1.32fr}.two>*,.trio>*,.review>*,.images>*,.hands>*{min-width:0}
+.intro{margin-top:13px;max-width:40em}
+ol{padding-left:1.65rem;margin:1.4rem 0 1rem}
+li{padding-left:4px;margin-block:.6rem}li::marker{font-weight:900;color:var(--accent)}
+figure img{display:block;width:100%;height:auto;border:1px solid #274562;border-radius:8px}
+figure a{display:block}
+figure a:hover img{border-color:var(--ice)}
+figcaption{font-size:13px;margin-top:8px;color:#9db8cc}
+.hands{grid-template-columns:1.2fr 1fr;margin-top:36px}
+details{border-top:1px solid var(--line);padding:12px 0}
+summary{cursor:pointer;color:var(--ice);font-weight:800;min-height:34px;padding-top:4px}
+details p{margin:.45em 0;line-height:1.93}
+kbd{font:700 13px system-ui;white-space:nowrap;background:#193652;border:1px solid #3d5c7b;border-radius:4px;color:#f5fbff;padding:.15em .42em;margin-inline:1px;box-shadow:0 2px #0b1829}
+.trio{grid-template-columns:repeat(3,1fr);margin-top:28px;align-items:stretch}
+.trio article{display:flex;flex-direction:column;align-items:start;border-top:3px solid var(--ice);padding:24px;background:linear-gradient(140deg,#122e49,#0c1d31)}
+.trio article:nth-child(2){border-color:#ffb274}.trio article:nth-child(3){border-color:var(--accent)}
+.trio p{padding-bottom:10px}.trio a{margin-top:auto}
+.review{grid-template-columns:.93fr 1fr}.images{grid-template-columns:2fr .78fr;gap:12px}
+.tip{padding:14px 18px;background:#0e263b;border-left:3px solid #fcb677;margin-top:22px;font-size:.95em}
+footer{color:var(--muted);font-size:14px;padding-bottom:38px}
+@media(max-width:930px){
+ .two,.hands,.review{grid-template-columns:1fr;align-items:start}.cover{min-height:370px}
+ .trio{grid-template-columns:1fr;gap:14px}.trio article{padding:20px}
+ .hands figure{order:2}.review .images{order:2}.images{max-width:680px}.trio p{padding-bottom:0}
+}
+@media(max-width:660px){
+ header{gap:14px;padding-block:18px}nav{width:100%;justify-content:space-between;font-size:14px}
+ .wrapper{width:92%}.cover{min-height:0;padding:clamp(154px,49vw,285px) 18px 24px}
+ .cover:before{background-size:100% auto;background-position:top center}
+ .cover:after{background:linear-gradient(0deg,#071b33 0%,#071b33 calc(100% - 59vw),transparent calc(100% - 34vw))}
+ h1{font-size:clamp(38px,10vw,57px);margin-block:8px 14px}.cover p{font-size:15px}
+ .cover .actions{gap:6px}.cover .secondary,.cover .cta{font-size:15px;padding-inline:18px}
+ p,li{font-size:15px}h2{font-size:27px}.hands{margin-top:20px}.images{gap:7px}
+}
+@media(max-width:370px){.cover{padding-inline:14px}.cover .actions a{width:100%;justify-content:center}nav{font-size:13px;gap:7px}}
+@media print{body{background:#fff;color:#0c2642}p,li,p b,li b,.label,.number,figcaption{color:#0c2642}article,figure,details{break-inside:avoid}nav,.actions{display:none}.cover{padding:0;min-height:0;background:#fff}.cover:before,.cover:after{display:none}.cover p{color:#0c2642}.trio article,.tip{background:#fff}}
+</style>
+</head>
+<body id="top">
+<header class="wrapper">
+  <a class="brand" href="../index.html" aria-label="RALLY 游戏首页"><i></i>RALLY</a>
+  <nav aria-label="指南目录"><a href="#doubles">搭档双打</a><a href="#controls">挥拍操作</a><a href="#drills">专项练习</a><a href="#replay">赛后复盘</a></nav>
+</header>
+<main class="wrapper">
+  <div class="cover">
+    <div>
+      <span class="label">RALLY　/　夜场上手指南</span>
+      <h1>滨江夜场</h1>
+      <p>第一局，试试让搭档先发。看清记分牌下的轮次，等对手把球回过来，下一拍就交给你。</p>
+      <div class="actions">
+        <a class="cta" href="../index.html#try=duo">和宿傩组队 ↗</a>
+        <a class="secondary" href="../index.html">进入首页</a>
+      </div>
+    </div>
+  </div>
+  <section id="doubles">
+    <div class="two">
+      <div>
+        <span class="number">01　/　DOUBLES</span>
+        <h2>两个人，轮流接一拍</h2>
+        <ol>
+          <li>从<b>人机对战 → 搭档练习</b>进入。你是 A1，点 A2 头像可以换搭档。上方组队按钮已选好两面宿傩，A2 先发。</li>
+          <li>独自练习选<b>单人开赛</b>，由电脑操控搭档。两人坐在同一台电脑前，选<b>同屏双打</b>，给 2P 选键盘或手柄。</li>
+          <li>A2 发给 B2，B2 回给你。轮到你时按住正手或反手，球弹起后松开。出拍后让开球台，等搭档接下一拍。</li>
+        </ol>
+        <p>只想跟某位球员单挑？可以指定难度、先发方，甚至和同角色过招。</p>
+        <a class="inline" href="../index.html#try=rival">自选单打对手 ↗</a>
+      </div>
+      <figure>
+        <a href="night/lineup.png"><img src="night/lineup.png" width="1280" height="720" alt="搭档练习已选中 A2 两面宿傩，标准难度和 A2 先发"></a>
+        <figcaption>点图可放大。进阵容页后还能修改选择，开赛时才记住这套阵容。</figcaption>
+      </figure>
+    </div>
+    <p class="tip"><b>想用两台设备？</b> 在同一个局域网预览地址下，用不同昵称进入「联机对战」，创建双打房间。好友第一个加入后，房主选难度并邀请，好友确认即可组队打两名电脑。也可等另外两人加入，打四人双打。直接打开本地文件时，房间限同一浏览器的不同窗口。</p>
+  </section>
+  <section id="controls">
+    <span class="number">02　/　CONTROLS</span>
+    <h2>先站到位，再迎着球挥拍</h2>
+    <p class="intro">第一次玩可以先开着发球辅助和接球提示。白色虚圈帮你瞄准，来球一侧的落点圈帮你走位。球快到身前时，再做最后一小段上刷或下切。</p>
+    <div class="hands">
+      <figure>
+        <a href="night/team.png"><img src="night/team.png" width="1366" height="768" alt="同屏双打的左上角显示 2P 发球，下一拍 B2 接发，然后轮到 1P"></a>
+        <figcaption>左上角按顺序显示四名球员。战术暂停要在两分之间使用，联机时打开菜单仍会计时。</figcaption>
+      </figure>
+      <div>
+        <details open><summary>电脑　/　1P</summary>
+          <p><kbd>W A S D</kbd> 走位，双击方向后按住可快移。短按空格抛球，鼠标左键正手，右键或 <kbd>F</kbd> 反手。移动鼠标调整方向，蓄力后松开击球。</p>
+          <p><kbd>Q</kbd> <kbd>E</kbd> 换发球或招式，<kbd>C</kbd> 发动技能，短按 <kbd>R</kbd> 回正视角。按住 <kbd>Alt</kbd> 释放鼠标，<kbd>Esc</kbd> 打开菜单。</p>
+        </details>
+        <details><summary>同屏键盘　/　2P</summary>
+          <p><kbd>I J K L</kbd> 走位，出拍时左右选落点、前后加旋。<kbd>↑</kbd> 抛球、起跳或质疑，<kbd>←</kbd> 正手，<kbd>→</kbd> 反手，<kbd>↓</kbd> 技能。<kbd>U</kbd> <kbd>O</kbd> 切换发球或招式。</p>
+          <p>若 1P 自定义键位发生冲突，以开赛前的按键表为准。暂停后可在「2P 设备与按键」查看和切换。</p>
+        </details>
+        <details><summary>手机　/　摇杆滑屏</summary>
+          <p>左下摇杆走位。上半屏长按约 0.35 秒抛球，左边反手、右边正手。按下的位置决定用哪只手，滑过中线也不会切换。上滑加上旋，下滑加下旋，横扫加侧旋，松开挥拍。</p>
+          <p>把手机转成横屏可看清更多场地。按键大小、位置和透明度可以分横屏和竖屏保存。</p>
+        </details>
+        <details><summary>标准映射手柄　/　1P 或 2P</summary>
+          <p>接好后按一下按键，让浏览器识别手柄。左摇杆移动，右摇杆瞄准加旋，<kbd>RT</kbd> 正手，<kbd>LT</kbd> 反手。<kbd>A</kbd> 抛球、起跳或质疑，<kbd>X</kbd> 回中，<kbd>Y</kbd> 技能。</p>
+        </details>
+        <a class="inline" href="../index.html#try=feel">试挥几拍，调整手感 ↗</a>
+      </div>
+    </div>
+  </section>
+  <section id="drills">
+    <span class="number">03　/　PRACTICE</span>
+    <h2>今天先练哪一拍？</h2>
+    <div class="trio">
+      <article>
+        <h3>发到指定的格子</h3>
+        <p>在「训练营」选九宫挑战。一轮九球，先瞄准目标格，再试着压进靶心。连续命中有加分，满分 1,610。每日路线按本机日期更新。</p>
+        <a class="inline" href="../index.html#try=precision">开始九宫挑战 ↗</a>
+      </article>
+      <article>
+        <h3>落后两个赛点</h3>
+        <p>在「人机对战」选好难度，点「绝境反击」从 8∶10 接发。先把球稳稳接上台，追到 10 平后每分换发，要领先两分才能赢。</p>
+        <a class="inline" href="../index.html#try=pressure">进入决胜时刻 ↗</a>
+      </article>
+      <article>
+        <h3>找准触球时机</h3>
+        <p>在动作对照页切换正反手，停在触球帧。观察球拍和身体的位置，再回到教学跟着动作练。手容易甩过头时，先试试「稳落点」。</p>
+        <a class="inline" href="../compare.html">逐帧看动作 ↗</a>
+      </article>
+    </div>
+  </section>
+  <section id="replay">
+    <div class="review">
+      <div class="images">
+        <figure><a href="night/placement.png"><img src="night/placement.png" width="800" height="600" alt="落点复盘中点选一拍后，右边显示球距边线的距离和回看这球按钮"></a><figcaption>点选落点，跳到这一拍。</figcaption></figure>
+        <figure><a href="night/return.png"><img src="night/return.png" width="390" height="844" alt="手机来球加练，虚线显示路线，按送一球后重接这一拍"></a><figcaption>重接五球。</figcaption></figure>
+      </div>
+      <div>
+        <span class="number">04　/　REPLAY</span>
+        <h2>把丢掉的那一分打回来</h2>
+        <p class="intro">第一次进录像馆，点<b>示范局</b>看小蓝和宿傩的 15 分双打。第 14 分有一段 18 拍相持，切到这一分，点「练这球」就能自己接第 16 拍的来球。</p>
+        <p class="intro">在本局复盘看最长回合、峰值球速和落点图。回放可拖动镜头，换到俯视看线路，切到侧面看触球高度。暂停后用左右键逐帧查看。</p>
+        <p class="intro">选中单分后，点<b>练这球</b>可重接最后一颗轮到你的上台球。想换几种来球，点整局回放的<b>练失分</b>。有合适来球时才会显示对应按钮，加练不改原比分。</p>
+        <p class="intro">开启自动保存后，录像馆保留最近五局，另有五个收藏位。重要录像请下载 <b>.rally</b> 文件，生涯进度请用「导出存档」单独备份。</p>
+        <a class="inline" href="../index.html#try=library">打开本机录像馆 ↗</a>
+      </div>
+    </div>
+  </section>
+  <section>
+    <span class="number">05　/　QUICK START</span>
+    <h2>下一局，直接按 P</h2>
+    <p class="intro">首页按 <kbd>P</kbd> 沿用已选难度和局数开一场自由练习。途中回到首页，看到「续打」时按 <kbd>R</kbd> 可以接着打。只暂存一场练习，刷新或关闭页面后会清空。</p>
+    <p class="intro">画面吃力时，暂停后打开「画质与帧率」试试「流畅优先」。小屏幕看不清球时，打开「高对比球环」。不习惯镜头晃动时，打开「减少动态效果」。</p>
+    <div class="actions"><a class="cta" href="../index.html">进入游戏 ↗</a><a class="inline" href="#top">返回顶部 ↑</a></div>
+  </section>
+</main>
+<footer class="wrapper"><span>RALLY　/　滨江夜场　·　本机试玩</span><span>解压完整文件夹后，用支持 WebGL 2 的浏览器打开。</span></footer>
+</body>
+</html>

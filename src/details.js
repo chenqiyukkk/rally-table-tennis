@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { mesh, PI } from './arena.js'
+import { indexedCopy, mesh, PI } from './arena.js'
 import { R } from './physics.js'
 import { normalizeEquipment } from './equipment.js'
 import { buildRacket } from './racket.js'
@@ -39,7 +39,7 @@ export function combine(p) {
   for (const part of p.children) {
     if (!part.isMesh) continue
     part.updateMatrix()
-    const g = part.geometry.index ? part.geometry.toNonIndexed() : part.geometry.clone()
+    const g = indexedCopy(part.geometry)
     g.applyMatrix4(part.matrix)
     const colors = new Float32Array(3 * g.attributes.position.count)
     for (let i = 0; i < colors.length; i += 3) part.material.color.toArray(colors, i)
@@ -71,18 +71,25 @@ export function createGrip(bat, skin) {
     pinch(amount) {
       if (current.hand) current.hand.morphTargetInfluences[0] = amount
     },
-    equip(config) {
+    equip(config, fittedHand = null) {
       const equipment = config ?? stock
       const jpen = equipment.blade === 'jpen'
-      if (current?.jpen !== jpen) {
+      // Keep a separate fitted palm per seat and blade. Its morph weights
+      // and material must not leak to the ordinary grip or another player.
+      const key = fittedHand ?? jpen
+      if (current?.key !== key) {
         if (current) bat.remove(current.root)
-        if (!models.has(jpen)) {
+        if (!models.has(key)) {
           const root = new T.Group()
           const dress = buildRacket(root, jpen, combine)
-          const hand = skin && heldGrip(root, skin, jpen ? penholdHand : playingHand)
-          models.set(jpen, { jpen, root, hand, dress })
+          const hand = fittedHand?.clone() ?? (skin && heldGrip(root, skin, jpen ? penholdHand : playingHand))
+          if (fittedHand) {
+            hand.name = 'Grip'
+            root.add(hand)
+          }
+          models.set(key, { key, jpen, root, hand, dress })
         }
-        current = models.get(jpen)
+        current = models.get(key)
         bat.add(current.root)
         grip.pinch(0)
       }

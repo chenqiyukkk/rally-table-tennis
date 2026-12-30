@@ -2,7 +2,11 @@ import { chromium } from 'playwright-core'
 import { build } from 'esbuild'
 import { writeFile } from 'node:fs/promises'
 import { athletes } from '../src/characters.js'
-if (process.argv.slice(2).some(id => /^striker(-shot)?$/.test(id))) await import('../tests/trial-profile.js')
+import { paintedPlayers } from '../src/card-art.js'
+const anime = process.argv.includes('--anime')
+const cel = process.argv.includes('--cel')
+const requested = process.argv.slice(2).filter(name => name !== '--cel' && name !== '--anime')
+if (requested.some(id => /^striker(-shot)?$/.test(id))) await import('../tests/trial-profile.js')
 
 // Render menu portraits from the same mesh and pose solver as the game.
 const bundle = await build({
@@ -14,7 +18,7 @@ const bundle = await build({
     import { handedness } from './src/characters.js'
     import { normalizeEquipment } from './src/equipment.js'
     const scene = new T.Scene()
-    const update = makeAthlete(scene,false)
+    const update = makeAthlete(scene,false,()=>${anime ? "'anime'" : cel ? "'cel'" : "'classic'"})
     const key = new T.DirectionalLight(0xfff1e8,2.65)
     key.position.set(-2,4,-4)
     const rim = new T.DirectionalLight(0xa5d4ff,3.25)
@@ -67,13 +71,15 @@ try {
   const page = await browser.newPage()
   await page.addScriptTag({ content: bundle.outputFiles[0].text })
   await page.waitForSelector('html[data-athlete]', { state: 'attached' })
+  if (cel || anime) await page.waitForSelector('html[data-xiaolan=ready]', { state: 'attached' })
   // The full-height Sukuna poster comes from the art pack. Only the roster
   // close-up is rendered here. Trial portraits require an explicit request.
   for (const name of [...Object.keys(athletes), 'ma-shot', 'fan-shot', 'captain-shot', 'heart-shot', 'xiaozhan-shot', 'gibbon-shot', 'dazuo-shot', 'liuge-shot', 'gojo-shot', ...(athletes.striker ? ['striker-shot'] : [])]) {
-    if (process.argv.length > 2 && !process.argv.slice(2).includes(name)) continue
+    if (requested.length && !requested.includes(name)) continue
     const id = name.split('-')[0]
+    if ((cel || anime) && !paintedPlayers.includes(id)) continue
     const url = await page.evaluate((args) => window.card(...args), [athletes[id].track === 1, name.endsWith('-shot'), id])
-    await writeFile('assets/' + name + '.webp', Buffer.from(url.split(',')[1], 'base64'))
+    await writeFile('assets/' + (anime ? 'anime-' : cel ? 'cel-' : '') + name + '.webp', Buffer.from(url.split(',')[1], 'base64'))
   }
 } finally {
   await browser.close()

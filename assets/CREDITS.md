@@ -1,5 +1,9 @@
 # RALLY 资源与许可
 
+## 滨江夜场
+
+首页的 `rally-night.webp` 是本次用 ImageGen 生成的原创球馆插画。场内夜景由游戏在本地绘制。`night-match.js` 仅封装本机生成的双打示范录像，内容为游戏内自动控制器的 15 分对打。原始录像以 gzip 压缩后转为 Base64，用于直接打开文件时的按需载入。没有录入玩家账号、聊天或麦克风内容。
+
 ## 球员
 
 [Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox) 的 m301 模型，Copyright (c) 2020 Microsoft，使用 [MIT 许可](Rocketbox-LICENSE.txt)。本项目采用 [Male Athlete 02 的 GLB 版本](https://models.codelove.in/models/sports-male-02/)，保留原始文件 athlete.glb。游戏仅使用内部骨架和关节比例，火柴人头部、躯干与四肢为程序生成的三维网格。菜单头像 ma.webp、fan.webp 和主画面 ma-shot.webp、fan-shot.webp 由同一套模型渲染，可用本机 Chrome 执行 `node tools/portraits.mjs` 更新。

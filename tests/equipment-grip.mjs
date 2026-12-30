@@ -17,7 +17,11 @@ try {
   const page = await browser.newPage()
   page.on('pageerror', e => console.error(e))
   await page.setContent('<!doctype html><html lang="zh-CN"><body></body></html>')
+  const style = process.argv.includes('--anime') ? 'anime' : process.argv.includes('--cel') ? 'cel' : 'classic'
+  const cel = style !== 'classic'
+  if (cel) await page.evaluate(mode => { document.documentElement.dataset.renderStyle = mode }, style)
   await page.addScriptTag({ content: bundle.outputFiles[0].text })
+  if (cel) await page.waitForSelector('html[data-xiaolan="ready"]', { state: 'attached', timeout: 8000 })
   await page.waitForSelector('html[data-athlete="stick"][data-opponent="stick"]', { state: 'attached' })
   const { runs, screens } = await page.evaluate(capture => window.verifyEquipmentGrip(capture), !!process.env.CAPTURE)
   if (screens) {

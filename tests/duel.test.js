@@ -129,6 +129,34 @@ test('a preselected receive clears on release, focus loss or settings and cannot
   }
 })
 
+test('opening settings during a review clears movement on that seat even if keyup never arrives', () => {
+  const m = new Match(['ma','fan','ma','fan'])
+  for (let i = 0; i < 4; i++) m.input(i, { op: 'down', v: 'KeyD' })
+  m.current.review = { time: 0 }
+  for (let i = 0; i < 4; i++) {
+    assert.ok(m.games[i].keys.has('KeyD'))
+    m.input(i, { op: 'pause', v: true })
+    assert.equal(m.games[i].keys.size, 0, 'stale key in seat ' + i)
+  }
+  assert.ok(m.current.review, 'settings never dismiss the review itself')
+})
+
+test('a full input reset drops a charged toss and a buffered stroke', () => {
+  const g = new Match().current
+  g.beginToss()
+  assert.notEqual(g.charging, null)
+  g.stopInput()
+  g.releaseToss()
+  assert.equal(g.phase, 'ready')
+  g.phase = 'play'
+  g.receiver = g.remaining = 1
+  g.press(-1)
+  g.release(-1)
+  assert.ok(g.queue)
+  g.stopInput()
+  assert.equal(g.queue, null)
+})
+
 test('server clock changes within the step across the toss and first strike', () => {
   for (const interval of [0.1, 0.025, 0.01]) {
     const m = new Match()

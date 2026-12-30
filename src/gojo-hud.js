@@ -1,6 +1,7 @@
 import { blueSkill, redSkill, purpleSkill, sixEyesSkill } from './characters.js'
 import { bindingLabel, bindingVersion } from './keybindings.js'
 import { skillColor, skillIcon } from './skill-icons.js'
+import { myReturn } from './doubles.js'
 
 export function skillBinding(skill) {
   if (skill.key) return bindingLabel(skill.key)
@@ -46,7 +47,7 @@ export function setupGojoDock(cast, touch) {
   let lastVersion
   return game => {
     const state = game.gojo
-    const active = game.sixEyes && game.receiver === 1
+    const active = game.sixEyes && myReturn(game)
     eye.classList.toggle('lit', active)
     const rate = active ? (game.ballRate ?? 1).toFixed(2) + '×' : ''
     if (eye.dataset.rate !== rate) {

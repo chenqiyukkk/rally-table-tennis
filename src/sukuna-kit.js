@@ -1,3 +1,4 @@
+import { updateClothNormals } from './cloth-normals.js'
 import * as T from 'three'
 import { mesh, texture } from './arena.js'
 import { form, combine, sweep } from './details.js'
@@ -138,7 +139,7 @@ function hem(parent,limbs) {
       }
     }
     pos.needsUpdate=true
-    geo.computeVertexNormals()
+    updateClothNormals(geo)
   }
 }
 
@@ -176,7 +177,24 @@ function manicure(limbs,bat) {
   })
   const right=new T.Group()
   right.name='SukunaNails'
-  for(let i=0;i<5;i++)form(right,cuff,[0,0,0],[.0068,.0057,.0022])
+  // All five details translate linearly with the grip. Keep both endpoints
+  // in one morph target so the fill and contour each need only one draw.
+  function nailPose(pinch) {
+    const group=new T.Group()
+    const nail=(x,y,z)=>form(group,cuff,[x,y,z],[.0068,.0057,.0022])
+    nail(.036-.004*pinch,.077,.023)
+    nail(.003,.045+pinch*.023,-.027)
+    for(let i=0;i<3;i++){
+      const f=pinch*(.43+i*.285)
+      nail(-.003+f*.043,.023-i*.019-f*.008,-.025+f*.009)
+    }
+    combine(group)
+    return group.children[0]
+  }
+  const detail=nailPose(0)
+  detail.geometry.morphAttributes.position=[nailPose(1).geometry.attributes.position]
+  detail.updateMorphTargets()
+  right.add(detail)
   bat.add(right)
   let grip
   return {
@@ -188,13 +206,7 @@ function manicure(limbs,bat) {
       right.visible=!pen
       if(pen)return
       if(!grip || grip.parent?.parent!==bat)grip=bat.getObjectByName('Grip')
-      const pinch=grip?.morphTargetInfluences?.[0]??0
-      right.children[0].position.set(.036-.004*pinch,.077,.023)
-      right.children[1].position.set(.003,.045+pinch*.023,-.027)
-      for(let i=0;i<3;i++){
-        const f=pinch*(.43+i*.285)
-        right.children[i+2].position.set(-.003+f*.043,.023-i*.019-f*.008,-.025+f*.009)
-      }
+      detail.morphTargetInfluences[0]=grip?.morphTargetInfluences?.[0]??0
     }
   }
 }

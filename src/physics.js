@@ -36,25 +36,47 @@ function bounce(b) {
   b.side *= 0.82
 }
 // Integrate up to the exact crossing, including the small remainder after a bounce.
-export function advance(b, t) {
+export function advance(b, t, impact) {
   const y = b.y,
     z = b.z,
-    x = b.x
+    x = b.x,
+    vx = b.vx, vy = b.vy, vz = b.vz
   fly(b, t)
   // A scoop from below the table must lift past the apron before
   // crossing the edge. The ball cannot rise through the playing surface.
   if (y < H + R && b.y < H + R && b.vy > 0 &&
-      (Math.abs(x) > W || Math.abs(z) > L) && Math.abs(b.x) <= W && Math.abs(b.z) <= L)
+      (Math.abs(x) > W || Math.abs(z) > L) && Math.abs(b.x) <= W && Math.abs(b.z) <= L) {
+    if (impact) impact.y = null
     return 'long'
+  }
   if (z * b.z <= 0 && z !== 0) {
     const f = z / (z - b.z)
     const crossing = mix(y, b.y, f)
-    if (Math.abs(mix(x, b.x, f)) < W + 0.1525 + R && crossing < NET + R) {
+    const px = mix(x, b.x, f)
+    if (Math.abs(px) < W + 0.1525 + R && crossing < NET + R) {
+      // Only travel at full speed up to the net. At high shot speeds even
+      // one 240 Hz step can otherwise freeze the ball far behind the mesh.
+      b.x = px
+      b.y = crossing
+      b.z = 0
+      b.vx = mix(vx, b.vx, f)
+      b.vy = mix(vy, b.vy, f)
+      b.vz = mix(vz, b.vz, f)
+      if (impact) {
+        impact.x = px
+        impact.y = crossing
+        impact.z = 0
+        impact.vz = b.vz
+      }
       if (crossing < NET - R * 0.45) return 'net'
       b.vz *= 0.52 + 0.35 * clamp((crossing - NET) / R, 0, 1)
       b.vx *= 0.76
       b.vy = Math.max(0.18, b.vy * 0.32 + 0.45)
-      b.y = Math.max(b.y, NET + R)
+      b.y = NET + R
+      const before = (1 - .34 * t * f) / (1 - .34 * t)
+      b.top *= before
+      b.side *= before
+      fly(b,t*(1-f))
       return 'clipnet'
     }
   }
@@ -62,6 +84,9 @@ export function advance(b, t) {
     const f = (y - H - R) / (y - b.y)
     const px = mix(x, b.x, f),
       pz = mix(z, b.z, f)
+    // Preserve the real crossing for both out balls and service rulings.
+    // Even one step's remainder can carry the ball across the centre line.
+    if (impact) { impact.x = px; impact.y = H + R; impact.z = pz }
     const edge = Math.max(Math.abs(px) - W, Math.abs(pz) - L)
     if (edge <= R * 0.40) {
       b.x = px
@@ -193,15 +218,16 @@ export function placeServe(p, x, stroke) {
 
 export function predict(ball, receiver, remaining) {
   const b = { ...ball }
+  const impact = {}
   let landing = null,
     samples = [],
     event = ''
   for (let i = 1; i <= 540; i++) {
-    event = advance(b, dt)
+    event = advance(b, dt, impact)
     if (event === 'net') break
     if (event === 'table' || event === 'edge') {
       if (--remaining < 0) break
-      if (!remaining) landing = { ...b }
+      if (!remaining) landing = { ...b, x:impact.x, y:impact.y, z:impact.z }
     }
     if (b.y <= R || (remaining && event === 'long')) break
     if (!remaining && b.z * receiver > 0 && i % 3 === 0) samples.push({ ...b, t: i * dt })

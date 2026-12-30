@@ -1,4 +1,7 @@
-const mode = match => match.rated ? '排位赛' : match.random ? '随机匹配' : '好友约战'
+const mode = match => match.coop != null ? '合作双打' : match.doubles ? '四人双打' : match.rated ? '排位赛' : match.random ? '随机匹配' : '好友约战'
+const teamName = (match, team) => match.doubles
+  ? match.players[team] + ' / ' + match.players[team + 2]
+  : match.players[team]
 const seatLabel = seat => (seat < 4 ? '左' : '右') + (seat % 4 + 1)
 const local = location.protocol === 'file:'
 
@@ -50,7 +53,7 @@ const hallMarkup = `
 const watchMarkup = `
   <div class="watch-strip"><b id="watchFirst"></b><strong id="watchScore"></strong><b id="watchSecond"></b></div>
   <div id="watchStatus"></div>
-  <div id="watchPlayers" aria-hidden="true"><span></span><span></span></div>
+  <div id="watchPlayers" aria-hidden="true"></div>
   <div class="watch-dock">
     <div id="watchNotice" role="status"></div>
     <div id="seatMap" role="group" aria-label="观众席" hidden>
@@ -131,7 +134,7 @@ export function createHallUI({ send, close, play, logout }) {
           <b></b><strong></strong><b></b><strong></strong>
           <span class="hall-enter">观战 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></span>`
         item.onclick = () => send('watch', row.id)
-        item.querySelectorAll('b').forEach((el, i) => label(el, row.players[i]))
+        item.querySelectorAll('b').forEach((el, i) => label(el, teamName(row, i)))
         matches.append(item)
       }
       item.querySelector('.hall-type').textContent = mode(row) + (row.paused ? ' · 暂停' : '')
@@ -214,11 +217,14 @@ export function createHallUI({ send, close, play, logout }) {
   function score(game) {
     if (!watching) return
     const value = game.score.join(' ∶ ')
-    const status = game.timeout ? '暂停中' : game.review ? '鹰眼回放' : game.phase === 'over' ? '比赛结束'
-      : game.phase === 'play' ? mode(watching) + ' · 第 ' + game.rally + ' 拍' : mode(watching)
     const serving = (game.phase === 'ready' || game.phase === 'toss') && !game.timeout && !game.review
-    $('watchFirst').classList.toggle('serving', serving && game.server === 1)
-    $('watchSecond').classList.toggle('serving', serving && game.server === -1)
+    let status = game.timeout ? '暂停中' : game.review ? '鹰眼回放' : game.phase === 'over' ? '比赛结束'
+      : game.phase === 'play' ? mode(watching) + ' · 第 ' + game.rally + ' 拍' : mode(watching)
+    if (game.doubles && (serving || (game.phase === 'play' && !game.timeout && !game.review)))
+      status += ' · ' + watching.players[game.doubles.active] + (serving ? ' 发球' : ' 接球')
+    const team = game.doubles ? game.doubles.server % 2 : game.server === 1 ? 0 : 1
+    $('watchFirst').classList.toggle('serving', serving && team === 0)
+    $('watchSecond').classList.toggle('serving', serving && team === 1)
     tags.hidden = !(game.phase === 'ready' && !game.review && !game.timeout)
     if ($('watchScore').textContent !== value) $('watchScore').textContent = value
     if ($('watchStatus').textContent !== status) $('watchStatus').textContent = status
@@ -238,9 +244,9 @@ export function createHallUI({ send, close, play, logout }) {
       watching = data.watching
       document.body.classList.add('watching')
       panel.hidden = false
-      label($('watchFirst'), watching.players[0])
-      label($('watchSecond'), watching.players[1])
-      watching.players.forEach((name, i) => label(tags.children[i], name))
+      label($('watchFirst'), teamName(watching, 0))
+      label($('watchSecond'), teamName(watching, 1))
+      tags.replaceChildren(...watching.players.map(name => element('span', name)))
       score({ score: watching.score, timeout: watching.paused })
       audience(Array(8).fill(null), watching.viewers)
       toggle.focus({ preventScroll: true })

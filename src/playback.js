@@ -3,11 +3,15 @@ import { diveTiming } from './motion.js'
 import { advanceActions, emotes } from './emotes.js'
 import { sixEyesRate } from './gojo.js'
 import { bufferBrush, rallyChargeSeconds } from './game.js'
+import { resilienceSkill } from './characters.js'
+import { myReturn, serverKey } from './doubles.js'
 
-const seats = ['human', 'ai']
+const seats = ['human', 'ai', 'partner', 'rivalPartner']
+const nestedFields = [...seats, 'partnerCondition', 'rivalPartnerCondition']
+const casters = ['gojo', 'rivalGojo', 'partnerGojo', 'rivalPartnerGojo']
 const syncedFields = [
-  'human', 'ai', 'ball', 'held', 'queue', 'charging',
-  'gojo', 'rivalGojo', 'review', 'diveCut', 'time', 'clock', 'elapsed',
+  ...seats, 'ball', 'held', 'queue', 'charging',
+  ...casters, 'review', 'diveCut', 'time', 'clock', 'elapsed',
 ]
 
 // Apply only fields carried by a delta so Game setters (athleteId, equipment)
@@ -27,7 +31,7 @@ function decodeSnapshot(previous, packet) {
   const next = { ...previous, ...packet.patch }
   const changes = packet.changes
   if (!changes) return next
-  for (const key of seats) {
+  for (const key of nestedFields) {
     if (changes[key]) next[key] = { ...previous[key], ...changes[key] }
   }
   if (changes.conditions)
@@ -73,14 +77,25 @@ export class Playback {
   // the ball, declares contact and emits sounds and scoring events.
   previewInput(g, op, hand, motion, now) {
     const s = this.snapshot
-    if (!s?.gojo || s.receiver !== 1 || s.phase !== 'play' || g.spectating || g.waiting ||
+    if (!s || !myReturn(s) || s.phase !== 'play' || g.spectating || g.waiting ||
         g.timeout || g.review || g.diveCut != null || g.recovering || g.shouting) return
     const pending = this.preview ?? s
     const until = now + clamp((g.pingMs ?? 100) + 100, 180, 350)
-    if (op === 'cancel' || op === 'pause') {
-      this.preview = { until, held: null, queue: null }
+    if (op === 'cancel' || (op === 'pause' && hand === true)) {
+      this.preview = { until, held: null, queue: null, keepQueue: op === 'cancel' && g.isPvp }
     } else if (op === 'press') {
-      const queue = pending.queue ?? s.queue
+      const queue = pending.keepQueue ? s.queue : pending.queue
+      const current = pending.held ?? queue
+      if (current && current.hand !== hand && g.skill === resilienceSkill) {
+        // A correction inherits charged power. Waiting after a release earns
+        // no extra power, and the old hand can still arrive in earlier packets.
+        const duration = queue ? queue.power * rallyChargeSeconds * g.pace :
+          pending.down != null ? (now - pending.down) * g.rate / 1000 : g.time - current.start
+        const down = now - 1000 * duration / g.rate
+        const held = queue ? { hand, start: g.time - duration } : { ...current, hand }
+        this.preview = { until, down, held, queue: null, corrected: true }
+        return
+      }
       if (pending.held || (queue && (!g.sixEyes || queue.hand !== hand))) return
       const old = s.queue?.start ?? s.held?.start
       this.preview = { until, old, down: now, held: { hand, start: g.time }, queue: null }
@@ -89,7 +104,7 @@ export class Playback {
       const power = clamp((now - down) * g.rate / (1000 * rallyChargeSeconds * g.pace), 0, 1)
       const queue = { ...pending.held, power, preview: true }
       bufferBrush(queue, motion)
-      this.preview = { until, old: pending.old, down, held: null, queue }
+      this.preview = { until, old: pending.old, down, held: null, queue, corrected: pending.corrected }
     }
   }
   drawPreview(g, now, elapsed) {
@@ -104,11 +119,12 @@ export class Playback {
     const input = p.held ?? p.queue
     if (!input) {
       g.held = null
-      if (!s.queue) g.human.wind = 0
+      if (!p.keepQueue) g.queue = null
+      if (!g.queue) g.human.wind = 0
       return
     }
     const ack = p.held ? s.held : s.queue
-    if (ack && ack.start !== p.old) {
+    if (ack && (p.corrected ? ack.hand === input.hand : ack.start !== p.old)) {
       if (input.preview) delete input.preview
       // A late echo would otherwise pull the wrist back to its first frame.
       input.start += elapsed * g.rate * 0.4
@@ -145,7 +161,7 @@ export class Playback {
       this.anchorAt = received
       this.prevSnap = null
       this.renderedSnap = null
-      this.posErr.human = this.posErr.ai = null
+      for (const key of seats) this.posErr[key] = null
       this.ballErr = null
       this.lastBall = null
       this.lastShown = null
@@ -161,7 +177,7 @@ export class Playback {
       this.anchorAt = received
       if (!this.prevSnap) this.prevSnap = prev
     }
-    if (this.preview && (!continuous || next.receiver !== 1 || !next.gojo || next.waiting)) this.preview = null
+    if (this.preview && (!continuous || !myReturn(next) || next.waiting)) this.preview = null
     if (next.phase !== 'point' || prev?.phase !== 'point' || next.time < prev.time) this.purpleClock = null
     this.received = received
     this.snapshot = next
@@ -175,7 +191,7 @@ export class Playback {
     // Cover a short network gap here, but keep the original short horizon
     // near contact, during special effects and for all player movement.
     const freeFlight = s.phase === 'play' && s.remaining > 0 && !s.review && s.diveCut == null &&
-      !s.gojo?.field && !s.rivalGojo?.field
+      !casters.some(key => s[key]?.field)
     const horizon = freeFlight ? 0.16 : 0.09
     const age = clamp((now - this.received) / 1000, 0, horizon)
     // The gesture clock always runs in real seconds, including between
@@ -206,7 +222,7 @@ export class Playback {
     }
     // Smooth the caster's pose and the shared ball effect between updates
     // without writing extrapolated time back into the delta baseline.
-    for (const key of ['gojo', 'rivalGojo']) {
+    for (const key of casters) {
       const state = s[key], field = state?.field
       if (!field) continue
       let progress = field.age + age
@@ -329,9 +345,9 @@ export class Playback {
         g.ball.y += t * (g.ball.vy - 4.905 * t)
         g.ball.vy -= 9.81 * t
       } else if (s.phase === 'ready') {
-        const serverKey = s.server === 1 ? 'human' : 'ai'
-        const server = s[serverKey]
-        const serverErr = this.posErr[serverKey]
+        const key = serverKey(s)
+        const server = s[key]
+        const serverErr = this.posErr[key]
         g.ball.x += server.vx * movement + (serverErr ? serverErr.dx : 0)
         g.ball.z += server.vz * movement + (serverErr ? serverErr.dz : 0)
       }

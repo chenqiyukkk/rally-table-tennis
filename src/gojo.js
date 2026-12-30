@@ -7,6 +7,10 @@ import { clamp } from './physics.js'
 // Use the receiver's body axis so a high lob still has to descend into reach.
 function receiver(g) {
   if (g.phase !== 'play' || g.review || g.diveCut != null || g.timeout) return null
+  // A snapshot is team-relative. The server always simulates the ball
+  // from the actual receiver's seat, but a teammate may be watching it.
+  if (g.doubles?.active != null && g.receiver === 1 && g.doubles.active !== g.doubles.seat)
+    return g.partnerGojo && g.partner
   return g.receiver === 1 ? g.gojo && g.human : g.rivalGojo && g.ai
 }
 
@@ -54,8 +58,7 @@ export function endGojoRally(state, scored) {
   state.pending = state.field = null
 }
 
-export function canCast(g, kind, mine = true) {
-  const s = mine ? g.gojo : g.rivalGojo
+export function canCast(g, kind, mine = true, s = mine ? g.gojo : g.rivalGojo) {
   if (!s || g.training || g.phase !== 'play' || g.review || g.timeout || g.diveCut != null) return false
   if (kind === 'purple') return !s.blue && (!s.red || s.pending?.kind === 'red')
   return (kind === 'blue' || kind === 'red') && !s[kind] && s.pending?.kind !== kind
@@ -74,12 +77,26 @@ function drain(c, fraction) {
   return { stamina, morale }
 }
 
-function voidRally(g, mine) {
+function voidRally(g, mine, caster) {
   voidShots(g)
-  const from = mine ? 0 : 1
-  const losses = [drain(g.conditions[from], 0.5), drain(g.conditions[1 - from], 1)]
-  const rival = mine ? g.rivalGojo : g.gojo
-  if (rival) rival.pending = rival.field = null
+  let losses
+  if (g.courtSeats) {
+    const from = g.courtSeats.findIndex(p => p.gojo === caster)
+    const target = (from + 1) % 4
+    losses = []
+    for (const { seat, condition, gojo } of g.courtSeats) {
+      // Reset the entire void point, but charge only the caster and the
+      // player who receives their shots. Losses stay in caster-first order.
+      const loss = drain(condition, seat === from ? 0.5 : seat === target ? 1 : 0)
+      if (seat === from || seat === target) losses[Number(seat === target)] = loss
+      if (gojo && gojo !== caster) gojo.pending = gojo.field = null
+    }
+  } else {
+    const from = mine ? 0 : 1
+    losses = [drain(g.conditions[from], 0.5), drain(g.conditions[1 - from], 1)]
+    const rival = mine ? g.rivalGojo : g.gojo
+    if (rival) rival.pending = rival.field = null
+  }
   if (g.manong) g.manong.shockNext = false
   // Reuse the let path: no normal point events, service change, CPU
   // timeout, series result, passive trigger or between-point recovery.
@@ -91,12 +108,17 @@ function voidRally(g, mine) {
   g.reviewQueued = false
   g.landing = g.plan = null
   g.stopInput()
-  g.queue = null
   for (const p of [g.human, g.ai]) {
     p.vx = p.vz = p.wind = 0
     p.emote = null
   }
   return losses
+}
+
+function announce(g, s, kind, mine) {
+  const event = { mine, kind }
+  if (g.courtSeats) event.seat = g.courtSeats.findIndex(p => p.gojo === s)
+  g.event('gojo', event)
 }
 
 function cast(g, s, kind, mine) {
@@ -113,13 +135,12 @@ function cast(g, s, kind, mine) {
   }
   s.pending = chord ? { kind, age: 0 } : null
   s.field = { kind, age: 0, duration: skill.duration }
-  if (purple) s.field.losses = voidRally(g, mine)
-  if (!chord) g.event('gojo', { mine, kind })
+  if (purple) s.field.losses = voidRally(g, mine, s)
+  if (!chord) announce(g, s, kind, mine)
 }
 
-export function requestCast(g, kind, mine = true) {
-  if (!canCast(g, kind, mine)) return false
-  const s = mine ? g.gojo : g.rivalGojo
+export function requestCast(g, kind, mine = true, s = mine ? g.gojo : g.rivalGojo) {
+  if (!canCast(g, kind, mine, s)) return false
   if (kind === 'purple' || s.pending) cast(g, s, 'purple', mine)
   else if (kind === 'red' || s.red) cast(g, s, kind, mine)
   else s.pending = { kind, age: 0 }
@@ -129,7 +150,8 @@ export function requestCast(g, kind, mine = true) {
 // Input and VFX use elapsed wall time, independent of difficulty. Advance
 // each seat exactly once from the authoritative ball's simulation step.
 export function advanceGojo(g, seconds) {
-  for (const s of [g.gojo, g.rivalGojo]) {
+  const seats = g.courtSeats ?? [g, { gojo: g.rivalGojo }]
+  for (const { gojo: s } of seats) {
     if (!s) continue
     if (s.field) {
       s.field.age += seconds
@@ -141,7 +163,7 @@ export function advanceGojo(g, seconds) {
         if (s.pending.kind === 'blue') cast(g, s, 'blue', s === g.gojo)
         else {
           s.pending = null
-          g.event('gojo', { mine: s === g.gojo, kind: 'red' })
+          announce(g, s, 'red', s === g.gojo)
         }
       }
     }
@@ -164,11 +186,13 @@ function intensity(field, distance) {
 // air, while directional input can still counteract it. Only the ball
 // coordinates rotate on the opposite PvP seat.
 export function fieldForce(g, p, response, mirror = 1) {
-  if (!g.gojo?.field && !g.rivalGojo?.field) return
+  if (g.courtSeats ? !g.courtSeats.some(seat => seat.gojo?.field) : !g.gojo?.field && !g.rivalGojo?.field) return
   const dx = mirror * g.ball.x - p.x, dz = mirror * g.ball.z - p.z
   const height = Math.max(0, g.ball.y - 1.8)
   const distance = Math.hypot(dx, dz, height)
-  const speed = intensity(g.gojo?.field, distance) + intensity(g.rivalGojo?.field, distance)
+  const speed = g.courtSeats
+    ? g.courtSeats.reduce((sum, seat) => sum + intensity(seat.gojo?.field, distance), 0)
+    : intensity(g.gojo?.field, distance) + intensity(g.rivalGojo?.field, distance)
   if (!speed) return
   // A straight retreat can line up the next contact farther down the same
   // path. Bias red away from the side of the ball without inventing a

@@ -1,6 +1,27 @@
 import { clamp, mix } from './physics.js'
 
 export const brushWindow = 0.105
+export const touchStrokeScale = (width,height) => clamp(Math.min(width,height)*.48,164,260)
+
+// Input settings only shape the path within the normal [-1,1] inputs.
+// The same rally, stamina and equipment rules run on every court.
+export function normalizeFeel(value) {
+  const percent=(key,min,max,fallback)=>{
+    const n=value?.[key]
+    return Number.isInteger(n)&&n>=min&&n<=max&&n%5===0?n:fallback
+  }
+  return {
+    aim:percent('aim',55,160,100),
+    brush:percent('brush',55,160,100),
+    steady:percent('steady',0,100,0),
+  }
+}
+
+// Preserve center, handedness and both edges even at low sensitivity.
+function response(x,gain) {
+  if(gain===1 || Math.abs(x)===1)return x
+  return x*gain/(1+(gain-1)*Math.abs(x))
+}
 
 // Keep the contact frames at real speed. Only the follow-through and
 // recovery use the shorter clock, including on the other player's screen.
@@ -18,8 +39,22 @@ function panToward(current, aim, step) {
 // X and Y span [-1,1] across the window, positive Y is up. Times are real seconds.
 // Camera tracking and the short stroke history are independent of simulation speed.
 export class ViewMotion {
-  constructor() {
+  constructor(feel) {
+    this.setFeel(feel)
     this.center()
+  }
+  setFeel(feel) {
+    const normalized=normalizeFeel(feel)
+    this.aimGain=normalized.aim/100
+    this.brushGain=normalized.brush/100
+    this.steady=normalized.steady/100
+    this.clearStroke()
+  }
+  aimWeight(dx,dy,elapsed) {
+    if (!this.steady) return 1
+    const speed=Math.hypot(dx,dy)/clamp(elapsed,.001,.1)
+    const fast=clamp((speed-1.35)/2.65,0,1)
+    return 1-this.steady*fast*fast*(3-2*fast)
   }
   center() {
     this.x = this.y = 0
@@ -35,16 +70,27 @@ export class ViewMotion {
   }
   sample(x, y, t) {
     const prev = this.previous
-    this.x = clamp(x - this.anchor.x, -1, 1)
-    this.y = clamp(y - this.anchor.y, -1, 1)
+    if (this.steady && prev && t>=prev.t) {
+      // Keep the rejected displacement out of later slow samples. Simply
+      // scaling this event would undo the lock on the very next mouse move.
+      const dx=x-prev.x,dy=y-prev.y
+      const weight=this.aimWeight(dx,dy,t-prev.t)
+      this.x=clamp(this.x+dx*weight,-1,1)
+      this.y=clamp(this.y+dy*weight,-1,1)
+    } else {
+      this.x = clamp(x - this.anchor.x, -1, 1)
+      this.y = clamp(y - this.anchor.y, -1, 1)
+    }
     if (prev && t >= prev.t) this.track(x - prev.x, y - prev.y, t, t - prev.t)
     this.previous = { x, y, t }
   }
   relative(dx, dy, t, pan = true) {
     // Only aim has bounds. Brush velocity remains live even at full reach.
-    this.x = clamp(this.x + dx, -1, 1)
-    this.y = clamp(this.y + dy, -1, 1)
-    this.track(dx, dy, t, this.previous ? t - this.previous.t : 1 / 60, pan)
+    const elapsed=this.previous ? t-this.previous.t : 1/60
+    const weight=this.aimWeight(dx,dy,elapsed)
+    this.x = clamp(this.x + dx*weight, -1, 1)
+    this.y = clamp(this.y + dy*weight, -1, 1)
+    this.track(dx, dy, t, elapsed, pan)
     this.previous = { x: 0, y: 0, t }
   }
   track(dx, dy, t, elapsed, pan = true) {
@@ -81,7 +127,7 @@ export class ViewMotion {
       const w = (Math.exp(-age / 0.052) * 0.052 * (1 - Math.exp(-span / 0.052))) / m.duration
       delta += m.dy * w
     }
-    return Math.sign(delta) * clamp((Math.abs(delta) - 0.016) / 0.146, 0, 1)
+    return Math.sign(delta) * clamp((Math.abs(delta) - 0.016) / 0.146 * this.brushGain, 0, 1)
   }
   read(now) {
     this.prune(now)
@@ -99,11 +145,11 @@ export class ViewMotion {
     }
     const net = Math.hypot(x, y)
     const coherence = net / (length + 0.0001)
-    const speed = clamp((net - 0.018) / 0.255, 0, 1) * Math.sqrt(coherence)
+    const speed = clamp((net - 0.018) / 0.255 * this.brushGain, 0, 1) * Math.sqrt(coherence)
     const scale = speed / (net || 1)
     return {
-      aim: clamp(this.x * 1.28, -1, 1),
-      pitch: this.y,
+      aim: response(clamp(this.x * 1.28, -1, 1), this.aimGain),
+      pitch: response(this.y,this.aimGain),
       speed,
       across: x * scale,
       up: this.brush(now),

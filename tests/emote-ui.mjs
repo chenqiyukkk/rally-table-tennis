@@ -26,6 +26,9 @@ const setup = `<script type="module">
   document.getElementById('accountForm').hidden = true
   document.getElementById('roomCharacters').textContent = '出场角色　长臂猿　›'
   document.getElementById('lobby').dataset.screen = 'idle'
+  // This fixture replaces main.js. Mirror its successful boot before the
+  // lobby closes or the fallback form will keep intercepting court clicks.
+  document.getElementById('bootScreen')?.remove()
   document.getElementById('lobby').showModal()
 </script>`
 const html = (await readFile('index.html', 'utf8')).replace(/<script src="rally\.js[^"]*"><\/script>/, setup)
@@ -106,6 +109,9 @@ try {
   assert.deepEqual(await slots(), ['beckon', 'crown', null, 'spin'])
   await page.evaluate(() => {
     document.getElementById('lobby').close()
+    // The isolated fixture replaces main.js, including its court transition.
+    // Preserve menu isolation, then enter the same state as switchGame().
+    document.body.classList.remove('in-menu')
     // Same cancellation as control('press') on a real court.
     document.getElementById('court').addEventListener('mousedown', () => {
       ui.cancel()
@@ -133,6 +139,8 @@ try {
   assert.deepEqual(await events(), [])
   await hold()
   await page.keyboard.press('ArrowUp')
+  assert.ok(await page.evaluate(() => !!document.elementFromPoint(480, 360)?.closest('#court')),
+    'the wheel should leave the court reachable by pointer')
   await page.mouse.click(480, 360)
   await page.keyboard.up('r')
   assert.deepEqual(await events(), ['press'])

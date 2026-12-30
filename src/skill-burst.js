@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { clamp } from './physics.js'
+import { actorKey } from './doubles.js'
 
 const duration = 1.1
 const hot = new T.Color(0xfff5d9)
@@ -112,19 +113,23 @@ function caster(scene, mine) {
 }
 
 export function skillBurst(scene) {
-  const me = caster(scene, true), rival = caster(scene, false)
+  // Keep transient effects anchored to the physical seat. The two far
+  // models can swap ai/rivalPartner during a single effect.
+  const effects = [caster(scene, true), caster(scene, false)]
   return {
-    start(mine, color) {
-      const effect = mine ? me : rival
+    start(mine, color, slot = mine ? 0 : 1) {
+      const effect = effects[slot] ??= caster(scene, mine)
       effect.start(color)
     },
     draw(game, elapsed, first, suppress) {
-      me.draw(game.human, elapsed, suppress || first)
-      rival.draw(game.ai, elapsed, suppress)
+      const d = game.doubles
+      effects.forEach((effect, slot) => {
+        const key = d ? actorKey(d, (d.seat + slot) % 4) : slot ? 'ai' : 'human'
+        effect.draw(game[key], elapsed, suppress || (first && !slot))
+      })
     },
     clear() {
-      me.clear()
-      rival.clear()
+      effects.forEach(effect => effect.clear())
     },
   }
 }

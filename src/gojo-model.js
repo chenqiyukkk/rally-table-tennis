@@ -1,3 +1,4 @@
+import { updateClothNormals } from './cloth-normals.js'
 import { sealHand } from './gojo-hand.js'
 import * as T from 'three'
 import { mesh, texture } from './arena.js'
@@ -388,7 +389,7 @@ function cloth(parent, material, rows, n, base, part) {
       }
     }
     pos.needsUpdate = true
-    geo.computeVertexNormals()
+    updateClothNormals(geo)
   }
 }
 
